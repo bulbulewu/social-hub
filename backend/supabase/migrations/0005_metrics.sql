@@ -43,8 +43,12 @@ create table if not exists public.metrics (
 -- One snapshot per (target, day): a rerun on the same day upserts
 -- instead of duplicating. (Expression unique INDEX — a UNIQUE
 -- constraint cannot hold an expression.)
+-- NOTE: fetched_at::date is NOT immutable (timestamptz→date depends on
+-- the session timezone), so Postgres refuses it in an index (42P17).
+-- Pin the day to UTC — the metrics Worker also works in UTC — which
+-- IS immutable.
 create unique index if not exists metrics_target_day_idx
-  on public.metrics (post_target_id, external_id, (fetched_at::date));
+  on public.metrics (post_target_id, external_id, ((fetched_at AT TIME ZONE 'UTC')::date));
 create index if not exists metrics_workspace_fetched_idx
   on public.metrics (workspace_id, fetched_at desc);
 create index if not exists metrics_post_idx
