@@ -44,6 +44,7 @@ jobs:
       - name: Build debug APK
         run: |
           cd apps/android/android
+          chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Upload debug APK
