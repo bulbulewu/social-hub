@@ -1,0 +1,51 @@
+# Build Android debug APK — for testing on a phone (no keystore needed).
+#
+# Run manually from the Actions tab ("Run workflow") or via the API.
+# The debug APK is uploaded as a workflow artifact named
+# social-hub-debug-apk (download it from the run's Artifacts section
+# and install it on a phone). Debug builds use the auto-generated
+# debug keystore, so no secrets are required. For the signed release
+# APK (Play Store), use release-android.yml instead — that one needs
+# the release keystore secrets.
+name: Build Android debug APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the web app and sync into the native project
+        run: pnpm --filter @social-hub/android build
+        working-directory: apps/android
+
+      - name: Build debug APK
+        run: |
+          cd apps/android/android
+          ./gradlew assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-hub-debug-apk
+          path: apps/android/android/app/build/outputs/apk/debug/app-debug.apk
