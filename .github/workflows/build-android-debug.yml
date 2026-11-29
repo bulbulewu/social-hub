@@ -30,8 +30,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # NOTE: ubuntu-latest already ships the Android SDK preinstalled
+      # (ANDROID_HOME is set). The android-actions/setup-android@v3
+      # step was removed — it fails because it tries to install the
+      # obsolete 'tools' package, which no longer exists.
 
       - run: pnpm install --frozen-lockfile
 
