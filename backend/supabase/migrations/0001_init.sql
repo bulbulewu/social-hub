@@ -12,50 +12,6 @@
 
 create extension if not exists "pgcrypto";
 
--- ---------------------------------------------------------------------------
--- Helper functions (SECURITY DEFINER so RLS policies can read membership)
--- ---------------------------------------------------------------------------
-create or replace function public.is_workspace_member(p_workspace_id uuid)
-returns boolean
-language sql
-security definer
-stable
-as $$
-  select exists (
-    select 1 from public.workspace_members wm
-    where wm.workspace_id = p_workspace_id
-      and wm.user_id = auth.uid()
-  );
-$$;
-
-create or replace function public.workspace_role(p_workspace_id uuid)
-returns text
-language sql
-security definer
-stable
-as $$
-  select wm.role from public.workspace_members wm
-  where wm.workspace_id = p_workspace_id
-    and wm.user_id = auth.uid()
-  limit 1;
-$$;
-
-create or replace function public.has_workspace_role(
-  p_workspace_id uuid, p_roles text[]
-)
-returns boolean
-language sql
-security definer
-stable
-as $$
-  select exists (
-    select 1 from public.workspace_members wm
-    where wm.workspace_id = p_workspace_id
-      and wm.user_id = auth.uid()
-      and wm.role = any (p_roles)
-  );
-$$;
-
 -- Keep updated_at fresh.
 create or replace function public.set_updated_at()
 returns trigger
@@ -166,6 +122,54 @@ create table if not exists public.post_targets (
   created_at timestamptz not null default now(),
   unique (post_id, social_account_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Helper functions (SECURITY DEFINER so RLS policies can read membership)
+-- NOTE: these are `language sql`, so Postgres validates their bodies at
+-- creation time — they MUST come after the tables they query
+-- (workspace_members), otherwise creation fails with 42P01
+-- "relation public.workspace_members does not exist".
+-- ---------------------------------------------------------------------------
+create or replace function public.is_workspace_member(p_workspace_id uuid)
+returns boolean
+language sql
+security definer
+stable
+as $$
+  select exists (
+    select 1 from public.workspace_members wm
+    where wm.workspace_id = p_workspace_id
+      and wm.user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.workspace_role(p_workspace_id uuid)
+returns text
+language sql
+security definer
+stable
+as $$
+  select wm.role from public.workspace_members wm
+  where wm.workspace_id = p_workspace_id
+    and wm.user_id = auth.uid()
+  limit 1;
+$$;
+
+create or replace function public.has_workspace_role(
+  p_workspace_id uuid, p_roles text[]
+)
+returns boolean
+language sql
+security definer
+stable
+as $$
+  select exists (
+    select 1 from public.workspace_members wm
+    where wm.workspace_id = p_workspace_id
+      and wm.user_id = auth.uid()
+      and wm.role = any (p_roles)
+  );
+$$;
 
 -- updated_at triggers
 drop trigger if exists set_updated_at on public.profiles;
