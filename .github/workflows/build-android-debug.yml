@@ -24,11 +24,15 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+
+      # NOTE: JDK 21 is required — Capacitor 8 compiles with source
+      # release 21 (JDK 17 fails with "invalid source release: 21").
+      # Gradle 8.14.3 runs fine on JDK 21.
 
       # NOTE: ubuntu-latest already ships the Android SDK preinstalled
       # (ANDROID_HOME is set). The android-actions/setup-android@v3
