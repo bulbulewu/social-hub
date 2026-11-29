@@ -1,0 +1,32 @@
+# Social Hub metrics worker — Cloudflare Worker (Phase 9, Prompt 9.1)
+name = "social-hub-metrics"
+main = "src/index.ts"
+compatibility_date = "2026-11-28"
+
+# Cron Trigger: nightly 02:00 UTC. Pulls post metrics from each
+# provider's getMetrics() into the `metrics` table (migration 0005),
+# and runs keyword listening (YouTube search.list only, official
+# endpoint — no scraping).
+[triggers]
+crons = ["0 2 * * *"]
+
+# Secrets — set with `wrangler secret put <NAME>`; NEVER in this repo:
+#   SUPABASE_URL                e.g. https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY   service role key (bypasses RLS on purpose)
+#   METRICS_SECRET              Bearer token for POST /run (live runs only)
+#   YOUTUBE_API_KEY             optional: user's own Google Cloud key for
+#                               keyword listening; without it no mention
+#                               is fetched
+#   ALLOW_MOCK_METRICS=true     ONLY for local testing (MockProvider).
+#                               Without it the Worker registers NO
+#                               providers and fetches nothing.
+#   DRY_RUN=true                optional: log only, change nothing.
+#
+# Deploy (needs a Cloudflare account — none exists yet):
+#   npx wrangler deploy
+# Manual run:
+#   curl -X POST "https://<worker>/run?dry_run=1" -H "Authorization: Bearer $METRICS_SECRET"
+#
+# Tests (no account or Supabase project needed — in-memory store +
+# MockProvider; see src/metrics.test.ts):
+#   pnpm --filter @social-hub/metrics-worker test

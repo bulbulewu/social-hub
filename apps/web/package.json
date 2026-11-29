@@ -1,0 +1,37 @@
+{
+  "dependencies": {
+    "@social-hub/ai": "workspace:*",
+    "@social-hub/core": "workspace:*",
+    "@social-hub/media": "workspace:*",
+    "@social-hub/providers": "workspace:*",
+    "@social-hub/update-client": "workspace:*",
+    "@supabase/supabase-js": "^2.119.2",
+    "konva": "^10.11.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-konva": "^19.3.2"
+  },
+  "description": "Social Hub web app \u2014 React + Vite PWA. Phase 1: UI shell + Supabase Auth (demo mode when no keys).",
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.2",
+    "vite": "^8.4.0",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "name": "@social-hub/web",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e": "playwright test"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

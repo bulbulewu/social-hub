@@ -1,0 +1,567 @@
+// Media / Creative Studio page (Phase 6): template gallery, Konva
+// layer editor, Brand Kit, stock search (BYOK Unsplash/Pexels) and
+// AI image generation (BYOK Gemini). With no stock key the search
+// shows clearly-labelled demo placeholders and never calls a provider;
+// with no Gemini key the image button shows a setup card and never
+// fakes an image.
+import { useEffect, useMemo, useState } from "react";
+import {
+  addLayer,
+  BRAND_FONT_CHOICES,
+  BrandKitStore,
+  createEmptyDesign,
+  demoStockPhotos,
+  EncryptedKeyStore,
+  getPreset,
+  imagePromptForPreset,
+  listTemplates,
+  loadTemplate,
+  newLayerId,
+  presetAspectRatio,
+  searchStockPhotos,
+  StockError,
+  TEMPLATES,
+  validateBrandKit,
+  type BrandKit,
+  type Design,
+  type DesignLayer,
+  type KeyValueStorage,
+  type StockPhoto,
+  type StockProviderId,
+} from "@social-hub/media";
+import { GeminiError } from "@social-hub/ai";
+import { useAuth } from "../lib/auth";
+import { useSettings } from "../lib/settings";
+import { useAi } from "../lib/ai";
+import { newId } from "../lib/demo";
+import { saveStudioExport } from "../lib/studio";
+import { StudioEditor, type StudioExport } from "../components/StudioEditor";
+import type { PageId } from "../lib/pages";
+
+const browserStorage: KeyValueStorage = {
+  getItem: (k) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  setItem: (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // Storage unavailable — Brand Kit / keys will not persist.
+    }
+  },
+  removeItem: (k) => {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // Ignore.
+    }
+  },
+};
+
+const STOCK_KEY_URLS: Record<StockProviderId, string> = {
+  unsplash: "https://unsplash.com/developers",
+  pexels: "https://www.pexels.com/api/",
+};
+
+export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) {
+  const { strings, lang } = useSettings();
+  const t = strings.studio;
+  const { currentWorkspace } = useAuth();
+  const { client, hasKey: hasGeminiKey } = useAi();
+  const workspaceId = currentWorkspace?.id ?? "default";
+
+  const brandStore = useMemo(() => new BrandKitStore(browserStorage), []);
+  const stockStores = useMemo(
+    () => ({
+      unsplash: new EncryptedKeyStore(browserStorage, "sh_stock_key_unsplash_v1"),
+      pexels: new EncryptedKeyStore(browserStorage, "sh_stock_key_pexels_v1"),
+    }),
+    [],
+  );
+
+  const [design, setDesign] = useState<Design | null>(null);
+  const [notice, setNotice] = useState("");
+  const [brandKit, setBrandKit] = useState<BrandKit>(() => brandStore.load(workspaceId));
+  const [stockProvider, setStockProvider] = useState<StockProviderId>("unsplash");
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockKeyInput, setStockKeyInput] = useState("");
+  const [hasStockKey, setHasStockKey] = useState(false);
+  const [stockResults, setStockResults] = useState<StockPhoto[]>([]);
+  const [stockSource, setStockSource] = useState<"demo" | StockProviderId | null>(null);
+  const [stockBusy, setStockBusy] = useState(false);
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
+
+  // Reload the Brand Kit when the workspace changes.
+  useEffect(() => {
+    setBrandKit(brandStore.load(workspaceId));
+  }, [brandStore, workspaceId]);
+
+  // Check whether a stock key is saved for the chosen provider.
+  useEffect(() => {
+    let alive = true;
+    void stockStores[stockProvider].hasKey().then((has) => {
+      if (alive) setHasStockKey(has);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [stockProvider, stockStores]);
+
+  const addImageToDesign = (src: string, attribution?: string) => {
+    const base = design ?? createEmptyDesign("ig-post", lang === "bn" ? "নতুন ডিজাইন" : "New design");
+    const preset = getPreset(base.preset);
+    const w = Math.min(600, preset.width - 160);
+    const layer: DesignLayer = {
+      id: newLayerId("image"),
+      kind: "image",
+      x: Math.round((preset.width - w) / 2),
+      y: Math.round(preset.height / 2 - 150),
+      width: w,
+      height: 300,
+      src,
+      attribution,
+    };
+    setDesign(addLayer(base, layer));
+    setNotice(t.addedToDesign);
+  };
+
+  const onExport = (item: StudioExport) => {
+    saveStudioExport({
+      id: newId("media"),
+      name: item.name,
+      kind: "image",
+      size: item.size,
+      dataUrl: item.dataUrl,
+      createdAt: new Date().toISOString(),
+    });
+    setNotice(t.attached);
+    onNavigate?.("composer");
+  };
+
+  const saveBrandKit = () => {
+    if (!validateBrandKit(brandKit).ok) return;
+    brandStore.save(brandKit);
+    setNotice(t.saved);
+  };
+
+  const onLogoFile = (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setBrandKit((prev) => ({ ...prev, logoDataUrl: String(reader.result ?? "") }));
+    reader.readAsDataURL(file);
+  };
+
+  const saveStockKey = async () => {
+    if (!stockKeyInput.trim()) return;
+    await stockStores[stockProvider].saveKey(stockKeyInput.trim());
+    setStockKeyInput("");
+    setHasStockKey(true);
+    setNotice(t.keySaved);
+  };
+
+  const clearStockKey = () => {
+    stockStores[stockProvider].clearKey();
+    setHasStockKey(false);
+    setStockResults([]);
+    setStockSource(null);
+  };
+
+  const runStockSearch = async () => {
+    if (!stockQuery.trim()) return;
+    setStockBusy(true);
+    setNotice("");
+    try {
+      if (!hasStockKey) {
+        // No key — demo placeholders only, no provider call at all.
+        setStockResults(demoStockPhotos(stockQuery));
+        setStockSource("demo");
+        return;
+      }
+      const apiKey = await stockStores[stockProvider].getKey();
+      const res = await searchStockPhotos({
+        provider: stockProvider,
+        query: stockQuery,
+        apiKey,
+        fetchFn: async (url, init) => {
+          const r = await fetch(url, { headers: init.headers });
+          return { ok: r.ok, status: r.status, json: () => r.json() as Promise<unknown> };
+        },
+      });
+      setStockResults(res.photos);
+      setStockSource(res.source);
+    } catch (e) {
+      if (e instanceof StockError) {
+        setNotice(
+          e.kind === "auth"
+            ? t.stockAuthError
+            : e.kind === "quota"
+              ? t.stockQuotaError
+              : e.kind === "network"
+                ? t.stockNetworkError
+                : t.stockServerError,
+        );
+      } else {
+        setNotice(t.stockServerError);
+      }
+    } finally {
+      setStockBusy(false);
+    }
+  };
+
+  const runImageGen = async () => {
+    if (!imagePrompt.trim()) return;
+    if (!hasGeminiKey) return;
+    setImageBusy(true);
+    setNotice("");
+    try {
+      const preset = design?.preset ?? "ig-post";
+      const res = await client.generateImage(imagePromptForPreset(preset, imagePrompt), {
+        aspectRatio: presetAspectRatio(preset),
+      });
+      addImageToDesign(res.dataUrl);
+      setNotice(t.imageAddedToDesign);
+    } catch (e) {
+      if (e instanceof GeminiError) {
+        setNotice(
+          e.kind === "quota"
+            ? e.dailyQuota
+              ? t.imageQuotaDaily
+              : t.imageQuotaError
+            : e.kind === "auth"
+              ? t.imageAuthError
+              : e.kind === "network"
+                ? t.imageNetworkError
+                : e.kind === "server"
+                  ? t.imageServerError
+                  : t.imageGenericError,
+        );
+      } else {
+        setNotice(t.imageGenericError);
+      }
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{t.title}</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+      </div>
+
+      {notice && (
+        <p role="status" className="rounded-lg border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200">
+          {notice}
+        </p>
+      )}
+
+      {design ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{design.name || t.newDesign}</h2>
+            <button
+              type="button"
+              onClick={() => setDesign(null)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600"
+            >
+              {t.backToTemplates}
+            </button>
+          </div>
+          <StudioEditor design={design} brandKit={brandKit} onDesignChange={setDesign} onExport={onExport} />
+        </section>
+      ) : (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.templates}</h2>
+            <button
+              type="button"
+              onClick={() => setDesign(createEmptyDesign("ig-post", lang === "bn" ? "নতুন ডিজাইন" : "New design"))}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {t.newDesign}
+            </button>
+          </div>
+          <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">{t.templatesHint}</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {listTemplates().map((meta) => {
+              const full = TEMPLATES.find((d) => d.id === meta.id);
+              const headline =
+                full?.layers.find((l): l is Extract<DesignLayer, { kind: "text" }> => l.kind === "text")?.text ?? "";
+              return (
+                <button
+                  key={meta.id}
+                  type="button"
+                  onClick={() => setDesign(loadTemplate(meta.id))}
+                  className="overflow-hidden rounded-xl border border-slate-200 text-left hover:border-blue-500 dark:border-slate-700"
+                >
+                  <span
+                    className="flex h-28 items-center justify-center px-3 text-center text-sm font-bold"
+                    style={{ background: full?.background ?? "#fff", color: "#111827" }}
+                  >
+                    {headline.split("\n")[0]?.slice(0, 40)}
+                  </span>
+                  <span className="block px-3 py-2">
+                    <span className="block text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {lang === "bn" ? meta.name : meta.nameEn}
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      {getPreset(meta.preset).labelBn} · {getPreset(meta.preset).width}×{getPreset(meta.preset).height}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.brandKitTitle}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.brandKitSubtitle}</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <span className="mb-1 block text-sm font-medium">{t.logo}</span>
+            {brandKit.logoDataUrl && (
+              <img src={brandKit.logoDataUrl} alt={t.logo} className="mb-2 h-16 w-16 rounded-lg border object-contain" />
+            )}
+            <div className="flex gap-2">
+              <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600">
+                {t.logoUpload}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => onLogoFile(e.target.files)} />
+              </label>
+              {brandKit.logoDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setBrandKit((prev) => ({ ...prev, logoDataUrl: null }))}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-red-600 dark:border-slate-600"
+                >
+                  {t.logoRemove}
+                </button>
+              )}
+            </div>
+          </div>
+          <div>
+            <span className="mb-1 block text-sm font-medium">{t.colors}</span>
+            <div className="flex gap-2">
+              {brandKit.colors.map((c, i) => (
+                <label key={i} className="flex-1 text-xs text-slate-500">
+                  {t.colorLabel} {i + 1}
+                  <input
+                    type="color"
+                    value={c}
+                    onChange={(e) =>
+                      setBrandKit((prev) => {
+                        const colors = [...prev.colors] as BrandKit["colors"];
+                        colors[i] = e.target.value;
+                        return { ...prev, colors };
+                      })
+                    }
+                    className="mt-1 block h-9 w-full cursor-pointer rounded border border-slate-300 dark:border-slate-600"
+                  />
+                </label>
+              ))}
+            </div>
+            <span className="mb-1 mt-3 block text-sm font-medium">{t.fonts}</span>
+            <div className="flex gap-2">
+              {brandKit.fonts.map((f, i) => (
+                <label key={i} className="flex-1 text-xs text-slate-500">
+                  {t.fontLabel} {i + 1}
+                  <select
+                    value={f}
+                    onChange={(e) =>
+                      setBrandKit((prev) => {
+                        const fonts = [...prev.fonts] as BrandKit["fonts"];
+                        fonts[i] = e.target.value;
+                        return { ...prev, fonts };
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800"
+                  >
+                    {BRAND_FONT_CHOICES.map((choice) => (
+                      <option key={choice} value={choice}>
+                        {choice}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-2">
+          <button type="button" onClick={saveBrandKit} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+            {t.save}
+          </button>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{t.demoNote}</span>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.stockTitle}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.stockSubtitle}</p>
+        {!hasStockKey && (
+          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <strong>{t.stockNoKeyTitle}</strong>
+            <p className="mt-1">{t.stockNoKeyBody}</p>
+            <a
+              href={STOCK_KEY_URLS[stockProvider]}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-block font-medium underline"
+            >
+              {stockProvider === "unsplash" ? t.getKeyUnsplash : t.getKeyPexels}
+            </a>
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <select
+            value={stockProvider}
+            onChange={(e) => {
+              setStockProvider(e.target.value as StockProviderId);
+              setStockResults([]);
+              setStockSource(null);
+            }}
+            aria-label={t.provider}
+            className="rounded-lg border border-slate-300 px-2 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+          >
+            <option value="unsplash">Unsplash</option>
+            <option value="pexels">Pexels</option>
+          </select>
+          <input
+            value={stockQuery}
+            onChange={(e) => setStockQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void runStockSearch();
+            }}
+            placeholder={t.queryPlaceholder}
+            aria-label={t.query}
+            className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+          />
+          <button
+            type="button"
+            onClick={() => void runStockSearch()}
+            disabled={stockBusy || !stockQuery.trim()}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {stockBusy ? t.searching : t.search}
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {hasStockKey ? (
+            <>
+              <span className="text-sm text-green-700 dark:text-green-300">{t.keySet}</span>
+              <button type="button" onClick={clearStockKey} className="text-xs text-red-600 underline">
+                {t.removeKey}
+              </button>
+            </>
+          ) : (
+            <>
+              <input
+                value={stockKeyInput}
+                onChange={(e) => setStockKeyInput(e.target.value)}
+                placeholder={t.keyPlaceholder}
+                aria-label={t.keyLabel}
+                type="password"
+                className="min-w-56 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+              />
+              <button
+                type="button"
+                onClick={() => void saveStockKey()}
+                disabled={!stockKeyInput.trim()}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600"
+              >
+                {t.saveKey}
+              </button>
+            </>
+          )}
+        </div>
+        {stockSource && (
+          <div className="mt-4">
+            <h3 className="mb-2 text-sm font-medium">
+              {stockSource === "demo" ? t.demoPhotos : `${t.results} (${stockSource})`}
+            </h3>
+            {stockSource === "demo" && <p className="mb-2 text-xs text-slate-500">{t.demoPhotosNote}</p>}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {stockResults.map((photo) => (
+                <figure key={photo.id} className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                  <img src={photo.thumbUrl} alt={photo.alt} className="h-32 w-full object-cover" loading="lazy" />
+                  <figcaption className="px-2 py-1.5 text-xs text-slate-500">
+                    {photo.demo ? (
+                      <span>{t.demoPhotos}</span>
+                    ) : (
+                      <span>
+                        {t.photoBy}{" "}
+                        {photo.photographerUrl ? (
+                          <a href={photo.photographerUrl} target="_blank" rel="noreferrer" className="underline">
+                            {photo.photographer}
+                          </a>
+                        ) : (
+                          photo.photographer
+                        )}{" "}
+                        ·{" "}
+                        <a href={photo.sourceUrl} target="_blank" rel="noreferrer" className="underline">
+                          {photo.provider}
+                        </a>
+                      </span>
+                    )}
+                  </figcaption>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addImageToDesign(photo.fullUrl, photo.demo ? undefined : `${photo.photographer} / ${photo.provider}`)
+                    }
+                    className="m-2 rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium dark:border-slate-600"
+                  >
+                    {t.addToDesign}
+                  </button>
+                </figure>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.imageGenTitle}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.imageGenSubtitle}</p>
+        {!hasGeminiKey ? (
+          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <strong>{t.imageNoKeyTitle}</strong>
+            <p className="mt-1">{t.imageNoKeyBody}</p>
+            <button type="button" onClick={() => onNavigate?.("settings")} className="mt-1 font-medium underline">
+              {t.goToSettings}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              value={imagePrompt}
+              onChange={(e) => setImagePrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void runImageGen();
+              }}
+              placeholder={t.promptPlaceholder}
+              aria-label={t.prompt}
+              className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+            />
+            <button
+              type="button"
+              onClick={() => void runImageGen()}
+              disabled={imageBusy || !imagePrompt.trim()}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {imageBusy ? t.generating : t.generate}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

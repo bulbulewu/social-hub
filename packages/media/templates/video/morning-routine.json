@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "morning-routine",
+  "name": "সকালের রুটিন",
+  "nameEn": "Morning routine",
+  "aspect": "1:1",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "আমার সকাল শুরু হয় এভাবে",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#065F46",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "৩টি ছোট অভ্যাস, বড় পরিবর্তন",
+      "background": "#059669",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "আপনার সকালের রুটিন কমেন্টে লিখুন",
+      "subtext": "কমেন্ট করুন",
+      "background": "#022C22",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "আমার সকাল শুরু হয় এভাবে। তিনটি ছোট অভ্যাস, বড় পরিবর্তন আনে। আপনার সকালের রুটিন কমেন্টে লিখুন।",
+  "captionsEnabled": true
+}

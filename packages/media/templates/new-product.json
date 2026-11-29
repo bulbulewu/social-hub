@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "id": "new-product",
+  "name": "নতুন পণ্য",
+  "nameEn": "New product",
+  "preset": "ig-post",
+  "background": "#FFFFFF",
+  "layers": [
+    {
+      "id": "top",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "width": 1080,
+      "height": 420,
+      "fill": "#2563EB",
+      "cornerRadius": 0
+    },
+    {
+      "id": "kicker",
+      "kind": "text",
+      "x": 80,
+      "y": 120,
+      "width": 920,
+      "height": 70,
+      "text": "নতুন এসেছে",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#BFDBFE",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 200,
+      "width": 920,
+      "height": 160,
+      "text": "নতুন কালেকশন",
+      "fontSize": 104,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "sub",
+      "kind": "text",
+      "x": 80,
+      "y": 520,
+      "width": 920,
+      "height": 180,
+      "text": "শীতের সেরা ডিজাইন — এখন স্টকে",
+      "fontSize": 56,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#1E293B",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "btn",
+      "kind": "rect",
+      "x": 290,
+      "y": 780,
+      "width": 500,
+      "height": 110,
+      "fill": "#2563EB",
+      "cornerRadius": 55
+    },
+    {
+      "id": "btn-text",
+      "kind": "text",
+      "x": 290,
+      "y": 805,
+      "width": 500,
+      "height": 70,
+      "text": "এখনই দেখুন",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "footer",
+      "kind": "text",
+      "x": 80,
+      "y": 1180,
+      "width": 920,
+      "height": 60,
+      "text": "সীমিত স্টক — দেরি করবেন না",
+      "fontSize": 40,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#64748B",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

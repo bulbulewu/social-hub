@@ -1,0 +1,28 @@
+# Social Hub scheduler — Cloudflare Worker (Phase 2, Prompt 2.3)
+name = "social-hub-scheduler"
+main = "src/index.ts"
+compatibility_date = "2026-11-28"
+
+# Cron Trigger: every minute. Selects due posts (status=scheduled,
+# scheduled_at <= now), publishes via the matching provider with retry +
+# exponential backoff, updates post_targets status/error.
+[triggers]
+crons = ["* * * * *"]
+
+# Secrets — set with `wrangler secret put <NAME>`; NEVER in this repo:
+#   SUPABASE_URL                e.g. https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY   service role key (bypasses RLS on purpose)
+#   SCHEDULER_SECRET            optional Bearer token for POST /run
+#   ALLOW_MOCK_PUBLISH=true     ONLY for local testing (MockProvider).
+#                                Without it the Worker registers NO
+#                                providers and publishes nothing.
+#   DRY_RUN=true                optional: log only, change nothing.
+#
+# Deploy (needs a Cloudflare account — none exists yet):
+#   npx wrangler deploy
+# Manual run:
+#   curl -X POST "https://<worker>/run?dry_run=1" -H "Authorization: Bearer $SCHEDULER_SECRET"
+#
+# Tests (no account or Supabase project needed — in-memory store +
+# MockProvider; see src/scheduler.test.ts):
+#   pnpm --filter @social-hub/scheduler test

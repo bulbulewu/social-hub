@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "id": "fitness-challenge",
+  "name": "ফিটনেস চ্যালেঞ্জ",
+  "nameEn": "Fitness challenge",
+  "preset": "story",
+  "background": "#111827",
+  "layers": [
+    {
+      "id": "bar",
+      "kind": "rect",
+      "x": 80,
+      "y": 200,
+      "width": 160,
+      "height": 16,
+      "fill": "#F97316",
+      "cornerRadius": 0
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 280,
+      "width": 920,
+      "height": 320,
+      "text": "৩০ দিনের\nচ্যালেঞ্জ",
+      "fontSize": 120,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "sub",
+      "kind": "text",
+      "x": 80,
+      "y": 660,
+      "width": 920,
+      "height": 160,
+      "text": "প্রতিদিন ২০ মিনিট — নিজের সেরা ভার্সন",
+      "fontSize": 54,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FDBA74",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "day",
+      "kind": "circle",
+      "x": 390,
+      "y": 980,
+      "width": 300,
+      "height": 300,
+      "fill": "#F97316"
+    },
+    {
+      "id": "day-text",
+      "kind": "text",
+      "x": 390,
+      "y": 1065,
+      "width": 300,
+      "height": 130,
+      "text": "দিন ১",
+      "fontSize": 72,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "x": 80,
+      "y": 1560,
+      "width": 920,
+      "height": 70,
+      "text": "আজই শুরু করুন",
+      "fontSize": 52,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FDE68A",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

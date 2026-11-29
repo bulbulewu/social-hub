@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "quick-tip",
+  "name": "দ্রুত টিপস",
+  "nameEn": "Quick tip",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "৯০% মানুষ এটা ভুল করে",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#0F766E",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "সঠিক উপায়টি ৩০ সেকেন্ডে শিখুন",
+      "background": "#134E4A",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "ফলো করুন — প্রতিদিন নতুন টিপস",
+      "subtext": "ফলো করুন",
+      "background": "#042F2E",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "নব্বই শতাংশ মানুষ এই ভুলটি করে। সঠিক উপায়টি ত্রিশ সেকেন্ডে শিখে নিন। প্রতিদিন নতুন টিপস পেতে ফলো করুন।",
+  "captionsEnabled": true
+}

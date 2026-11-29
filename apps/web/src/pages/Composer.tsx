@@ -1,0 +1,641 @@
+// Composer — Phase 2, Prompt 2.2.
+// Rich text box, per-platform preview cards with character limits,
+// media upload (Supabase Storage live / labelled demo storage in demo
+// mode), platform checkboxes, Save draft / Schedule with timezone picker
+// (default Asia/Dhaka), and the approval step (editors submit, approvers
+// approve — default ON, nothing publishes without approval).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../lib/auth";
+import { useSettings } from "../lib/settings";
+import { usePosts } from "../lib/posts";
+import { takeStudioExport, studioExportToMedia } from "../lib/studio";
+import { appMode, supabase } from "../lib/supabase";
+import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Post, type PostMediaItem, type PostStatus } from "../lib/demo";
+import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
+import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS } from "@social-hub/providers";
+import { EmptyState } from "../components/ui";
+import { AiStudioSection } from "../components/AiStudio";
+import { PlannerSection } from "../components/Planner";
+import type { PageId } from "../lib/pages";
+
+const DEMO_MEDIA_BUDGET_BYTES = 2 * 1024 * 1024;
+
+const STATUS_STYLES: Record<PostStatus, string> = {
+  draft: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  pending_approval: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
+  scheduled: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
+  published: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+  failed: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
+};
+
+/** Tiny markdown render for the preview: **bold**, *italic*, • lists. */
+function renderPreview(text: string): React.ReactNode {
+  return text.split("\n").map((line, i) => {
+    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((seg, j) => {
+      if (seg.startsWith("**") && seg.endsWith("**")) {
+        return <strong key={j}>{seg.slice(2, -2)}</strong>;
+      }
+      if (seg.startsWith("*") && seg.endsWith("*") && seg.length > 2) {
+        return <em key={j}>{seg.slice(1, -1)}</em>;
+      }
+      return seg;
+    });
+    return (
+      <p key={i} className="min-h-4">
+        {parts}
+      </p>
+    );
+  });
+}
+
+function wrapSelection(
+  textarea: HTMLTextAreaElement | null,
+  setBody: (v: string) => void,
+  before: string,
+  after: string,
+  placeholder: string,
+): void {
+  if (!textarea) return;
+  const { selectionStart: start, selectionEnd: end, value } = textarea;
+  const selected = value.slice(start, end) || placeholder;
+  const next = value.slice(0, start) + before + selected + after + value.slice(end);
+  setBody(next);
+  requestAnimationFrame(() => {
+    textarea.focus();
+    textarea.setSelectionRange(start + before.length, start + before.length + selected.length);
+  });
+}
+
+export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) {
+  const { strings, lang } = useSettings();
+  const { mode } = useAuth();
+  const {
+    posts,
+    approvalRequired,
+    setApprovalRequired,
+    timezone,
+    setTimezone,
+    editingPostId,
+    setEditingPostId,
+    canApprove,
+    canEdit,
+    createPost,
+    updatePost,
+    deletePost,
+    submitForApproval,
+    approvePost,
+    rejectPost,
+  } = usePosts();
+
+  const [body, setBody] = useState("");
+  const [selected, setSelected] = useState<DemoPlatform[]>(["facebook"]);
+  const [media, setMedia] = useState<PostMediaItem[]>([]);
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [notice, setNotice] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const editingPost = useMemo(
+    () => posts.find((p) => p.id === editingPostId) ?? null,
+    [posts, editingPostId],
+  );
+
+  // Pick up an export from the Creative Studio (Phase 6): an image the
+  // user designed and attached. Taken once, then cleared — it can
+  // never attach twice.
+  useEffect(() => {
+    const pending = takeStudioExport();
+    if (!pending) return;
+    if (totalMediaBytes + pending.size > DEMO_MEDIA_BUDGET_BYTES) {
+      setNotice(strings.composer.studioTooBig);
+      return;
+    }
+    setMedia((prev) => [...prev, studioExportToMedia(pending)]);
+    setNotice(pending.kind === "video" ? strings.composer.studioVideoAttached : strings.composer.studioAttached);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load a post into the form when the Calendar asks to edit it.
+  useEffect(() => {
+    if (!editingPost) return;
+    setBody(editingPost.body);
+    setSelected(editingPost.targets.map((t) => t.platform));
+    setMedia(editingPost.media);
+    if (editingPost.scheduledAt) {
+      const parts = utcToZonedParts(editingPost.scheduledAt, timezone);
+      setDate(parts.date);
+      setTime(parts.time);
+    } else {
+      setDate("");
+      setTime("");
+    }
+    setNotice("");
+  }, [editingPost, timezone]);
+
+  const cancelEdit = () => {
+    setEditingPostId(null);
+    setBody("");
+    setSelected(["facebook"]);
+    setMedia([]);
+    setDate("");
+    setTime("");
+    setNotice("");
+  };
+
+  const togglePlatform = (p: DemoPlatform) =>
+    setSelected((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
+
+  const scheduledAt = useMemo(() => {
+    if (!date || !time) return null;
+    try {
+      return zonedWallToUtc(date, time, timezone);
+    } catch {
+      return null;
+    }
+  }, [date, time, timezone]);
+
+  const totalMediaBytes = media.reduce((sum, m) => sum + m.size, 0);
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files) return;
+    const next: PostMediaItem[] = [];
+    for (const file of Array.from(files)) {
+      const kind = file.type.startsWith("video/") ? "video" : "image";
+      if (appMode === "live" && supabase) {
+        // Live mode: Supabase Storage bucket "media".
+        const path = `${newId("media")}_${file.name.replace(/[^\w.\-]/g, "_")}`;
+        const { error } = await supabase.storage.from("media").upload(path, file);
+        if (error) {
+          setNotice(error.message);
+          continue;
+        }
+        next.push({ id: newId("media"), name: file.name, kind, size: file.size, storagePath: path });
+      } else {
+        // Demo mode: keep the file in this browser only (data URL).
+        if (totalMediaBytes + file.size > DEMO_MEDIA_BUDGET_BYTES) {
+          setNotice(strings.composer.mediaTooBig);
+          continue;
+        }
+        const dataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ""));
+          reader.readAsDataURL(file);
+        });
+        next.push({ id: newId("media"), name: file.name, kind, size: file.size, dataUrl });
+      }
+    }
+    if (next.length > 0) setMedia((prev) => [...prev, ...next]);
+  };
+
+  const valid = (): string | null => {
+    if (!body.trim()) return strings.composer.draftEmpty;
+    if (selected.length === 0) return strings.composer.needsPlatform;
+    return null;
+  };
+
+  const saveDraft = async () => {
+    const err = valid();
+    if (err) return setNotice(err);
+    if (editingPost) {
+      await updatePost(editingPost.id, { body: body.trim(), media }, selected);
+      setNotice(strings.composer.postUpdated);
+      cancelEdit();
+      return;
+    }
+    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null }, false);
+    setBody("");
+    setMedia([]);
+    setNotice(strings.composer.draftSaved);
+  };
+
+  const schedule = async () => {
+    const err = valid();
+    if (err) return setNotice(err);
+    if (editingPost) {
+      await updatePost(
+        editingPost.id,
+        { body: body.trim(), media, scheduledAt },
+        selected,
+      );
+      setNotice(strings.composer.postUpdated);
+      cancelEdit();
+      return;
+    }
+    const needsApproval = approvalRequired && !canApprove;
+    await createPost(
+      { body: body.trim(), platforms: selected, media, scheduledAt },
+      needsApproval,
+    );
+    setBody("");
+    setMedia([]);
+    setDate("");
+    setTime("");
+    setNotice(
+      needsApproval
+        ? strings.composer.submitted
+        : scheduledAt
+          ? strings.composer.scheduledSaved
+          : strings.composer.draftSaved,
+    );
+  };
+
+  const scheduleLabel =
+    approvalRequired && !canApprove ? strings.composer.submitForApproval : strings.composer.schedule;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.composer.title}</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.composer.subtitle}</p>
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+          {approvalRequired ? strings.composer.approvalOn : strings.composer.approvalOff}
+        </p>
+      </div>
+
+      {editingPost && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100">
+          <span>
+            {strings.composer.editingPost}: “{editingPost.body.slice(0, 60)}”
+          </span>
+          <button type="button" onClick={cancelEdit} className="font-medium underline">
+            {strings.composer.cancelEdit}
+          </button>
+        </div>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <label htmlFor="composer-body" className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-200">
+          {strings.composer.writePost}
+        </label>
+        <div className="mb-2 flex gap-1" role="toolbar" aria-label={strings.composer.writePost}>
+          <button
+            type="button"
+            onClick={() => wrapSelection(textareaRef.current, setBody, "**", "**", "মোটা লেখা")}
+            className="rounded-md border border-slate-300 px-2 py-1 text-xs font-bold dark:border-slate-600"
+            title={strings.composer.bold}
+          >
+            B
+          </button>
+          <button
+            type="button"
+            onClick={() => wrapSelection(textareaRef.current, setBody, "*", "*", "বাঁকা লেখা")}
+            className="rounded-md border border-slate-300 px-2 py-1 text-xs italic dark:border-slate-600"
+            title={strings.composer.italic}
+          >
+            I
+          </button>
+          <button
+            type="button"
+            onClick={() => wrapSelection(textareaRef.current, setBody, "• ", "", "তালিকার আইটেম")}
+            className="rounded-md border border-slate-300 px-2 py-1 text-xs dark:border-slate-600"
+            title={strings.composer.bulletList}
+          >
+            • {strings.composer.bulletList}
+          </button>
+        </div>
+        <textarea
+          id="composer-body"
+          ref={textareaRef}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder={strings.composer.placeholder}
+          rows={5}
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {body.length} {strings.composer.charCount}
+        </p>
+
+        <fieldset className="mt-4">
+          <legend className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.composer.platforms}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {DEMO_PLATFORMS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => togglePlatform(p)}
+                aria-pressed={selected.includes(p)}
+                className={`rounded-full border px-3 py-1.5 text-sm ${
+                  selected.includes(p)
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                }`}
+              >
+                {DEMO_PLATFORM_LABELS[p]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {selected.length > 0 && (
+          <div className="mt-4">
+            <h3 className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.composer.previewTitle}
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {selected.map((p) => {
+                const limit = PLATFORM_LIMITS[p].text;
+                const over = body.length > limit;
+                const caps = DEFAULT_CAPABILITIES[p];
+                const needsMedia = media.length === 0 && !caps.text;
+                return (
+                  <article
+                    key={p}
+                    className={`rounded-xl border p-3 text-sm ${
+                      over
+                        ? "border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950"
+                        : "border-slate-200 dark:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <strong className="text-slate-800 dark:text-slate-100">
+                        {DEMO_PLATFORM_LABELS[p]}
+                      </strong>
+                      <span className={over ? "font-medium text-red-700 dark:text-red-300" : "text-slate-500 dark:text-slate-400"}>
+                        {body.length}/{limit} {strings.composer.charCount}
+                      </span>
+                    </div>
+                    <div className="mt-2 max-h-28 overflow-y-auto whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                      {body ? renderPreview(body) : <span className="text-slate-400">…</span>}
+                    </div>
+                    {media.length > 0 && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        📎 {media.length} {strings.composer.media}
+                      </p>
+                    )}
+                    {over && (
+                      <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+                        {strings.composer.overLimit} ({strings.composer.limitLabel}: {limit})
+                      </p>
+                    )}
+                    {needsMedia && (
+                      <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                        {strings.composer.needsMedia}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4">
+          <h3 className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.composer.media}
+          </h3>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              void onFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {strings.composer.mediaUpload}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate?.("media")}
+            className="ml-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            🎨 {strings.composer.openStudio}
+          </button>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {mode === "demo" ? strings.composer.mediaDemoNote : strings.composer.mediaLiveNote}
+          </p>
+          {media.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {media.map((m) => (
+                <li
+                  key={m.id}
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-2 py-1 text-xs dark:border-slate-700"
+                >
+                  {m.dataUrl && m.kind === "image" ? (
+                    <img src={m.dataUrl} alt={m.name} className="h-10 w-10 rounded object-cover" />
+                  ) : (
+                    <span aria-hidden="true">{m.kind === "video" ? "🎬" : "🖼️"}</span>
+                  )}
+                  <span className="max-w-32 truncate">{m.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setMedia((prev) => prev.filter((x) => x.id !== m.id))}
+                    className="text-red-600 hover:underline dark:text-red-400"
+                  >
+                    {strings.composer.mediaRemove}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="schedule-date" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.composer.scheduleDate}
+            </label>
+            <input
+              id="schedule-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          <div>
+            <label htmlFor="schedule-time" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.composer.scheduleTime}
+            </label>
+            <input
+              id="schedule-time"
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          <div>
+            <label htmlFor="schedule-tz" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.composer.timezone}
+            </label>
+            <select
+              id="schedule-tz"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            >
+              {COMMON_TIMEZONES.map((tz) => (
+                <option key={tz.id} value={tz.id}>
+                  {timezoneLabel(tz.id)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {strings.composer.noScheduleTime}
+          {scheduledAt ? ` · ${formatInZone(scheduledAt, timezone, lang)}` : ""}
+        </p>
+
+        {canApprove && (
+          <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+            <input
+              type="checkbox"
+              checked={approvalRequired}
+              onChange={(e) => setApprovalRequired(e.target.checked)}
+            />
+            {strings.composer.approvalToggle}
+          </label>
+        )}
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void saveDraft()}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {strings.composer.saveDraft}
+          </button>
+          <button
+            type="button"
+            onClick={() => void schedule()}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {scheduleLabel}
+          </button>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {strings.composer.scheduleDemoNote}
+          </span>
+        </div>
+        {notice && (
+          <p role="status" className="mt-3 text-sm text-green-700 dark:text-green-300">
+            {notice}
+          </p>
+        )}
+      </section>
+
+      <AiStudioSection
+        body={body}
+        onUseText={(text) => {
+          setBody((prev) => (prev.trim() ? `${prev}\n\n${text}` : text));
+          setNotice("");
+        }}
+        onNavigateSettings={() => onNavigate?.("settings")}
+      />
+
+      <PlannerSection />
+
+      <section>
+        <h2 className="mb-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
+          {strings.composer.yourPosts} <span className="text-xs font-normal text-slate-500">({strings.demoDataLabel})</span>
+        </h2>
+        {posts.length === 0 ? (
+          <EmptyState title={strings.empty.title} description={strings.composer.noPosts} icon="✍️" />
+        ) : (
+          <ul className="space-y-3">
+            {posts.map((post) => (
+              <PostRow
+                key={post.id}
+                post={post}
+                onEdit={() => {
+                  setEditingPostId(post.id);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                onDelete={() => void deletePost(post.id).then(() => setNotice(strings.composer.postDeleted))}
+                onSubmit={() => void submitForApproval(post.id).then(() => setNotice(strings.composer.submitted))}
+                onApprove={() =>
+                  void approvePost(post.id).then(() =>
+                    setNotice(post.scheduledAt ? strings.composer.approved : strings.composer.approvedNoTime),
+                  )
+                }
+                onReject={() => void rejectPost(post.id).then(() => setNotice(strings.composer.rejected))}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function PostRow({
+  post,
+  onEdit,
+  onDelete,
+  onSubmit,
+  onApprove,
+  onReject,
+}: {
+  post: Post;
+  onEdit: () => void;
+  onDelete: () => void;
+  onSubmit: () => void;
+  onApprove: () => void;
+  onReject: () => void;
+}) {
+  const { strings, lang } = useSettings();
+  const { canApprove, canEdit, timezone } = usePosts();
+  return (
+    <li className="rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="max-w-full whitespace-pre-wrap text-slate-800 dark:text-slate-100">{post.body}</p>
+        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[post.status]}`}>
+          {strings.postStatus[post.status]}
+        </span>
+      </div>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+        {post.targets.map((t) => DEMO_PLATFORM_LABELS[t.platform]).join(", ")}
+        {post.scheduledAt ? ` · ${strings.composer.scheduledAt}: ${formatInZone(post.scheduledAt, timezone, lang)} (${timezone})` : ""}
+        {post.media.length > 0 ? ` · 📎 ${post.media.length}` : ""}
+        {" · "}
+        {new Date(post.createdAt).toLocaleString(lang === "bn" ? "bn-BD" : "en-US")}
+      </p>
+      {post.targets.length > 0 && (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {post.targets
+            .map((t) => `${DEMO_PLATFORM_LABELS[t.platform]}: ${strings.targetStatus[t.status]}`)
+            .join(" · ")}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {canEdit && (
+          <button type="button" onClick={onEdit} className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium dark:border-slate-600">
+            {strings.composer.edit}
+          </button>
+        )}
+        {canEdit && post.status === "draft" && (
+          <button type="button" onClick={onSubmit} className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-medium text-white">
+            {strings.composer.submit}
+          </button>
+        )}
+        {canApprove && post.status === "pending_approval" && (
+          <>
+            <button type="button" onClick={onApprove} className="rounded-lg bg-green-600 px-3 py-1 text-xs font-medium text-white">
+              {strings.composer.approve}
+            </button>
+            <button type="button" onClick={onReject} className="rounded-lg border border-red-300 px-3 py-1 text-xs font-medium text-red-700 dark:border-red-800 dark:text-red-300">
+              {strings.composer.reject}
+            </button>
+          </>
+        )}
+        {canEdit && (
+          <button type="button" onClick={onDelete} className="rounded-lg px-3 py-1 text-xs font-medium text-red-600 hover:underline dark:text-red-400">
+            {strings.composer.delete}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}

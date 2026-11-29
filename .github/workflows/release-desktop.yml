@@ -1,0 +1,74 @@
+# Release Desktop — Phase 4, Prompt 4.2 (Tauri 2).
+#
+# Builds Social Hub for Windows (.msi/.exe via NSIS), macOS (.dmg) and
+# Linux (.AppImage/.deb) on every tag v*, signs the updater artifacts
+# with TAURI_SIGNING_PRIVATE_KEY (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+# from repo secrets, and uploads everything to the GitHub Release.
+#
+# REQUIRED SECRETS (repo Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY — updater signing private key (free, self-made:
+#     run `pnpm tauri signer generate -w ~/.tauri/social-hub.key` on a PC,
+#     paste the PUBLIC key into apps/desktop/src-tauri/tauri.conf.json
+#     plugins.updater.pubkey, store the PRIVATE key here).
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD — password for that key, if set.
+#
+# NOTE: the updater endpoint in tauri.conf.json still points at the
+# placeholder OWNER until the GitHub repo exists; replace OWNER with the
+# real org/user when the repo is created, or the updater check will 404.
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build desktop app + signed updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Social Hub ${{ github.ref_name }}"
+          releaseBody: "See release/changelog.json for what changed and what to do."
+          releaseDraft: true
+          prerelease: false
+          projectPath: apps/desktop
+          args: --target ${{ matrix.target }}

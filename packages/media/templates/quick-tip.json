@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "id": "quick-tip",
+  "name": "দ্রুত টিপস",
+  "nameEn": "Quick tip",
+  "preset": "square",
+  "background": "#F0FDF4",
+  "layers": [
+    {
+      "id": "bar",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "width": 1080,
+      "height": 28,
+      "fill": "#16A34A",
+      "cornerRadius": 0
+    },
+    {
+      "id": "kicker",
+      "kind": "text",
+      "x": 80,
+      "y": 130,
+      "width": 920,
+      "height": 70,
+      "text": "আজকের টিপস",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#16A34A",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 230,
+      "width": 920,
+      "height": 160,
+      "text": "পোস্টের সেরা সময়",
+      "fontSize": 88,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#14532D",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "body",
+      "kind": "text",
+      "x": 100,
+      "y": 450,
+      "width": 880,
+      "height": 260,
+      "text": "সন্ধ্যা ৭–৯টায় পোস্ট করলে সবচেয়ে বেশি মানুষ দেখে।",
+      "fontSize": 56,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#166534",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "footer",
+      "kind": "text",
+      "x": 80,
+      "y": 920,
+      "width": 920,
+      "height": 60,
+      "text": "ফলো করুন আরও টিপসের জন্য",
+      "fontSize": 40,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#4D7C0F",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

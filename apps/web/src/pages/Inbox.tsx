@@ -1,0 +1,400 @@
+// Unified Inbox page — Phase 8.
+//
+// Threaded UI: comments/messages from all connected Pages/Instagram in
+// one list, with reply, assign, mark done, tags and saved replies.
+// Demo mode: labelled demo threads from localStorage + a "simulate
+// comment" box that runs the real rule engine (mock send — the DM is
+// only shown inside the demo thread, never sent anywhere).
+// Live mode: reads the Supabase inbox_messages table (migration 0004).
+// Manual replies are recorded in the thread and marked replied; the
+// reply itself reaches the platform only once the Worker /reply route
+// exists (Phase 9) — the UI says this plainly.
+//
+// AI reply: drafts with the user's own Gemini key (BYOK). The draft
+// sits in the thread until a human approves it — Approve only puts the
+// text into the reply box; nothing is ever auto-sent.
+import { useMemo, useState } from "react";
+import { appMode } from "../lib/supabase";
+import { useAi } from "../lib/ai";
+import { useInbox, useInboxUserId, type InboxThread } from "../lib/inbox";
+import { useSettings } from "../lib/settings";
+import { Card } from "../components/ui";
+
+export function InboxPage() {
+  const { strings } = useSettings();
+  const {
+    threads,
+    savedReplies,
+    reply,
+    assign,
+    markDone,
+    addTag,
+    setAiDraft,
+    addSavedReply,
+    deleteSavedReply,
+    simulateComment,
+  } = useInbox();
+  const { client: aiClient, hasKey } = useAi();
+  const myId = useInboxUserId();
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [tagText, setTagText] = useState("");
+  const [filter, setFilter] = useState<"all" | "new" | "done">("all");
+  const [simBody, setSimBody] = useState("LINK please!");
+  const [simName, setSimName] = useState("Demo User");
+  const [simResult, setSimResult] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [newReplyTitle, setNewReplyTitle] = useState("");
+  const [newReplyBody, setNewReplyBody] = useState("");
+
+  const visible = useMemo(
+    () =>
+      threads.filter((t) =>
+        filter === "all" ? true : filter === "new" ? t.status !== "done" : t.status === "done",
+      ),
+    [threads, filter],
+  );
+  const selected: InboxThread | null =
+    threads.find((t) => t.id === (selectedId ?? visible[0]?.id)) ?? visible[0] ?? null;
+
+  const sendReply = async () => {
+    if (!selected || !replyText.trim()) return;
+    await reply(selected.id, replyText.trim());
+    setReplyText("");
+  };
+
+  const draftWithAi = async () => {
+    if (!selected) return;
+    setAiBusy(true);
+    setAiError("");
+    try {
+      const lastIn = [...selected.messages].reverse().find((m) => m.direction === "in");
+      const res = await aiClient.generateText(
+        `Write a short, friendly reply (max 2 sentences) to this customer message on ${selected.provider}: "${lastIn?.body ?? ""}". Reply in the same language as the customer. Do not promise anything we cannot do.`,
+      );
+      if (res.text) setAiDraft(selected.id, res.text);
+      else setAiError(strings.inbox.aiError);
+    } catch {
+      setAiError(strings.inbox.aiError);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const runSimulation = () => {
+    const r = simulateComment(simBody.trim() || "LINK please!", simName.trim() || "Demo User");
+    setSimResult(
+      r.dmSent
+        ? strings.inbox.simDmSent
+        : `${strings.inbox.simNoDm}: ${r.reason}`,
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.inbox.title}</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.inbox.subtitle}</p>
+        {appMode === "demo" && (
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+            {strings.demoDataLabel} — {strings.inbox.demoNote}
+          </p>
+        )}
+      </div>
+
+      {appMode === "demo" && (
+        <Card title={strings.inbox.simulateTitle} subtitle={strings.inbox.simulateSubtitle}>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={simName}
+              onChange={(e) => setSimName(e.target.value)}
+              aria-label={strings.inbox.simName}
+              placeholder={strings.inbox.simName}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              value={simBody}
+              onChange={(e) => setSimBody(e.target.value)}
+              aria-label={strings.inbox.simBody}
+              placeholder={strings.inbox.simBody}
+              className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <button
+              type="button"
+              onClick={runSimulation}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {strings.inbox.simulate}
+            </button>
+          </div>
+          {simResult && (
+            <p role="status" className="mt-2 text-sm text-slate-700 dark:text-slate-200">
+              {simResult}
+            </p>
+          )}
+        </Card>
+      )}
+
+      <div className="flex gap-2">
+        {(["all", "new", "done"] as const).map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => setFilter(f)}
+            className={`rounded-lg px-3 py-1 text-sm ${
+              filter === f
+                ? "bg-blue-600 text-white"
+                : "border border-slate-300 dark:border-slate-600 dark:text-slate-200"
+            }`}
+          >
+            {strings.inbox[`filter_${f}` as "filter_all" | "filter_new" | "filter_done"]}
+          </button>
+        ))}
+      </div>
+
+      {visible.length === 0 ? (
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.empty.inbox}</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-[280px_1fr]">
+          <ul className="space-y-2">
+            {visible.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(t.id)}
+                  className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${
+                    selected?.id === t.id
+                      ? "border-blue-500 bg-blue-50 dark:bg-slate-800"
+                      : "border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                      {t.senderName || t.senderId}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {t.provider} · {t.status === "done" ? strings.inbox.done : t.status === "replied" ? strings.inbox.replied : strings.inbox.new}
+                    </span>
+                  </span>
+                  <span className="mt-1 block truncate text-slate-600 dark:text-slate-300">
+                    {t.messages[t.messages.length - 1]?.body}
+                  </span>
+                  {t.assignedTo && (
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {strings.inbox.assigned}: {t.assignedTo === myId ? strings.inbox.assignedToMe : t.assignedTo}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {selected && (
+            <Card
+              title={`${selected.senderName || selected.senderId} · ${selected.provider}`}
+              subtitle={`${selected.channel === "comment" ? strings.inbox.comment : strings.inbox.message}${selected.postExternalId ? ` · ${strings.inbox.onPost}: ${selected.postExternalId}` : ""}`}
+            >
+              <div className="mt-3 space-y-2">
+                {selected.messages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
+                      m.direction === "in"
+                        ? "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                        : "ml-auto bg-blue-600 text-white"
+                    }`}
+                  >
+                    <p className="text-xs opacity-70">{m.senderName}</p>
+                    <p>{m.body}</p>
+                    {m.demo && (
+                      <p className="mt-1 text-xs opacity-70">{strings.demoDataLabel}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {selected.tags.length > 0 && (
+                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                  {selected.tags.map((t) => `#${t}`).join(" ")}
+                </p>
+              )}
+
+              {selected.aiDraft && (
+                <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
+                  <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                    {strings.inbox.aiDraftTitle}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">{selected.aiDraft}</p>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyText(selected.aiDraft ?? "");
+                        setAiDraft(selected.id, null);
+                      }}
+                      className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                    >
+                      {strings.inbox.aiApprove}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAiDraft(selected.id, null)}
+                      className="rounded-lg border border-slate-300 px-3 py-1 text-xs dark:border-slate-600 dark:text-slate-200"
+                    >
+                      {strings.inbox.aiDiscard}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-4 space-y-2">
+                <textarea
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder={strings.inbox.replyPlaceholder}
+                  aria-label={strings.inbox.replyPlaceholder}
+                  rows={3}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void sendReply()}
+                    disabled={!replyText.trim()}
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {strings.inbox.sendReply}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void draftWithAi()}
+                    disabled={aiBusy}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+                  >
+                    {aiBusy ? strings.common.loading : strings.inbox.draftWithAi}
+                  </button>
+                  {!hasKey && (
+                    <span className="self-center text-xs text-slate-500 dark:text-slate-400">
+                      {strings.inbox.aiNeedsKey}
+                    </span>
+                  )}
+                </div>
+                {aiError && (
+                  <p role="alert" className="text-sm text-red-700 dark:text-red-300">{aiError}</p>
+                )}
+                <p className="text-xs text-slate-500 dark:text-slate-400">{strings.inbox.replyNote}</p>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    aria-label={strings.inbox.savedReplies}
+                    defaultValue=""
+                    onChange={(e) => {
+                      const r = savedReplies.find((x) => x.id === e.target.value);
+                      if (r) setReplyText(r.body);
+                      e.target.value = "";
+                    }}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="">{strings.inbox.savedReplies}</option>
+                    {savedReplies.map((r) => (
+                      <option key={r.id} value={r.id}>{r.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void assign(selected.id, selected.assignedTo ? null : myId)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+                  >
+                    {selected.assignedTo ? strings.inbox.unassign : strings.inbox.assignToMe}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void markDone(selected.id)}
+                    disabled={selected.status === "done"}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:text-slate-200 disabled:opacity-50"
+                  >
+                    {strings.inbox.markDone}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={tagText}
+                    onChange={(e) => setTagText(e.target.value)}
+                    placeholder={strings.inbox.addTag}
+                    aria-label={strings.inbox.addTag}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void addTag(selected.id, tagText);
+                      setTagText("");
+                    }}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+                  >
+                    {strings.inbox.addTagButton}
+                  </button>
+                </div>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      <Card title={strings.inbox.savedRepliesTitle} subtitle={strings.inbox.savedRepliesSubtitle}>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={newReplyTitle}
+            onChange={(e) => setNewReplyTitle(e.target.value)}
+            placeholder={strings.inbox.replyTitle}
+            aria-label={strings.inbox.replyTitle}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <input
+            type="text"
+            value={newReplyBody}
+            onChange={(e) => setNewReplyBody(e.target.value)}
+            placeholder={strings.inbox.replyBody}
+            aria-label={strings.inbox.replyBody}
+            className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (newReplyTitle.trim() && newReplyBody.trim()) {
+                addSavedReply(newReplyTitle.trim(), newReplyBody.trim());
+                setNewReplyTitle("");
+                setNewReplyBody("");
+              }
+            }}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {strings.inbox.saveReply}
+          </button>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {savedReplies.map((r) => (
+            <li key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+              <span className="text-slate-700 dark:text-slate-200">
+                <strong>{r.title}</strong> — {r.body}
+              </span>
+              <button
+                type="button"
+                onClick={() => deleteSavedReply(r.id)}
+                className="text-red-700 dark:text-red-300"
+                aria-label={strings.composer.delete}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}

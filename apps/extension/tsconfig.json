@@ -1,0 +1,1 @@
+{"compilerOptions":{"esModuleInterop":true,"forceConsistentCasingInFileNames":true,"isolatedModules":true,"jsx":"react-jsx"},"exclude":["node_modules",".output"],"extends":"./.wxt/tsconfig.json","include":["src","entrypoints","wxt.config.ts"]}

@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "id": "sale-announcement",
+  "name": "বিক্রয় ঘোষণা",
+  "nameEn": "Sale announcement",
+  "preset": "ig-post",
+  "background": "#FFF7ED",
+  "layers": [
+    {
+      "id": "bar",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "width": 1080,
+      "height": 28,
+      "fill": "#EA580C",
+      "cornerRadius": 0
+    },
+    {
+      "id": "badge",
+      "kind": "circle",
+      "x": 390,
+      "y": 180,
+      "width": 300,
+      "height": 300,
+      "fill": "#EA580C"
+    },
+    {
+      "id": "badge-text",
+      "kind": "text",
+      "x": 390,
+      "y": 265,
+      "width": 300,
+      "height": 130,
+      "text": "৩০%",
+      "fontSize": 96,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 560,
+      "width": 920,
+      "height": 160,
+      "text": "বিশাল ছাড়!",
+      "fontSize": 120,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#7C2D12",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "sub",
+      "kind": "text",
+      "x": 80,
+      "y": 740,
+      "width": 920,
+      "height": 90,
+      "text": "সব পণ্যে ৩০% পর্যন্ত ছাড়",
+      "fontSize": 56,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#9A3412",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "x": 80,
+      "y": 1150,
+      "width": 920,
+      "height": 70,
+      "text": "অর্ডার করতে ইনবক্স করুন",
+      "fontSize": 44,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#431407",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

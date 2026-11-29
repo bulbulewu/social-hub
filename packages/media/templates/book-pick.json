@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "book-pick",
+  "name": "সপ্তাহের বই",
+  "nameEn": "Book of the week",
+  "preset": "square",
+  "background": "#EFF6FF",
+  "layers": [
+    {
+      "id": "cover",
+      "kind": "rect",
+      "x": 380,
+      "y": 130,
+      "width": 320,
+      "height": 440,
+      "fill": "#1D4ED8",
+      "cornerRadius": 16
+    },
+    {
+      "id": "cover-text",
+      "kind": "text",
+      "x": 380,
+      "y": 300,
+      "width": 320,
+      "height": 120,
+      "text": "বই",
+      "fontSize": 96,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 640,
+      "width": 920,
+      "height": 90,
+      "text": "এই সপ্তাহের বই",
+      "fontSize": 72,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#1E3A8A",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "body",
+      "kind": "text",
+      "x": 100,
+      "y": 760,
+      "width": 880,
+      "height": 130,
+      "text": "যে বইটি আপনার চিন্তা বদলে দেবে",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#1E40AF",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

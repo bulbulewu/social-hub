@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "event-countdown",
+  "name": "ইভেন্ট কাউন্টডাউন",
+  "nameEn": "Event countdown",
+  "aspect": "16:9",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "মাত্র ৩ দিন বাকি!",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#0C4A6E",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "যা যা থাকছে ইভেন্টে",
+      "background": "#0284C7",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "টিকিট নিন — সিট সীমিত",
+      "subtext": "টিকিট নিন",
+      "background": "#082F49",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "মাত্র তিন দিন বাকি! ইভেন্টে যা যা থাকছে, দেখে নিন। টিকিট নিন — সিট সীমিত।",
+  "captionsEnabled": true
+}

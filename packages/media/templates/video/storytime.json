@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "storytime",
+  "name": "গল্পের সময়",
+  "nameEn": "Storytime",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "সেদিন যা হলো, বিশ্বাস করবেন না",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#78350F",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "তারপর যা হলো…",
+      "background": "#B45309",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "পুরো গল্প কমেন্টে জানতে চান?",
+      "subtext": "কমেন্ট করুন",
+      "background": "#451A03",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "সেদিন যা হলো, বিশ্বাস করবেন না। তারপর যা হলো, শুনলে অবাক হবেন। পুরো গল্প জানতে চাইলে কমেন্ট করুন।",
+  "captionsEnabled": true
+}

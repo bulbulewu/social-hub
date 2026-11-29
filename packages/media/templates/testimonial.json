@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "testimonial",
+  "name": "কাস্টমার রিভিউ",
+  "nameEn": "Customer testimonial",
+  "preset": "ig-post",
+  "background": "#FDF2F8",
+  "layers": [
+    {
+      "id": "stars",
+      "kind": "text",
+      "x": 80,
+      "y": 150,
+      "width": 920,
+      "height": 90,
+      "text": "★★★★★",
+      "fontSize": 72,
+      "fontFamily": "sans-serif",
+      "fill": "#DB2777",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "quote",
+      "kind": "text",
+      "x": 100,
+      "y": 300,
+      "width": 880,
+      "height": 380,
+      "text": "“পণ্যের মান অসাধারণ! ডেলিভারিও ছিল খুব দ্রুত।”",
+      "fontSize": 68,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#831843",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "name",
+      "kind": "text",
+      "x": 80,
+      "y": 760,
+      "width": 920,
+      "height": 70,
+      "text": "— রহিমা আক্তার, ঢাকা",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#9D174D",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "line",
+      "kind": "rect",
+      "x": 440,
+      "y": 900,
+      "width": 200,
+      "height": 10,
+      "fill": "#DB2777",
+      "cornerRadius": 0
+    }
+  ]
+}

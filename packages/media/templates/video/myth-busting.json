@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "myth-busting",
+  "name": "ভুল ধারণা ভাঙুন",
+  "nameEn": "Myth busting",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "এই ভুল ধারণাটা সত্যি নয়",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#881337",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "আসল সত্যটা হলো…",
+      "background": "#E11D48",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "আরও সত্য জানতে ফলো করুন",
+      "subtext": "ফলো করুন",
+      "background": "#4C0519",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "এই ভুল ধারণাটা সত্যি নয়। আসল সত্যটা হলো সম্পূর্ণ আলাদা। আরও সত্য জানতে ফলো করুন।",
+  "captionsEnabled": true
+}

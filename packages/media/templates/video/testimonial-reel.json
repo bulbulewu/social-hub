@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "testimonial-reel",
+  "name": "কাস্টমার রিভিউ",
+  "nameEn": "Customer testimonial",
+  "aspect": "16:9",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "আমাদের কাস্টমার যা বললেন",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#1F2937",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "ফলাফল নিজেই কথা বলে",
+      "background": "#4B5563",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "আপনিও ট্রাই করুন আজই",
+      "subtext": "ট্রাই করুন",
+      "background": "#111827",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "আমাদের কাস্টমার যা বললেন, শুনুন। ফলাফল নিজেই কথা বলে। আপনিও ট্রাই করুন আজই।",
+  "captionsEnabled": true
+}

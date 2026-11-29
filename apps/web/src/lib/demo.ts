@@ -1,0 +1,201 @@
+// Demo data — used ONLY when Supabase is not configured (demo mode).
+// Everything here is clearly labelled "demo" in the UI and lives only in
+// this browser's localStorage. Nothing here is a real account, post or user.
+
+export interface DemoUser {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+export interface DemoWorkspace {
+  id: string;
+  name: string;
+  role: "owner" | "editor" | "approver" | "viewer";
+}
+
+export interface DemoMember {
+  id: string;
+  email: string;
+  role: "owner" | "editor" | "approver" | "viewer";
+  status: "active" | "invited";
+}
+
+export interface PostMediaItem {
+  id: string;
+  name: string;
+  kind: "image" | "video";
+  size: number;
+  /** Demo mode: data URL stored in localStorage. Live mode: unused. */
+  dataUrl?: string;
+  /** Live mode: Supabase Storage path (bucket "media"). */
+  storagePath?: string;
+}
+
+export type PostStatus =
+  | "draft"
+  | "pending_approval"
+  | "scheduled"
+  | "published"
+  | "failed";
+
+export type PostTargetStatus = "pending" | "published" | "failed";
+
+/**
+ * One (post, platform) row — the local shape of the `post_targets` table
+ * (backend/supabase/migrations/0001_init.sql). In demo mode there are no
+ * connected social accounts, so the target carries the platform id
+ * directly; live mode also stores the social_account_id.
+ */
+export interface PostTarget {
+  id: string;
+  postId: string;
+  platform: DemoPlatform;
+  socialAccountId?: string;
+  status: PostTargetStatus;
+  error?: string | null;
+  publishedAt?: string | null;
+}
+
+/**
+ * Local shape of the `posts` table (migration 0001): body, media[],
+ * status, scheduled_at. Extra client-only fields are marked as such.
+ */
+export interface Post {
+  id: string;
+  workspaceId: string;
+  body: string;
+  media: PostMediaItem[];
+  status: PostStatus;
+  /** ISO UTC timestamp, or null for unscheduled drafts. */
+  scheduledAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  targets: PostTarget[];
+}
+
+export const POST_STATUSES: PostStatus[] = [
+  "draft",
+  "pending_approval",
+  "scheduled",
+  "published",
+  "failed",
+];
+
+export const DEMO_PLATFORMS = [
+  "facebook",
+  "instagram",
+  "youtube",
+  "tiktok",
+  "x",
+  "linkedin",
+] as const;
+
+export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
+
+export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  x: "X",
+  linkedin: "LinkedIn",
+};
+
+const SESSION_KEY = "sh_demo_session_v1";
+const WORKSPACES_KEY = "sh_demo_workspaces_v1";
+const MEMBERS_KEY = "sh_demo_members_v1";
+const POSTS_KEY = "sh_demo_posts_v1";
+// Phase 1 drafts (sh_demo_drafts_v1) are migrated into posts on first load.
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full/blocked — demo state simply won't persist.
+  }
+}
+
+export function loadDemoSession(): DemoUser | null {
+  return read<DemoUser | null>(SESSION_KEY, null);
+}
+
+export function saveDemoSession(user: DemoUser | null): void {
+  if (user) write(SESSION_KEY, user);
+  else {
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Ignore.
+    }
+  }
+}
+
+export function loadDemoWorkspaces(): DemoWorkspace[] {
+  return read<DemoWorkspace[]>(WORKSPACES_KEY, []);
+}
+
+export function saveDemoWorkspaces(list: DemoWorkspace[]): void {
+  write(WORKSPACES_KEY, list);
+}
+
+export function loadDemoMembers(): DemoMember[] {
+  return read<DemoMember[]>(MEMBERS_KEY, []);
+}
+
+export function saveDemoMembers(list: DemoMember[]): void {
+  write(MEMBERS_KEY, list);
+}
+
+export function loadDemoPosts(): Post[] {
+  const posts = read<Post[]>(POSTS_KEY, []);
+  if (posts.length > 0) return posts;
+  // One-time migration of Phase 1 drafts (plain body + platforms).
+  try {
+    const raw = localStorage.getItem("sh_demo_drafts_v1");
+    if (!raw) return [];
+    const drafts = JSON.parse(raw) as { id: string; body: string; platforms: string[]; createdAt: string }[];
+    if (!Array.isArray(drafts) || drafts.length === 0) return [];
+    const migrated: Post[] = drafts.map((d) => ({
+      id: d.id,
+      workspaceId: "",
+      body: d.body,
+      media: [],
+      status: "draft" as PostStatus,
+      scheduledAt: null,
+      createdBy: "",
+      createdAt: d.createdAt,
+      updatedAt: d.createdAt,
+      targets: (d.platforms ?? []).map((p) => ({
+        id: newId("target"),
+        postId: d.id,
+        platform: p as DemoPlatform,
+        status: "pending" as PostTargetStatus,
+      })),
+    }));
+    saveDemoPosts(migrated);
+    return migrated;
+  } catch {
+    return [];
+  }
+}
+
+export function saveDemoPosts(list: Post[]): void {
+  write(POSTS_KEY, list);
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+}

@@ -1,0 +1,232 @@
+// Recorded fixtures for the real providers (Phase 3).
+//
+// These are the canned HTTP answers a platform would give, used when a
+// provider runs in DEMO mode (no user credentials exist yet — see
+// docs/API_NOTES.md). They are NOT real platform responses harvested from
+// a live account; they are hand-written to match the shape the official
+// docs describe (endpoints, field names, id fields), so tests can prove
+// the adapters build the right requests and parse the right responses.
+// Nothing here is a real token, id or secret: every id is prefixed
+// `demo_` and every token is the literal string `demo-token`.
+//
+// In live mode the provider uses fetchHttpClient instead and these
+// fixtures are never consulted.
+
+import { cannedResponse, type HttpClient, type HttpResponse } from "./http";
+import type { PlatformId } from "./types";
+
+function demoId(platform: PlatformId, kind: string): string {
+  return `demo_${platform}_${kind}`;
+}
+
+/** One fixture rule: match a request and answer it. */
+type FixtureRule = (url: string, method: string, body: string | undefined) => HttpResponse | null;
+
+function rule(
+  match: (url: string, method: string) => boolean,
+  respond: (url: string, body: string | undefined) => HttpResponse,
+): FixtureRule {
+  return (url, method, body) => (match(url, method) ? respond(url, body) : null);
+}
+
+const includes =
+  (...parts: string[]) =>
+  (url: string, method: string) =>
+    parts.every((p) => url.includes(p)) && method !== "";
+
+function facebookRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/me/accounts"),
+      () =>
+        cannedResponse(200, {
+          data: [
+            {
+              id: "demo_page_1",
+              name: "Demo Page",
+              access_token: "demo-token",
+            },
+          ],
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/feed"),
+      () => cannedResponse(200, { id: demoId("facebook", "post_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/photos"),
+      () => cannedResponse(200, { id: demoId("facebook", "photo_1"), post_id: demoId("facebook", "post_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("graph-video.facebook.com") && u.includes("/videos"),
+      () => cannedResponse(200, { id: demoId("facebook", "video_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/video_reels"),
+      (_u, body) =>
+        body?.includes("upload_phase=start")
+          ? cannedResponse(200, { video_id: demoId("facebook", "reel_1"), upload_url: "https://rupload.facebook.com/demo" })
+          : cannedResponse(200, { id: demoId("facebook", "reel_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/messages"),
+      () => cannedResponse(200, { recipient_id: "demo_psid_1", message_id: demoId("facebook", "message_1") }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("fields=likes"),
+      () =>
+        cannedResponse(200, {
+          id: demoId("facebook", "post_1"),
+          likes: { summary: { total_count: 12 } },
+          comments: { summary: { total_count: 3 } },
+          shares: { count: 2 },
+        }),
+    ),
+  ];
+}
+
+function instagramRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/messages"),
+      () => cannedResponse(200, { recipient_id: "demo_psid_1", message_id: demoId("instagram", "message_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/media_publish"),
+      () => cannedResponse(200, { id: demoId("instagram", "media_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.endsWith("/media"),
+      () => cannedResponse(200, { id: demoId("instagram", "container_1") }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("fields=status_code"),
+      () => cannedResponse(200, { id: demoId("instagram", "container_1"), status_code: "FINISHED" }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/content_publishing_limit"),
+      () => cannedResponse(200, { data: [{ quota_usage: 1, config: { quota_total: 50 } }] }),
+    ),
+  ];
+}
+
+function youtubeRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/upload/youtube/v3/videos") && u.includes("uploadType=resumable"),
+      () =>
+        cannedResponse(200, {}, { Location: "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=demo_session" }),
+    ),
+    rule(
+      (u, m) => m === "PUT" && u.includes("upload_id=demo_session"),
+      () =>
+        cannedResponse(200, {
+          id: demoId("youtube", "video_1"),
+          status: { uploadStatus: "uploaded", privacyStatus: "public" },
+          snippet: { title: "Demo video" },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/youtube/v3/thumbnails/set"),
+      () => cannedResponse(200, { items: [{ default: { url: "https://example.invalid/thumb.jpg" } }] }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/youtube/v3/channels"),
+      () =>
+        cannedResponse(200, { items: [{ id: demoId("youtube", "channel_1"), snippet: { title: "Demo Channel" } }] }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/youtube/v3/videos"),
+      () =>
+        cannedResponse(200, {
+          items: [{ id: demoId("youtube", "video_1"), statistics: { viewCount: "120", likeCount: "9", commentCount: "2" } }],
+        }),
+    ),
+  ];
+}
+
+function xRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/2/users/me"),
+      () => cannedResponse(200, { data: { id: "demo_x_user_1", username: "demo_user", name: "Demo User" } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/2/media/upload"),
+      () => cannedResponse(200, { data: { media_id: demoId("x", "media_1") } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/2/tweets"),
+      () => cannedResponse(201, { data: { id: demoId("x", "tweet_1"), text: "demo" } }),
+    ),
+  ];
+}
+
+function linkedinRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/v2/userinfo"),
+      () => cannedResponse(200, { sub: "demo_linkedin_person_1", name: "Demo User" }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/rest/images") && u.includes("initializeUpload"),
+      () =>
+        cannedResponse(200, {
+          value: { uploadMechanism: { "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest": { uploadUrl: "https://api.linkedin.com/demo-upload" } }, image: demoId("linkedin", "image_1") },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/rest/posts"),
+      () => cannedResponse(201, {}, { "x-restli-id": demoId("linkedin", "share_1") }),
+    ),
+  ];
+}
+
+function tiktokRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/v2/user/info/"),
+      () =>
+        cannedResponse(200, { data: { user: { display_name: "Demo Creator", open_id: "demo_tiktok_user_1" } } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/post/publish/inbox/video/init/"),
+      () => cannedResponse(200, { data: { publish_id: demoId("tiktok", "draft_1") } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/post/publish/video/init/"),
+      () => cannedResponse(200, { data: { publish_id: demoId("tiktok", "post_1") } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/post/publish/status/fetch/"),
+      () => cannedResponse(200, { data: { status: "PUBLISH_COMPLETE" } }),
+    ),
+  ];
+}
+
+const RULES: Record<PlatformId, FixtureRule[]> = {
+  facebook: facebookRules(),
+  instagram: instagramRules(),
+  youtube: youtubeRules(),
+  tiktok: tiktokRules(),
+  x: xRules(),
+  linkedin: linkedinRules(),
+};
+
+/** A fixture transport for one platform (demo mode only). */
+export function createFixtureClient(platform: PlatformId): HttpClient {
+  const rules = RULES[platform];
+  return async (url, init) => {
+    const method = init?.method ?? "GET";
+    const bodyText = typeof init?.body === "string" ? init.body : undefined;
+    for (const r of rules) {
+      const res = r(url, method, bodyText);
+      if (res) return res;
+    }
+    return cannedResponse(404, {
+      error: { message: `demo fixture: no recorded response for ${method} ${url}` },
+    });
+  };
+}
+
+export { includes };

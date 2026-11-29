@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "recipe-teaser",
+  "name": "রেসিপি টিজার",
+  "nameEn": "Recipe teaser",
+  "aspect": "1:1",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "৫ মিনিটে এই মজার খাবার",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#9A3412",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "উপকরণ মাত্র ৪টি",
+      "background": "#EA580C",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "পুরো রেসিপি পেতে ফলো করুন",
+      "subtext": "ফলো করুন",
+      "background": "#431407",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "পাঁচ মিনিটে এই মজার খাবারটি বানান। উপকরণ মাত্র চারটি। পুরো রেসিপি পেতে ফলো করুন।",
+  "captionsEnabled": true
+}

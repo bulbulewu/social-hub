@@ -1,0 +1,12 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "backend/workers/*"
+
+# node-canvas is an optional dependency of jsdom (vitest) and WXT; it is
+# never loaded by the web app or the tests. Its native install script
+# has no prebuilt binary for this Node version and cannot compile here,
+# so its build is explicitly denied (deny = pnpm skips it silently
+# instead of failing the whole install).
+allowBuilds:
+  canvas: false

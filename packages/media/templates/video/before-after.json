@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "before-after",
+  "name": "আগে-পরে",
+  "nameEn": "Before / after",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "আগে এমন ছিল…",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#1E3A8A",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "এখন দেখুন পার্থক্যটা",
+      "background": "#3B82F6",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "আপনিও পারবেন — শুরু করুন আজই",
+      "subtext": "শুরু করুন",
+      "background": "#172554",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "আগে এমন ছিল। এখন দেখুন পার্থক্যটা। আপনিও পারবেন — শুরু করুন আজই।",
+  "captionsEnabled": true
+}

@@ -1,0 +1,149 @@
+import { useState } from "react";
+import { useAuth } from "../lib/auth";
+import { useSettings } from "../lib/settings";
+import { appMode } from "../lib/supabase";
+
+export function AuthPage() {
+  const { strings } = useSettings();
+  const { signInDemo, signUp, signIn, signInWithGoogle } = useAuth();
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!email.trim() || !password) {
+      setError(strings.auth.errorFillAll);
+      return;
+    }
+    if (mode === "signup" && password.length < 6) {
+      setError(strings.auth.errorPasswordShort);
+      return;
+    }
+    setBusy(true);
+    if (appMode === "demo") {
+      // Demo mode: local demo session, no server call at all.
+      signInDemo(email.trim());
+      setBusy(false);
+      return;
+    }
+    const err =
+      mode === "signup"
+        ? await signUp(email.trim(), password, displayName.trim() || email.trim())
+        : await signIn(email.trim(), password);
+    setBusy(false);
+    if (err && err !== "demo") setError(err);
+  };
+
+  const google = async () => {
+    setError("");
+    const err = await signInWithGoogle();
+    if (err === "demo") setError(strings.auth.googleNeedsSupabase);
+    else if (err) setError(err);
+  };
+
+  return (
+    <div className="flex min-h-full items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-5 flex items-center gap-3">
+          <img src="/icon-192.png" alt="" className="h-11 w-11 rounded-xl" />
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{strings.auth.title}</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{strings.auth.subtitle}</p>
+          </div>
+        </div>
+
+        {appMode === "demo" && (
+          <p role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            ⚠️ {strings.demoModeBanner} — {strings.auth.demoSignInNote}
+          </p>
+        )}
+
+        <form onSubmit={submit} className="space-y-3">
+          {mode === "signup" && (
+            <div>
+              <label htmlFor="auth-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                {strings.auth.displayName}
+              </label>
+              <input
+                id="auth-name"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+          )}
+          <div>
+            <label htmlFor="auth-email" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.auth.email}
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          <div>
+            <label htmlFor="auth-password" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.auth.password}
+            </label>
+            <input
+              id="auth-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {mode === "signup" ? strings.auth.signUp : strings.auth.signIn}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          onClick={() => void google()}
+          className="mt-3 w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          {strings.auth.signInWithGoogle}
+        </button>
+
+        {appMode === "demo" && (
+          <button
+            type="button"
+            onClick={() => {
+              const demoEmail = email.trim() || "demo@social-hub.local";
+              signInDemo(demoEmail);
+            }}
+            className="mt-3 w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900"
+          >
+            {strings.auth.demoSignIn}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+          className="mt-4 w-full text-center text-sm text-blue-600 hover:underline dark:text-blue-400"
+        >
+          {mode === "signin" ? strings.auth.noAccount : strings.auth.haveAccount}
+        </button>
+      </div>
+    </div>
+  );
+}

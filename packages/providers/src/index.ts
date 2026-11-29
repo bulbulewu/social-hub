@@ -1,0 +1,63 @@
+// @social-hub/providers — platform adapters.
+//
+// Phase 2: SocialProvider interface + MockProvider + registry.
+// Phase 3: REAL adapters (Facebook, Instagram, YouTube, X, LinkedIn,
+// TikTok) built on each platform's official API. With no credentials
+// they run in DEMO mode (recorded fixtures, labelled "ডেমো মোড" in
+// the UI); live mode needs the user's own app/key, server-side only.
+export { MockProvider, DEFAULT_CAPABILITIES, hash01, validateForProvider } from "./mock";
+export type { MockBehavior, MockProviderOptions, PublishAttempt } from "./mock";
+export { ProviderRegistry, createDefaultRegistry, createRealRegistry } from "./registry";
+export type { RealRegistryOptions } from "./registry";
+export {
+  PLATFORM_IDS,
+  PLATFORM_NAMES,
+  PLATFORM_LIMITS,
+} from "./types";
+export type {
+  PlatformId,
+  ProviderCapabilities,
+  MediaInput,
+  PostInput,
+  ProviderErrorKind,
+  ProviderError,
+  PublishResult,
+  ConnectResult,
+  RefreshResult,
+  ProviderMetrics,
+  DirectMessageInput,
+  DirectMessageResult,
+  ProviderAccess,
+  ProviderAccessLevel,
+  SocialProvider,
+} from "./types";
+export { PROVIDER_ACCESS, providerAccess } from "./access";
+export { FacebookProvider, GRAPH_VERSION, GRAPH_HOST, GRAPH_VIDEO_HOST } from "./facebook";
+export { InstagramProvider } from "./instagram";
+export {
+  YouTubeProvider,
+  YouTubeQuotaTracker,
+  YOUTUBE_DAILY_UPLOAD_LIMIT,
+  YOUTUBE_DAILY_UNIT_LIMIT,
+  YOUTUBE_UPLOAD_COST_UNITS,
+  YOUTUBE_THUMBNAIL_COST_UNITS,
+  YOUTUBE_QUOTA_BLOCK_AT,
+  todayKey,
+} from "./youtube";
+export type { YouTubeQuotaState, YouTubeProviderOptions } from "./youtube";
+export { XProvider } from "./x";
+export { LinkedInProvider } from "./linkedin";
+export { TikTokProvider } from "./tiktok";
+export type { TikTokProviderOptions } from "./tiktok";
+export { BaseProvider, HttpFailure } from "./base";
+export type { BaseProviderOptions, ProviderCredentials } from "./base";
+export {
+  fetchHttpClient,
+  cannedResponse,
+  createRecordingClient,
+  errorMessageFromBody,
+} from "./http";
+export type { HttpClient, HttpResponse, HttpRequestInit, RecordedRequest, RecordingClient } from "./http";
+export { createFixtureClient } from "./fixtures";
+export { WordPressProvider, BloggerProvider, MediumExport } from "./blog";
+export type { BlogArticle, BlogPublishResult, BlogProviderOptions } from "./blog";

@@ -1,0 +1,144 @@
+// TikTokProvider — TikTok Content Posting API (Phase 3, Prompt 3.3).
+//
+// Official docs consulted 2026-11-28 (see docs/API_NOTES.md):
+//   POST https://open.tiktokapis.com/v2/post/publish/inbox/video/init/
+//     — "Upload to inbox": needs only the video.upload scope, NO audit.
+//     The video lands in the creator's TikTok inbox as a DRAFT; the
+//     creator finishes the post in the TikTok app. Max 5 pending shares
+//     per creator per 24h.
+//   POST https://open.tiktokapis.com/v2/post/publish/video/init/
+//     — "Direct Post": needs the video.publish scope AND a passed
+//     Content Posting API audit. Until audited, TikTok forces every
+//     Direct Post to SELF_ONLY (private), requires the account itself
+//     to be private, and caps the app at 5 distinct creators per 24h.
+//   POST https://open.tiktokapis.com/v2/post/publish/status/fetch/
+//     — poll the publish status.
+//   Source: { source: "PULL_FROM_URL", video_url } or FILE_UPLOAD.
+//   Creator info: POST /v2/user/info/ (display_name, open_id).
+//
+// DEFAULT MODE IS INBOX (draft): the app is honest about the audit
+// gate instead of publishing private posts the user never asked for.
+// Direct mode is only used when the provider is constructed with
+// { audited: true } — i.e. after the user's own app passed the audit.
+// publish() in inbox mode returns { ok, draft: true } so the UI can
+// say "draft sent to your TikTok inbox — finish it in the TikTok app".
+// Demo mode: fixtures answer every call; labelled "ডেমো মোড" in UI.
+
+import { BaseProvider, type BaseProviderOptions } from "./base";
+import type { PostInput, ProviderMetrics, PublishResult } from "./types";
+
+const API_BASE = "https://open.tiktokapis.com/v2";
+
+export interface TikTokProviderOptions extends BaseProviderOptions {
+  /** "inbox" (draft, default — no audit needed) or "direct" (audit needed). */
+  mode?: "inbox" | "direct";
+  /** True only after the user's own TikTok app passed the audit. */
+  audited?: boolean;
+}
+
+export class TikTokProvider extends BaseProvider {
+  private readonly mode: "inbox" | "direct";
+  private readonly audited: boolean;
+
+  constructor(options: TikTokProviderOptions = {}) {
+    super(
+      "tiktok",
+      { text: false, image: false, video: true, carousel: false, schedulingNative: false },
+      options,
+    );
+    this.mode = options.mode ?? "inbox";
+    this.audited = options.audited ?? false;
+  }
+
+  get publishMode(): "inbox" | "direct" {
+    return this.mode;
+  }
+
+  override beginOAuth(redirectUri: string, state?: string): string | null {
+    const clientId = this.credentials.clientId;
+    if (this.demoMode || !clientId) return null;
+    const params = new URLSearchParams({
+      client_key: clientId,
+      response_type: "code",
+      scope: this.mode === "direct" ? "user.info.basic,video.upload,video.publish" : "user.info.basic,video.upload",
+      redirect_uri: redirectUri,
+      ...(state ? { state } : {}),
+    });
+    return `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
+  }
+
+  protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {
+    const { body } = await this.requestJson(`${API_BASE}/user/info/`, {
+      method: "POST",
+      headers: this.authHeaders(),
+      body: { fields: ["open_id", "display_name"] },
+    });
+    const user = (body as { data?: { user?: { open_id?: string; display_name?: string } } }).data?.user;
+    if (!user?.open_id) throw new Error("could not resolve the TikTok creator (user/info)");
+    return { accountId: user.open_id, displayName: user.display_name ?? user.open_id };
+  }
+
+  protected async doPublish(post: PostInput): Promise<PublishResult> {
+    const media = post.media ?? [];
+    const video = media.find((m) => m.kind === "video");
+    if (!video) {
+      return this.validationResult("TikTok needs a video — text or image-only posts are not supported");
+    }
+    if (this.mode === "direct" && !this.audited) {
+      return {
+        ok: false,
+        error: {
+          kind: "auth",
+          message:
+            "tiktok: Direct Post needs a passed Content Posting API audit — unaudited apps can only post SELF_ONLY (private) to private accounts, max 5 creators/day. Use inbox draft mode instead.",
+          permanent: true,
+        },
+      };
+    }
+    const endpoint =
+      this.mode === "direct"
+        ? `${API_BASE}/post/publish/video/init/`
+        : `${API_BASE}/post/publish/inbox/video/init/`;
+    const { body } = await this.requestJson(endpoint, {
+      method: "POST",
+      headers: this.authHeaders(),
+      body: {
+        post_info:
+          this.mode === "direct"
+            ? {
+                title: post.body.slice(0, 2200),
+                privacy_level: "PUBLIC",
+                disable_duet: false,
+                disable_comment: false,
+                disable_stitch: false,
+                video_cover_timestamp_ms: 1000,
+              }
+            : { title: post.body.slice(0, 2200) },
+        source_info: { source: "PULL_FROM_URL", video_url: video.url },
+      },
+    });
+    const publishId = (body as { data?: { publish_id?: string } }).data?.publish_id;
+    if (!publishId) throw new Error("TikTok did not return a publish_id");
+    if (this.mode === "inbox") {
+      // A draft: the creator finishes it in the TikTok app. Nothing is
+      // public yet — the UI must say so (draft: true).
+      return { ok: true, externalId: publishId, draft: true, publishedAt: new Date().toISOString() };
+    }
+    return { ok: true, externalId: publishId, publishedAt: new Date().toISOString() };
+  }
+
+  protected async doGetMetrics(externalId: string): Promise<ProviderMetrics> {
+    // The Content Posting API has no post-metrics endpoint; video
+    // analytics live in the separate Display/Research APIs. Return
+    // zeros rather than inventing numbers.
+    return {
+      externalId,
+      reach: 0,
+      impressions: 0,
+      likes: 0,
+      comments: 0,
+      shares: 0,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+}

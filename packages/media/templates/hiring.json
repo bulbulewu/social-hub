@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "id": "hiring",
+  "name": "নিয়োগ বিজ্ঞপ্তি",
+  "nameEn": "We are hiring",
+  "preset": "yt-thumb",
+  "background": "#FFFFFF",
+  "layers": [
+    {
+      "id": "side",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "width": 36,
+      "height": 720,
+      "fill": "#7C3AED",
+      "cornerRadius": 0
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 100,
+      "y": 130,
+      "width": 1080,
+      "height": 130,
+      "text": "আমরা নিয়োগ দিচ্ছি",
+      "fontSize": 96,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#4C1D95",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "role",
+      "kind": "text",
+      "x": 100,
+      "y": 280,
+      "width": 1080,
+      "height": 90,
+      "text": "সোশ্যাল মিডিয়া এক্সিকিউটিভ",
+      "fontSize": 56,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#1F2937",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "x": 100,
+      "y": 420,
+      "width": 1080,
+      "height": 80,
+      "text": "আবেদন: careers@example.com",
+      "fontSize": 44,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#7C3AED",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "note",
+      "kind": "text",
+      "x": 100,
+      "y": 580,
+      "width": 1080,
+      "height": 60,
+      "text": "অভিজ্ঞতা আবশ্যক নয় — শিখতে আগ্রহ থাকলেই হবে",
+      "fontSize": 36,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#6B7280",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

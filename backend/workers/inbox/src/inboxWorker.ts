@@ -1,0 +1,190 @@
+// Inbox Worker — environment-agnostic core (Phase 8).
+//
+// Runs against any InboxStore (Supabase REST in production, an
+// in-memory store in tests) and any DmSender lookup (Meta provider
+// adapters in production, a recording mock in tests). The Cloudflare
+// Worker entry point (index.ts) wires the real ones.
+//
+// Flow for one incoming comment/message:
+//   1. Store it in inbox_messages (dedupe on external id — a webhook
+//      delivered twice stores one row and stops here).
+//   2. Load the workspace's enabled rules + opt-outs + recent DM
+//      history, and let the @social-hub/core rule engine decide.
+//      At most ONE DM per comment; opt-out / dedupe / daily cap /
+//      messaging window are all enforced by the engine.
+//   3. If the decision is "dm", send it through the provider adapter
+//      (idempotency key = the run id) and log the run. If the send
+//      fails, the run is logged as dm_failed — and a failed send is
+//      NOT treated as "already sent", so a later redelivery can retry.
+//   4. Log every decision that matched a rule (or opted a user out)
+//      in automation_runs. Plain non-keyword comments log nothing —
+//      otherwise every comment would flood the run log.
+//
+// The engine never sends anything itself, and this module never
+// invents an account: if no DM sender is registered for the
+// provider, the decision is logged as "no_sender" and nothing is sent.
+import {
+  applyDecision,
+  buildRunRecord,
+  emptyRuleEngineState,
+  evaluateComment,
+  type AutomationRule,
+  type AutomationRun,
+  type DmDecision,
+  type IncomingComment,
+  type InboxProvider,
+  type RuleEngineState,
+} from "@social-hub/core";
+import type { DirectMessageInput, DirectMessageResult } from "@social-hub/providers";
+
+export interface InboxStore {
+  /** Store the message. False = this external id is already stored (dedupe). */
+  insertMessage(msg: IncomingComment): Promise<boolean>;
+  listRules(workspaceId: string): Promise<AutomationRule[]>;
+  /** Opt-out keys as "provider:senderId" (see core optOutKey). */
+  listOptOuts(workspaceId: string): Promise<string[]>;
+  /** True when a DM was already SENT for this comment (not merely attempted). */
+  hasDmForComment(workspaceId: string, commentId: string): Promise<boolean>;
+  /** DMs sent since `sinceIso` (for the per-user 24 h limit). */
+  listSentDmsSince(
+    workspaceId: string,
+    sinceIso: string,
+  ): Promise<{ provider: InboxProvider; senderId: string; sentAt: string }[]>;
+  /** DMs sent on one UTC date (for the daily cap). */
+  countDmsOnDay(workspaceId: string, day: string): Promise<number>;
+  recordOptOut(workspaceId: string, provider: InboxProvider, senderId: string): Promise<void>;
+  logRun(run: Omit<AutomationRun, "id">): Promise<void>;
+  /** Mark an inbox message replied (after a manual reply was delivered). */
+  markReplied(messageId: string): Promise<void>;
+}
+
+export interface DmSender {
+  sendDm(dm: DirectMessageInput): Promise<DirectMessageResult>;
+}
+
+export interface DmSenderLookup {
+  get(provider: InboxProvider): DmSender | undefined;
+}
+
+export interface HandleResult {
+  stored: boolean;
+  decision: DmDecision;
+  /** True when a DM was actually sent through a provider adapter. */
+  dmSent: boolean;
+  dmExternalId?: string;
+  error?: string;
+}
+
+function stateFromStore(
+  optedOut: string[],
+  recent: { provider: InboxProvider; senderId: string; sentAt: string }[],
+  todayCount: number,
+  now: Date,
+): RuleEngineState {
+  const state = emptyRuleEngineState();
+  state.optedOut = [...optedOut];
+  // The engine's dedupe needs comment ids of sent DMs; those come
+  // from hasDmForComment per comment, so recent rows only feed the
+  // per-user limit (sender + sentAt are enough for that).
+  state.sentDms = recent.map((r) => ({
+    commentId: "",
+    ruleId: "",
+    provider: r.provider,
+    senderId: r.senderId,
+    sentAt: r.sentAt,
+  }));
+  state.dailyCounts[now.toISOString().slice(0, 10)] = todayCount;
+  return state;
+}
+
+export async function handleIncoming(
+  store: InboxStore,
+  senders: DmSenderLookup,
+  comment: IncomingComment,
+  now: Date = new Date(),
+): Promise<HandleResult> {
+  const stored = await store.insertMessage(comment);
+  if (!stored) {
+    return {
+      stored: false,
+      decision: { outcome: "no_dm", reason: "dedupe" },
+      dmSent: false,
+    };
+  }
+
+  const [rules, optedOut, recent, todayCount] = await Promise.all([
+    store.listRules(comment.workspaceId),
+    store.listOptOuts(comment.workspaceId),
+    store.listSentDmsSince(
+      comment.workspaceId,
+      new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+    ),
+    store.countDmsOnDay(comment.workspaceId, now.toISOString().slice(0, 10)),
+  ]);
+
+  // Per-comment dedupe lives in the run log (a sent DM is a run row
+  // with result "dm_sent..."), so seed it into the engine state.
+  const state = stateFromStore(optedOut, recent, todayCount, now);
+  if (await store.hasDmForComment(comment.workspaceId, comment.id)) {
+    state.sentDms.push({
+      commentId: comment.id,
+      ruleId: "",
+      provider: comment.provider,
+      senderId: comment.senderId,
+      sentAt: now.toISOString(),
+    });
+  }
+
+  const decision = evaluateComment(comment, rules, state, now);
+  applyDecision(state, decision, comment, now);
+
+  if (decision.reason === "opted_out_now") {
+    await store.recordOptOut(comment.workspaceId, comment.provider, comment.senderId);
+    await store.logRun(buildRunRecord(decision, comment, now));
+    return { stored: true, decision, dmSent: false };
+  }
+
+  // Plain non-keyword comments: nothing matched, nothing to log.
+  if (decision.reason === "no_match") {
+    return { stored: true, decision, dmSent: false };
+  }
+
+  if (decision.outcome === "dm" && decision.ruleId && decision.dmText) {
+    const sender = senders.get(comment.provider);
+    if (!sender) {
+      await store.logRun({
+        ...buildRunRecord(decision, comment, now),
+        action: "send_dm",
+        result: `no_dm: no_sender for ${comment.provider} — connect a Page/IG account first`,
+      });
+      return { stored: true, decision, dmSent: false, error: `no DM sender for ${comment.provider}` };
+    }
+    const runId = `run_${comment.workspaceId}_${comment.id}`;
+    const sent = await sender.sendDm({
+      id: runId,
+      accountId: comment.accountId,
+      recipientId: comment.senderId,
+      text: decision.dmText,
+    });
+    if (sent.ok) {
+      await store.logRun(buildRunRecord(decision, comment, now));
+      return { stored: true, decision, dmSent: true, dmExternalId: sent.externalId };
+    }
+    await store.logRun({
+      ...buildRunRecord(decision, comment, now),
+      action: "send_dm",
+      result: `dm_failed: ${sent.error?.kind ?? "unknown"}: ${sent.error?.message ?? "send failed"}`,
+    });
+    return {
+      stored: true,
+      decision,
+      dmSent: false,
+      error: sent.error?.message ?? "DM send failed",
+    };
+  }
+
+  // A rule matched but the DM was refused (dedupe / cap / window /
+  // per-user limit): log it so the run log shows why nothing was sent.
+  await store.logRun(buildRunRecord(decision, comment, now));
+  return { stored: true, decision, dmSent: false };
+}

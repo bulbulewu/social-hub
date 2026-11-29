@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "thank-you",
+  "name": "ধন্যবাদ পোস্ট",
+  "nameEn": "Thank-you post",
+  "preset": "x-post",
+  "background": "#F5F3FF",
+  "layers": [
+    {
+      "id": "heart",
+      "kind": "circle",
+      "x": 660,
+      "y": 130,
+      "width": 280,
+      "height": 280,
+      "fill": "#8B5CF6"
+    },
+    {
+      "id": "heart-text",
+      "kind": "text",
+      "x": 660,
+      "y": 195,
+      "width": 280,
+      "height": 130,
+      "text": "♥",
+      "fontSize": 110,
+      "fontFamily": "sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 200,
+      "y": 470,
+      "width": 1200,
+      "height": 120,
+      "text": "ধন্যবাদ!",
+      "fontSize": 110,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#4C1D95",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "sub",
+      "kind": "text",
+      "x": 200,
+      "y": 610,
+      "width": 1200,
+      "height": 80,
+      "text": "১০,০০০ ফলোয়ার — আপনাদের ভালোবাসায়",
+      "fontSize": 52,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#6D28D9",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

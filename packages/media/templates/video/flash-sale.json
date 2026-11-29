@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "flash-sale",
+  "name": "ফ্ল্যাশ সেল",
+  "nameEn": "Flash sale",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "আজই শেষ! ৫০% ছাড়",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#7C2D12",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "মাত্র ২৪ ঘণ্টার অফার",
+      "background": "#EA580C",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "স্টক শেষ হওয়ার আগেই নিন",
+      "subtext": "এখনই অর্ডার করুন",
+      "background": "#431407",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "আজই শেষ! আমাদের সব পণ্যে পঞ্চাশ শতাংশ ছাড়। মাত্র চব্বিশ ঘণ্টার অফার। স্টক শেষ হওয়ার আগেই অর্ডার করুন।",
+  "captionsEnabled": true
+}

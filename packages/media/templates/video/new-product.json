@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "new-product",
+  "name": "নতুন পণ্য",
+  "nameEn": "New product launch",
+  "aspect": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "text": "নতুন কিছু আসছে!",
+      "subtext": "হুক — প্রথম ৩ সেকেন্ড",
+      "background": "#581C87",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 8
+    },
+    {
+      "id": "scene-2",
+      "text": "যা যা পাবেন এক নজরে",
+      "background": "#9333EA",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 10
+    },
+    {
+      "id": "scene-3",
+      "text": "প্রি-অর্ডার করুন — সীমিত স্টক",
+      "subtext": "প্রি-অর্ডার করুন",
+      "background": "#3B0764",
+      "textColor": "#FFFFFF",
+      "durationSeconds": 12
+    }
+  ],
+  "overlays": [],
+  "script": "নতুন কিছু আসছে! যা যা পাবেন, এক নজরে দেখে নিন। প্রি-অর্ডার করুন — স্টক সীমিত।",
+  "captionsEnabled": true
+}

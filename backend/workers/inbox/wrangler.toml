@@ -1,0 +1,36 @@
+# Social Hub inbox webhook receiver — Cloudflare Worker (Phase 8)
+name = "social-hub-inbox"
+main = "src/index.ts"
+compatibility_date = "2026-11-28"
+
+# No cron trigger: this Worker only answers Meta webhook calls and
+# manual-reply calls from the app.
+#   GET  /webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
+#   POST /webhook  (X-Hub-Signature-256 verified against META_APP_SECRET)
+#   POST /reply    (Bearer INBOX_REPLY_SECRET; manual inbox replies, Phase 9)
+#
+# Secrets — set with `wrangler secret put <NAME>`; NEVER in this repo:
+#   SUPABASE_URL                e.g. https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY   service role key (bypasses RLS on purpose)
+#   META_APP_SECRET             Meta app secret (signature verification)
+#   META_VERIFY_TOKEN           random token; same value in the Meta
+#                               webhook subscription settings
+#   META_PAGE_ACCESS_TOKEN      (optional) Page token for Comment-to-DM
+#   META_PAGE_ID                (with the token) the sending Page id
+#   META_IG_ACCESS_TOKEN        (optional) Instagram token for DM replies
+#   META_IG_USER_ID             (with the token) the IG user id
+#   INBOX_REPLY_SECRET          Bearer token for POST /reply (manual
+#                               replies). The web app never calls /reply
+#                               directly in demo mode; set this secret
+#                               and the app's INBOX_WORKER_URL +
+#                               INBOX_REPLY_SECRET (env) to go live.
+#
+# Deploy (needs a Cloudflare account — none exists yet):
+#   npx wrangler deploy
+# Local run (no deploy):
+#   npx wrangler dev --local
+#   curl "http://localhost:8787/webhook?hub.mode=subscribe&hub.verify_token=$META_VERIFY_TOKEN&hub.challenge=test123"
+#
+# Tests (no account or Supabase project needed — in-memory store +
+# mock DM sender; see src/*.test.ts):
+#   pnpm --filter @social-hub/inbox-worker test

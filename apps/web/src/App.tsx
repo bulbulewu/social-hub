@@ -1,0 +1,96 @@
+import { useState, lazy, Suspense } from "react";
+import { AuthProvider, useAuth } from "./lib/auth";
+import { PostsProvider } from "./lib/posts";
+import { InboxProvider } from "./lib/inbox";
+import { SettingsProvider, useSettings } from "./lib/settings";
+import { UpdateProvider, useUpdates } from "./lib/updates";
+import type { PageId } from "./lib/pages";
+import { Sidebar } from "./components/Sidebar";
+import { CreateWorkspaceModal, TopBar } from "./components/TopBar";
+import { DemoBanner } from "./components/ui";
+import { AuthPage } from "./pages/Auth";
+import { DashboardPage } from "./pages/Dashboard";
+import { ComposerPage } from "./pages/Composer";
+import { AnalyticsPage } from "./pages/Analytics";
+import { BioPage } from "./pages/Bio";
+import { CalendarPage } from "./pages/Calendar";
+import { AutomationsPage } from "./pages/Automations";
+import { InboxPage } from "./pages/Inbox";
+import { SettingsPage } from "./pages/Settings";
+import { UpdatesPage, UpdateScreen } from "./pages/Updates";
+
+// Creative Studio (Konva) is heavy — lazy-load it so the main bundle
+// stays small; it loads only when the user opens the Media page.
+const MediaPage = lazy(() =>
+  import("./pages/Media").then((m) => ({ default: m.MediaPage })),
+);
+
+// Video Studio is heavy too (FFmpeg.wasm loads on demand inside the
+// page) — lazy-load the page the same way.
+const VideoPage = lazy(() =>
+  import("./pages/Video").then((m) => ({ default: m.VideoPage })),
+);
+
+function Shell() {
+  const { strings } = useSettings();
+  const { user, mode } = useAuth();
+  const { result } = useUpdates();
+  const [page, setPage] = useState<PageId>("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [wsModalOpen, setWsModalOpen] = useState(false);
+
+  if (!user) return <AuthPage />;
+
+  // Below minSupported: the Update screen replaces normal use (Phase 4.1).
+  if (result?.blocked) return <UpdateScreen />;
+
+  return (
+    <div className="flex h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <Sidebar page={page} onNavigate={setPage} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar onMenu={() => setSidebarOpen(true)} onCreateWorkspace={() => setWsModalOpen(true)} onNavigate={setPage} />
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="mx-auto max-w-5xl space-y-4">
+            {mode === "demo" && <DemoBanner />}
+            {page === "dashboard" && <DashboardPage onNavigate={setPage} />}
+            {page === "composer" && <ComposerPage onNavigate={setPage} />}
+            {page === "calendar" && <CalendarPage onNavigate={setPage} />}
+            {page === "inbox" && <InboxPage />}
+            {page === "media" && (
+              <Suspense fallback={<p className="text-sm text-slate-500">{strings.common.loading}</p>}>
+                <MediaPage onNavigate={setPage} />
+              </Suspense>
+            )}
+            {page === "video" && (
+              <Suspense fallback={<p className="text-sm text-slate-500">{strings.common.loading}</p>}>
+                <VideoPage onNavigate={setPage} />
+              </Suspense>
+            )}
+            {page === "analytics" && <AnalyticsPage />}
+            {page === "bio" && <BioPage />}
+            {page === "automations" && <AutomationsPage />}
+            {page === "settings" && <SettingsPage />}
+            {page === "updates" && <UpdatesPage />}
+          </div>
+        </main>
+      </div>
+      {wsModalOpen && <CreateWorkspaceModal onClose={() => setWsModalOpen(false)} />}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <SettingsProvider>
+      <AuthProvider>
+        <PostsProvider>
+          <InboxProvider>
+            <UpdateProvider>
+              <Shell />
+            </UpdateProvider>
+          </InboxProvider>
+        </PostsProvider>
+      </AuthProvider>
+    </SettingsProvider>
+  );
+}

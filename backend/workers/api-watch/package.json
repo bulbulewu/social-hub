@@ -1,0 +1,20 @@
+{
+  "description": "Social Hub API watcher \u2014 daily GitHub Actions job that hashes official platform changelog pages, opens a GitHub Issue + drafts a changelog entry (Bangla + English) on change, and runs hourly canary read-only checks per provider (Phase 9, Prompt 9.4). Never auto-publishes the changelog; a human approves.",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
+  },
+  "main": "./src/index.ts",
+  "name": "@social-hub/api-watch",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "dependencies": {
+    "@social-hub/update-client": "workspace:*"
+  }
+}

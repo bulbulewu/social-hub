@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "id": "food-promo",
+  "name": "খাবারের অফার",
+  "nameEn": "Food promo",
+  "preset": "ig-post",
+  "background": "#FEF3C7",
+  "layers": [
+    {
+      "id": "top",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "width": 1080,
+      "height": 28,
+      "fill": "#D97706",
+      "cornerRadius": 0
+    },
+    {
+      "id": "kicker",
+      "kind": "text",
+      "x": 80,
+      "y": 140,
+      "width": 920,
+      "height": 70,
+      "text": "আজকের বিশেষ অফার",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#92400E",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 240,
+      "width": 920,
+      "height": 320,
+      "text": "বিরিয়ানি\nকম্বো",
+      "fontSize": 120,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#78350F",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "price",
+      "kind": "text",
+      "x": 80,
+      "y": 620,
+      "width": 920,
+      "height": 120,
+      "text": "মাত্র ২৯৯ টাকা",
+      "fontSize": 76,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#B45309",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "x": 80,
+      "y": 1150,
+      "width": 920,
+      "height": 70,
+      "text": "অর্ডার করুন — ০১XXXXXXXXX",
+      "fontSize": 44,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#78350F",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

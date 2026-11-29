@@ -1,0 +1,158 @@
+// YouTubeProvider + quota tracker tests (Phase 3, Prompt 3.2).
+// Mocked HTTP only: the resumable upload flow (session -> PUT -> video
+// id) is asserted request by request. No real Google API is called.
+import { describe, expect, it } from "vitest";
+import { cannedResponse, createRecordingClient } from "../http";
+import {
+  YouTubeProvider,
+  YouTubeQuotaTracker,
+  YOUTUBE_DAILY_UPLOAD_LIMIT,
+} from "../youtube";
+import type { PostInput } from "../types";
+
+function postInput(id: string, overrides: Partial<PostInput> = {}): PostInput {
+  return {
+    id,
+    postId: `post_${id}`,
+    accountId: "acc_1",
+    body: "My video\nA great description #test",
+    media: [{ url: "https://example.invalid/clip.mp4", kind: "video" }],
+    ...overrides,
+  };
+}
+
+function liveProvider(quota = new YouTubeQuotaTracker()) {
+  const { client, requests } = createRecordingClient((req) => {
+    if (req.url.includes("uploadType=resumable")) {
+      return cannedResponse(200, {}, { Location: "https://upload.example.invalid/session-1" });
+    }
+    if (req.url.includes("session-1")) {
+      return cannedResponse(200, { id: "yt_video_9", status: { uploadStatus: "uploaded" } });
+    }
+    if (req.url.includes("/youtube/v3/channels")) {
+      return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
+    }
+    if (req.url.includes("/youtube/v3/videos?part=statistics")) {
+      return cannedResponse(200, {
+        items: [{ statistics: { viewCount: "50", likeCount: "4", commentCount: "1" } }],
+      });
+    }
+    return cannedResponse(404, { error: { message: "not mocked" } });
+  });
+  const progress: [number, number][] = [];
+  const provider = new YouTubeProvider({
+    http: client,
+    credentials: { accessToken: "yt-token", clientId: "google-client-id" },
+    quota,
+    onProgress: (u, t) => progress.push([u, t]),
+    sleep: async () => {},
+  });
+  return { provider, requests, progress };
+}
+
+describe("YouTubeProvider", () => {
+  it("uploads via the resumable flow and returns the video id", async () => {
+    const { provider, requests, progress } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(postInput("t1"));
+    expect(res.ok).toBe(true);
+    expect(res.externalId).toBe("yt_video_9");
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    expect(session?.method).toBe("POST");
+    expect(session?.url).toContain("part=snippet,status");
+    const meta = JSON.parse((session?.body as string) ?? "{}") as { snippet: { title: string; tags: string[] } };
+    expect(meta.snippet.title).toBe("My video");
+    expect(meta.snippet.tags).toContain("test");
+    const put = requests.find((r) => r.method === "PUT");
+    expect(put?.url).toBe("https://upload.example.invalid/session-1");
+    expect(progress.length).toBe(1);
+    expect(progress[0]?.[0]).toBe(progress[0]?.[1]);
+  });
+
+  it("schedules via privacyStatus=private + publishAt", async () => {
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    const future = new Date(Date.now() + 7200_000).toISOString();
+    const res = await provider.publish(postInput("t2", { scheduledAt: future }));
+    expect(res.ok).toBe(true);
+    expect(res.publishedAt).toBe(future);
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as { status: { privacyStatus: string; publishAt?: string } };
+    expect(meta.status.privacyStatus).toBe("private");
+    expect(meta.status.publishAt).toBe(future);
+  });
+
+  it("publishes immediately as public when no schedule is given", async () => {
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    await provider.publish(postInput("t3"));
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as { status: { privacyStatus: string } };
+    expect(meta.status.privacyStatus).toBe("public");
+  });
+
+  it("rejects text/image-only posts (YouTube needs a video)", async () => {
+    const { provider } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(postInput("t4", { media: [] }));
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("validation");
+  });
+
+  it("records quota use after a successful upload", async () => {
+    const quota = new YouTubeQuotaTracker();
+    const { provider } = liveProvider(quota);
+    await provider.connect();
+    await provider.publish(postInput("t5"));
+    expect(quota.uploadsToday).toBe(1);
+    expect(quota.uploadsRemaining).toBe(YOUTUBE_DAILY_UPLOAD_LIMIT - 1);
+  });
+
+  it("blocks uploads when the 100/day upload quota is used up", async () => {
+    const quota = new YouTubeQuotaTracker({ uploadsToday: 100 });
+    const { provider, requests } = liveProvider(quota);
+    await provider.connect();
+    const res = await provider.publish(postInput("t6"));
+    expect(res.ok).toBe(false);
+    expect(res.error?.quotaBlocked).toBe(true);
+    expect(res.error?.message).toContain("১০০টি");
+    expect(requests.filter((r) => r.url.includes("uploadType=resumable")).length).toBe(0);
+  });
+
+  it("blocks uploads when 90% of the shared unit budget is used", async () => {
+    const quota = new YouTubeQuotaTracker({ unitsUsedToday: 9500 });
+    const { provider } = liveProvider(quota);
+    await provider.connect();
+    const res = await provider.publish(postInput("t7"));
+    expect(res.ok).toBe(false);
+    expect(res.error?.quotaBlocked).toBe(true);
+  });
+
+  it("reads metrics from videos.list statistics", async () => {
+    const { provider } = liveProvider();
+    await provider.connect();
+    const m = await provider.getMetrics("yt_video_9");
+    expect(m.reach).toBe(50);
+    expect(m.likes).toBe(4);
+    expect(m.comments).toBe(1);
+  });
+
+  it("demo mode uploads from fixtures with no credentials", async () => {
+    const provider = new YouTubeProvider({ sleep: async () => {} });
+    expect(provider.demoMode).toBe(true);
+    await provider.connect();
+    const res = await provider.publish(postInput("d1"));
+    expect(res.ok).toBe(true);
+    expect(res.externalId?.startsWith("demo_youtube_")).toBe(true);
+  });
+});
+
+describe("YouTubeQuotaTracker", () => {
+  it("allows uploads when quota is fresh and reports remaining budget", () => {
+    const q = new YouTubeQuotaTracker();
+    expect(q.canUpload()).toBe(true);
+    expect(q.blockReason()).toBeNull();
+    expect(q.uploadsRemaining).toBe(100);
+    expect(q.unitsRemaining).toBe(10_000);
+  });
+});

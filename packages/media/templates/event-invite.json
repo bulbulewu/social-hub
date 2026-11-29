@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "event-invite",
+  "name": "ইভেন্ট আমন্ত্রণ",
+  "nameEn": "Event invite",
+  "preset": "story",
+  "background": "#4F46E5",
+  "layers": [
+    {
+      "id": "deco",
+      "kind": "circle",
+      "x": 820,
+      "y": 120,
+      "width": 180,
+      "height": 180,
+      "fill": "#818CF8"
+    },
+    {
+      "id": "deco2",
+      "kind": "circle",
+      "x": 80,
+      "y": 1560,
+      "width": 140,
+      "height": 140,
+      "fill": "#818CF8"
+    },
+    {
+      "id": "kicker",
+      "kind": "text",
+      "x": 80,
+      "y": 320,
+      "width": 920,
+      "height": 80,
+      "text": "আপনি আমন্ত্রিত",
+      "fontSize": 52,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#C7D2FE",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 430,
+      "width": 920,
+      "height": 320,
+      "text": "লাইভ আড্ডা",
+      "fontSize": 130,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "date",
+      "kind": "text",
+      "x": 80,
+      "y": 800,
+      "width": 920,
+      "height": 90,
+      "text": "শুক্রবার · রাত ৮টা",
+      "fontSize": 60,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#E0E7FF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "x": 80,
+      "y": 1000,
+      "width": 920,
+      "height": 80,
+      "text": "লিংক বায়োতে",
+      "fontSize": 48,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

@@ -1,0 +1,900 @@
+# Social Hub — Progress
+
+## Phase 0 — Product spec & repo setup
+
+- [x] **0.1 PRD done (2026-11-28).** `docs/PRD.md` — personas, user stories
+      per module, MVP vs later, non-goals, free-tier risks, what to cut
+      if a platform API is unavailable. Source: the 6-tool comparison docx.
+- [x] **0.2 Repo setup done (2026-11-28).** pnpm + turborepo monorepo
+      created per `docs/GUIDE-BN.md` section 4. Placeholder packages only —
+      no app frameworks installed yet. `pnpm install` and
+      `pnpm -r typecheck` pass. First git commit made.
+
+## Phase 1 — Web shell + Auth & workspaces
+
+- [x] **1.1 Web UI shell done (2026-11-28).** React 19 + Vite 8 +
+      TypeScript + Tailwind 4 in `apps/web`: sidebar (9 pages), top bar
+      with workspace switcher + bell, dark/light theme, Bangla/English
+      i18n (default Bangla, all strings in `src/i18n/`, never hardcoded),
+      empty-state screens for all 9 pages, installable PWA with offline
+      shell (vite-plugin-pwa, manifest + Workbox). Mock/demo data only.
+- [x] **1.2 Supabase Auth + workspaces done (2026-11-28).**
+      `@supabase/supabase-js` in `apps/web` (email + Google login UI).
+      SQL migration `backend/supabase/migrations/0001_init.sql`: profiles,
+      workspaces, workspace_members (owner|editor|approver|viewer),
+      social_accounts (encrypted_token_ref only, no plaintext token),
+      posts, post_targets — all with RLS (members-only visibility).
+      RLS tests in `backend/supabase/tests/rls_tests.sql` (structural
+      checks + one behavioural test per table, two-user isolation).
+      UI: sign up / sign in, create workspace, switch workspace, invite
+      member by email. `.env.example` has only placeholders.
+      **Honest status: NO Supabase project exists yet, so the app runs in
+      local demo mode (localStorage session) with a visible banner
+      "ডেমো মোড — Supabase কী দিলে লাইভ হবে". Nothing live is claimed.**
+      `pnpm install`, `pnpm -r typecheck`, web `build` and preview-curl
+      all verified.
+
+## Phase 2 — Scheduler, calendar, provider adapters
+
+- [x] **2.1 Provider interface done (2026-11-28).**
+      `packages/providers`: `SocialProvider` interface (`id`, `connect()`,
+      `refreshToken()`, `publish(post)`, `getMetrics(externalId)`,
+      `capabilities { text, image, video, carousel, schedulingNative }`),
+      per-platform character limits (`PLATFORM_LIMITS`: X 280, LinkedIn
+      3000, Facebook 63206, Instagram 2200, YouTube 5000, TikTok 2200),
+      `MockProvider` simulating success / flaky / rate-limit / permanent
+      failure with idempotent publish (same id returns the original
+      result), `ProviderRegistry` + `createDefaultRegistry()` (mock for
+      all six platforms), capability validation helper. Vitest: 15 tests
+      pass (`pnpm --filter @social-hub/providers test`). **No real
+      platform API is called — real adapters land in Phase 3.**
+- [x] **2.2 Composer + Calendar done (2026-11-28).** `apps/web`:
+      Composer — rich text box (bold/italic/bullet toolbar + rendered
+      preview), per-platform preview cards with character limits and
+      over-limit / needs-media warnings, media upload (Supabase Storage
+      bucket `media` when live; data-URL demo storage, max 2 MB/post,
+      clearly labelled in demo mode), platform checkboxes, Save draft /
+      Schedule with date + time + timezone picker (default Asia/Dhaka,
+      stored as UTC ISO). Calendar — real week and month views, posts as
+      colored chips by status (draft grey, pending amber, scheduled blue,
+      published green, failed red), HTML5 drag-and-drop to reschedule
+      (keeps time of day), click a chip to edit in the Composer.
+      Posts live in the `posts`/`post_targets` shape (`lib/posts.tsx`:
+      localStorage in demo mode, Supabase tables when live; Phase 1
+      drafts auto-migrate to draft posts). Approval step: default ON —
+      editors submit, owners/approvers approve/reject; nothing becomes
+      `scheduled` without approval (toggleable by approvers).
+      Dashboard now shows real scheduled / pending / published counts.
+      i18n extended in `bn.ts` + `en.ts` together. Timezone conversion
+      verified headlessly (Dhaka 10:30 → 04:30 UTC, DST round-trips).
+      **Demo-mode check recorded: create → submit → approve → scheduled
+      post visible on the calendar and surviving reload is verified
+      through the localStorage round-trip + build/preview; no live
+      browser click-through was possible from this environment.**
+- [x] **2.3 Server-side scheduler done (2026-11-28).**
+      `backend/workers/scheduler`: Cloudflare Worker with Cron Trigger
+      every minute (`wrangler.toml`), `runScheduler` core (env-agnostic)
+      + `SupabaseStore` over REST with the service role key from Worker
+      secrets only (never in the repo). Retry + exponential backoff
+      (rate-limit honours `retryAfterMs`; permanent errors fail at once),
+      dry-run flag, manual `POST /run` (Bearer `SCHEDULER_SECRET` when
+      set). Idempotency: claim via `locked_at`/`attempt_id` (new
+      migration `0002_scheduler_claims.sql`; stale locks > 10 min are
+      reclaimable) + provider-side idempotency key. **Exactly-once
+      harness passes** (`pnpm --filter @social-hub/scheduler test`, 9
+      tests): 20 due posts publish exactly once each across two cron
+      fires AND across two concurrent overlapping runs; flaky retry,
+      rate-limit retry, dry-run, permanent failure, missing provider,
+      already-claimed skip, stale-lock reclaim all covered.
+      **Honest status: no Cloudflare account, no Supabase project, no
+      platform credentials exist — the Worker has never been deployed,
+      and without `ALLOW_MOCK_PUBLISH=true` it registers no providers
+      and publishes nothing. Real providers land in Phase 3.**
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all 11 workspace projects;
+  `pnpm --filter @social-hub/web build` passes; web preview serves
+  HTTP 200; provider tests 15/15; scheduler tests 9/9.
+
+## Phase 3 — Real platform connections + Bulk/RSS
+
+- [x] **3.1 Facebook + Instagram done (2026-11-28).**
+      `packages/providers`: `FacebookProvider` (Graph API v26.0 —
+      `POST /{page-id}/feed|photos|videos`, Reels via `/video_reels`,
+      native scheduling with `published=false` +
+      `scheduled_publish_time`, long-lived token exchange, Page token
+      via `GET /me/accounts`) and `InstagramProvider` (container →
+      poll `status_code` until FINISHED → `media_publish`; single
+      image, Reels, carousel; no native scheduling — the scheduler
+      publishes at the due time). Tokens server-side only; expired
+      tokens surface `needsReconnect` ("reconnect needed"). Tests
+      with mocked HTTP assert the exact endpoints/bodies.
+      `docs/API_NOTES.md` lists every permission and why (Meta App
+      Review). **Demo mode: no Meta app exists, fixtures only.**
+- [x] **3.2 YouTube done (2026-11-28).** `YouTubeProvider` (Data API
+      v3 — resumable upload `videos.insert`, session URI + PUT with
+      `Content-Range` + progress callback, title/description/tags from
+      the post body, thumbnail via `thumbnails.set`, Shorts flag,
+      scheduled publish via `privacyStatus=private` + `publishAt`).
+      `YouTubeQuotaTracker`: current rules (June 2026) — 100
+      uploads/day in their own bucket (1 unit each) + 10,000 shared
+      units/day; blocks uploads when the upload bucket is exhausted
+      or ≥90% of shared units are used, with a Bangla message.
+      Settings shows a quota meter (uploads/units used vs limits).
+      **Demo mode: no Google Cloud client exists, fixtures only.**
+- [x] **3.3 X, LinkedIn, TikTok done (2026-11-28).**
+      `XProvider` (API v2 `POST /2/tweets`, v2 media upload
+      INIT/APPEND/FINALIZE, OAuth 2.0 PKCE, free tier 1,500
+      posts/month — flagged `limited-free`), `LinkedInProvider`
+      (`POST /rest/posts` with `Linkedin-Version: 202611`, image via
+      `initializeUpload`, posts as the member with `w_member_social`;
+      metrics unavailable — `r_member_social` is closed, so zeros),
+      `TikTokProvider` (inbox draft mode by default — `video.upload`,
+      no audit, returns `draft: true`; Direct Post refused while
+      unaudited — never a private surprise post). `PROVIDER_ACCESS`
+      metadata + Settings "connect account" cards: gated providers
+      show a disabled card with step-by-step setup instructions.
+      **Demo mode: no X/LinkedIn/TikTok credentials exist.**
+- [x] **3.4 Bulk CSV + RSS done (2026-11-28).**
+      `packages/core`: CSV parse/validate (columns
+      date,time,timezone,platforms,text,media_url; row-level errors;
+      Dhaka→UTC conversion; downloadable template) + RSS parse/
+      template/dedupe by guid. `backend/workers/rss`: Cloudflare
+      Worker cron every 15 min (reuse of the scheduler's store
+      pattern), migration `0003_rss.sql` (`rss_feeds` + `rss_seen`,
+      RLS). Web: Automations page has Bulk Import (file upload,
+      preview table with errors, import as scheduled posts) and RSS
+      (add feeds, template/frequency/targets, fetch-now with dedupe).
+      **Tests prove DONE WHEN: 100-row CSV imports with exactly 3
+      bad rows flagged (core 17/17); RSS creates zero duplicates on
+      two runs (rss worker 2/2).**
+- Shared provider base (`packages/providers/src/base.ts`): injected
+  credentials only, demo mode = recorded fixtures, idempotent
+  publish on `PostInput.id`, HTTP errors mapped to
+  `ProviderErrorKind`, `createRealRegistry()` registers all six
+  real adapters (demo by default). Official docs for every platform
+  were fetched via web search before coding (see
+  `docs/API_NOTES.md` for the source list). **Honest status: no
+  Meta app, Google Cloud client, or X/LinkedIn/TikTok credentials
+  exist — every provider is DEMO/MOCK until the user supplies their
+  own keys (what to supply is in `docs/API_NOTES.md` and in the
+  Settings setup cards). No live publish has ever happened.**
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all 12 workspace projects;
+  `pnpm --filter @social-hub/web build` passes; provider tests
+  56/56 (was 15/15); core tests 17/17; scheduler tests 9/9;
+  RSS worker tests 2/2.
+
+## Phase 4 — Desktop + Android + extension + Update Center
+
+- [x] **4.1 Update client done (2026-11-28).**
+      `packages/update-client`: `UpdateClient` fetches `release/version.json`
+      (GitHub raw URL with ETag/`If-None-Match` caching, 304 reuse, cached
+      payload fallback) on app start and every 6 hours (`POLL_INTERVAL_MS`),
+      compares semver, returns `{ updateAvailable, severity, releases[]
+      since current }` plus `blocked` (current < `minSupported`) and
+      `requiredReleasesFor(result, connectedPlatforms)` (required banner
+      only for connected/affected platforms). Semver handles `v`-prefix,
+      short versions, prerelease ordering, build metadata, garbage input
+      (never throws). Schema is the GUIDE-BN.md §5 shape (`latest`,
+      `minSupported`, `releases[]` with `type`, `severity`, `platform`,
+      `title_bn/en`, `what_changed_bn/en`, `what_to_do_bn/en`, `affects[]`,
+      `download{}`) — `docs/ARCHITECTURE.md` holds no separate schema, it
+      points at §5. Web wiring (`apps/web`): `lib/updates.tsx`
+      (`UpdateProvider`, changelog.json merged in as a second source),
+      new `pages/Updates.tsx` (release cards: type, affected platforms,
+      what-changed / what-to-do lists in Bangla/English, Download button —
+      disabled with a clear note while no download link exists), TopBar
+      bell badge = number of new releases, `UpdateScreen` replaces normal
+      use below `minSupported`. **Local/dev source:** no GitHub repo
+      exists yet, so the client defaults to `/release/version.json`
+      served by the web app (copies of repo-root `release/*.json` in
+      `apps/web/public/release/`, labelled local/dev); set
+      `VITE_GITHUB_REPO=owner/social-hub` to switch to the raw-GitHub URL.
+      **Tests: 21/21** (`pnpm --filter @social-hub/update-client test`:
+      semver edge cases, 304/ETag, offline-with-cache, offline-no-cache,
+      HTTP 500, bad JSON, poll start/stop). Current `release/version.json`
+      has `releases: []`, so the page correctly shows "up to date" —
+      no release was invented to demo a card.
+- [x] **4.2 Desktop (Tauri 2) done — config complete, build NOT run here
+      (2026-11-28).** `apps/desktop/src-tauri/`: `tauri.conf.json`
+      (loads `../../apps/web/dist`, CSP, updater endpoint
+      `https://github.com/OWNER/social-hub/releases/latest/download/latest.json`
+      with pubkey placeholder `REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY`),
+      `Cargo.toml` (tauri 2 + updater/dialog/notification/autostart/
+      single-instance/deep-link/opener plugins), `src/main.rs` (system
+      tray with Show / auto-start toggle / Check for updates / Quit,
+      single-instance focus, close-to-tray, `socialhub://auth` deep link
+      forwarded as a window event, updater check on start + from the tray
+      with a confirm dialog), `capabilities/default.json`, icons
+      (`icon.png` copied from the web app; `.ico`/`.icns` generated on
+      the PC with `pnpm tauri icon`). Tauri CLI 2.12.6 installed and
+      runs; **`pnpm tauri build` fails here as expected: no Rust
+      toolchain on this machine** (`cargo metadata: No such file or
+      directory`). The Rust code is written from the Tauri 2 API but
+      **has never been compiled — treat main.rs as uncompiled until the
+      PC build**. `.github/workflows/release-desktop.yml` is now real:
+      matrix Windows/macOS/Linux on tag `v*`, Rust + Node 24 + pnpm,
+      `tauri-action` with `TAURI_SIGNING_PRIVATE_KEY` secrets, draft
+      release. YAML validated by parse.
+- [x] **4.3 Android (Capacitor 8) done — config complete, build NOT run
+      here (2026-11-28).** `apps/android`: Capacitor 8.6.3,
+      `capacitor.config.ts` (PushNotifications presentation options,
+      LocalNotifications, Camera), real native project from
+      `cap add android` (Gradle wrapper, `MainActivity.java` forwards
+      ACTION_SEND share-target as `socialhub:shared-content` and VIEW
+      intents as `socialhub:deep-link`, `AndroidManifest.xml` with
+      share-target intent-filters, `socialhub://auth` deep link and an
+      https App Link on placeholder host `auth.socialhub.example` —
+      replace with a real domain + `assetlinks.json` before use,
+      permissions POST_NOTIFICATIONS/CAMERA/READ_MEDIA_*), release
+      signing config reading `ANDROID_KEYSTORE_*` env (unsigned without
+      it, by design), `src/index.ts` (FCM `registerPush()` — reports
+      `no-fcm-config` until `google-services.json` exists; local
+      notifications; camera picker; share/deep-link listeners;
+      `checkAndroidUpdate()` — Play Store installs defer to the store,
+      others get the GitHub APK link from version.json, undefined until
+      a repo exists). `cap sync android` works here. **Gradle build
+      fails here as expected: no Java and no Android SDK**
+      (`JAVA_HOME is not set`, `ANDROID_HOME` empty). `.github/workflows/
+      release-android.yml` is now real: JDK 17 + Android SDK, web build
+      + `cap sync`, keystore from `ANDROID_KEYSTORE_BASE64` secret,
+      signed APK attached to the release + AAB as artifact. YAML
+      validated by parse.
+- [x] **4.4 Browser extension (WXT, MV3) done — builds and zips here
+      (2026-11-28).** `apps/extension` (WXT 0.21.5 + React): popup =
+      quick composer (text, platform chips, save draft to
+      `chrome.storage.local`, recent drafts, demo-mode note); side panel
+      = today's drafts (calendar summary), inbox summary (empty/demo),
+      update status + check-now, settings (web app URL, update URL
+      override); content script = floating "Share to Social Hub" button
+      (title, URL, selected text, og:image/largest image) + context
+      menu (page/selection/image/link) via the background worker;
+      background = `chrome.alarms` 6-hour poll of version.json, badge +
+      notification on a new version/platform-change. Permissions are
+      minimal: storage, activeTab, contextMenus, alarms, notifications
+      (+ sidePanel, added by WXT), host permission only
+      `raw.githubusercontent.com`. No remote code, no feed scraping.
+      Auth reuses the Supabase client (`src/lib/auth.ts`, demo mode
+      while no keys exist). **Build passes here:** `pnpm --filter
+      @social-hub/extension build` (chrome-mv3, 470 KB) and `wxt zip`
+      produce store-ready `.output/social-hubextension-0.1.0-chrome.zip`
+      (142 KB) and `-firefox.zip` (MV2, 161 KB incl. sources zip).
+      Built manifest verified: MV3, exact permission list above.
+      Two real bugs found and fixed while building: (1) WXT auto-imports
+      injected `wxt/utils/storage` into the bundled update-client —
+      fixed by `imports: false` in `wxt.config.ts` AND renaming the
+      update-client `storage` option/field to `store` (the bare
+      `storage` identifier was the trigger); (2) `browser.runtime.getURL`
+      is not in WXT's browser typings — notifications use
+      `chrome.runtime.getURL`.
+- **Honest status, Phase 4:** no GitHub repo, no signing keys, no store
+  accounts, no Firebase project, no Supabase project exist — every
+  updater/download/push path is wired but labelled not-live; no URL,
+  key, token or account was invented. The web Update Center works
+  end-to-end against the local/dev source; the extension builds and
+  zips for real; Tauri and Capacitor are config-complete but their
+  native builds have never run.
+- **Exact remaining PC steps (do on a PC, in order):**
+  1. Create the GitHub repo (e.g. `social-hub`), push this code, then
+     replace every `OWNER` placeholder with the real owner: Tauri
+     `tauri.conf.json` updater endpoint, extension
+     `src/lib/update-check.ts` `DEFAULT_UPDATE_URL`, and set
+     `VITE_GITHUB_REPO` for the web app. Publish `release/version.json`
+     + `latest.json` (Tauri) via the release workflows.
+  2. Desktop signing: on the PC install Rust (`rustup`), run
+     `pnpm tauri signer generate -w ~/.tauri/social-hub.key`, paste the
+     public key into `tauri.conf.json` `plugins.updater.pubkey`, add the
+     private key + password as repo secrets
+     `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+     run `pnpm tauri icon src-tauri/icons/icon.png`, then
+     `pnpm --filter @social-hub/desktop build` (or tag `v0.1.1` and let
+     the workflow build). Windows code signing (paid) is optional —
+     without it SmartScreen will warn.
+  3. Android signing + FCM: install Android Studio / SDK + JDK 17,
+     create a release keystore (`keytool -genkeypair … -alias socialhub`),
+     add `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` /
+     `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` as repo secrets,
+     create a Firebase project and drop `google-services.json` into
+     `android/app/` (or `GOOGLE_SERVICES_JSON_BASE64` secret), then
+     `./gradlew assembleRelease bundleRelease` in `apps/android/android`
+     (or tag `v*` for the workflow). Play Store: one-time ~$25 fee,
+     Play Console listing, privacy policy + Data Safety form, closed
+     testing before production. Play In-App Updates (Play Core) is NOT
+     wired — no official Capacitor plugin exists; add it natively if
+     the Play listing is used, otherwise the GitHub APK link applies.
+     Replace the App Links placeholder host `auth.socialhub.example`
+     with a real domain + `assetlinks.json` (release SHA-256).
+  4. Extension stores: Chrome Web Store one-time ~$5 fee, Edge Add-ons
+     (free), Firefox Add-ons (free); replace the Firefox gecko id
+     `social-hub@socialhub.example` with a real domain id before
+     submission; upload the zips from `apps/extension/.output/`.
+     Store review takes ~1–3 days.
+  5. After the first real release: tag `v0.1.1`, verify the desktop
+     updater prompts in-app, the Android update card shows the APK
+     link, and the extension badge fires — the DONE WHEN from Prompts
+     4.2–4.4 cannot be checked until the repo + keys exist.
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all workspace projects;
+  `pnpm --filter @social-hub/web build` passes (preview serves
+  `/release/version.json` + index HTTP 200); update-client tests 21/21;
+  core 17/17; providers 56/56; scheduler 9/9; rss-worker 2/2;
+  extension `build` + `zip` pass (chrome + firefox); all 4 workflows
+  parse as valid YAML. Tauri build NOT run (no cargo/rustc — recorded
+  above); Gradle build NOT run (no Java/Android SDK — recorded above).
+
+## Phase 5 — AI writer (BYOK Gemini): captions + 30-day planner + Ask-Your-Data
+
+- [x] **5.1 AI client + captions done (2026-11-28).**
+      `packages/ai`: `GeminiClient` — direct client → Google calls
+      (`POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`,
+      header `x-goog-api-key`, body `contents[]` + optional
+      `generationConfig.responseMimeType="application/json"` +
+      `responseSchema`). Default model `gemini-3.8-flash`, fallback
+      `gemini-3.5-flash-lite` on a retired-model 404. Endpoint/model
+      facts verified 2026-11-28 from the official docs
+      (https://ai.google.dev/gemini-api/docs/models — crawled
+      2026-11-28 10:52 UTC: `gemini-2.5-flash` is DEPRECATED and routes
+      to `gemini-3.5-flash-lite` from 2026-12-01; current stable models
+      are `gemini-3.8-flash` / `gemini-3.5-flash-lite`).
+      `GeminiKeyStore`: the user's own free key stored locally,
+      AES-GCM-encrypted under a random per-device key in localStorage
+      (keyed-XOR fallback when WebCrypto is unavailable), NEVER sent
+      to any Social Hub server. `GeminiError` kinds: quota (429
+      RESOURCE_EXHAUSTED, `RetryInfo.retryDelay` parsed, PerDay
+      detected → no retry, clears midnight Pacific), auth, not_found,
+      server, network; per-minute 429 / 5xx retried once after the
+      delay, auth and daily-quota never retried. Prompt templates
+      versioned in `packages/ai/prompts/v1/` (caption, hashtags,
+      rewrite, ideas, planner, ask-data) + `src/prompts.ts`.
+      Composer AI Studio section (`components/AiStudio.tsx`): caption
+      per platform (tone, length, Bangla/English), hashtags, rewrite /
+      shorten / expand, idea generator; results can be inserted into
+      the post. Settings has a Gemini card: key input + Save + Test
+      connection + link to aistudio.google.com/app/apikey + a short
+      Bangla 5-minute guide. **No key = clearly-labelled demo/mock
+      generator** (`source: "demo"`, "ডেমো মোড — আপনার ফ্রি Gemini কী
+      দিলে আসল AI চলবে"); the rest of the app keeps working.
+      **Tests: 27/27** (`pnpm --filter @social-hub/ai test`: mocked
+      Gemini HTTP incl. endpoint/header/body, JSON mode, 429 +
+      retryDelay + PerDay, one retry then success, auth no-retry,
+      404→lite fallback, no-key demo, keystore round-trip).
+- [x] **5.2 30-day planner + Ask-Your-Data done (2026-11-28).**
+      Planner (`packages/ai/src/planner.ts` + `components/Planner.tsx`
+      in the Composer): wizard asks 5 questions (niche, audience,
+      goals, platforms, posting frequency) + start date; Gemini is
+      called with the JSON schema (`PLAN_JSON_SCHEMA`, exactly 30
+      days); `parsePlanResponse` strictly validates (30 days, day
+      numbers 1–30 in order, YYYY-MM-DD dates, non-empty
+      title/caption, platforms only from the requested set, HH:MM
+      bestTime — any defect rejects the whole plan); the user edits
+      the 30-day preview, then "Create all as drafts" creates 30
+      draft posts in the posts store (planned date/time kept in the
+      draft body, since a dated post would become `scheduled`).
+      Ask-Your-Data (`packages/ai/src/askdata.ts` + new
+      `pages/Analytics.tsx`, replacing the empty Analytics page):
+      chat panel answering from a FIXED read-only query set only
+      (top_posts, best_time, growth, overview), routed locally by
+      keyword (Bangla + English) — the model never gets raw SQL or
+      raw rows; with a key Gemini only rephrases the computed
+      summary, in demo mode the summary itself is the answer.
+      **DONE WHEN verified: mocked Gemini plan → 30 drafts
+      (planner test); "what was my best post last month?" answers
+      from real rows — demo rows in demo mode (deterministic 12-row
+      set: best post "Winter sale is live", engagement 560; best
+      hour 20:00; total reach 30,500).**
+- **Honest status, Phase 5:** no Gemini key, no Supabase project, no
+  platform credentials exist — every AI call runs in demo mode until
+  the user pastes their own free key in Settings; no API key, model
+  response or account was invented. Only mock key strings appear in
+  the repo, inside tests (`"test-key-123"`,
+  `"AIzaSyTestKey123456"` — not real keys). No live Gemini call has
+  ever been made from this repo.
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all workspace projects;
+  `pnpm --filter @social-hub/web build` passes; web preview serves
+  HTTP 200; ai tests 27/27; providers 56/56; core 17/17; scheduler
+  9/9; rss-worker 2/2; update-client 21/21.
+
+## Phase 6 — Creative Studio (layer editor, Brand Kit, templates, stock, AI image)
+
+- [x] **6. Creative Studio done (2026-11-28).**
+      `packages/media`: layer-based design model (`design.ts` —
+      text/rect/circle/image layers, `validateDesign`,
+      add/remove/update/move/duplicate, `resizeDesign` between
+      presets, `HistoryStack` undo/redo capped at 50), platform
+      presets (`presets.ts`: IG post 1080×1350, Story 1080×1920,
+      YouTube thumbnail 1280×720, X 1600×900, square 1080×1080;
+      exports render at exactly those pixels), 12 JSON templates
+      (`templates/*.json`, all validated + inside their canvas),
+      Brand Kit (`brandkit.ts`: logo data URL, exactly 3 colors,
+      exactly 2 fonts per workspace; localStorage in demo mode, same
+      shape ready for a Supabase `brand_kits` table when live),
+      stock search (`stock.ts`: Unsplash `search/photos` + Pexels
+      `/v1/search`, user's own key sent straight to the provider,
+      attribution kept on every photo; **with no key no provider
+      endpoint is ever called — local SVG demo placeholders labelled
+      "ডেমো" instead**), image-gen mapping (`imagegen.ts`:
+      preset → Gemini aspect ratio). `packages/ai`: new
+      `GeminiClient.generateImage` (model `gemini-2.5-flash-image`,
+      `responseModalities: ["TEXT","IMAGE"]`, image returned as
+      `inlineData` data URL; no key → `GeminiError("no_key")`,
+      never a faked image; quota/auth/server kinds reused so the UI
+      shows the matching Bangla message).
+      Web (`apps/web`): new `pages/Media.tsx` (template gallery,
+      Brand Kit editor, stock panel with per-provider key store —
+      AES-GCM encrypted in localStorage, same design as the Gemini
+      keystore — setup card + key links, demo results labelled,
+      "Generate image" panel with a no-key setup card) and
+      `components/StudioEditor.tsx` (Konva 10 + react-konva 19:
+      drag/resize/rotate via Transformer, alignment guides snapping
+      to canvas centre / other layers, undo/redo incl. Ctrl+Z,
+      preset switch with proportional resize, export PNG/JPG at
+      preset pixels + download). **Composer attach works:**
+      "Attach to Composer" saves the export to a one-time
+      localStorage handoff (`lib/studio.ts`, cleared on take) and
+      the Composer picks it up on mount as post media (2 MB demo
+      budget enforced, with a "too big — export JPG" message);
+      Composer also has a "Design in the Studio" button. The Media
+      page is lazy-loaded so Konva does not bloat the main bundle.
+      All UI strings in `i18n/bn.ts` + `en.ts` together.
+      **Tests: media 37/37, ai 31/31** (presets, export dims,
+      template load/validate, Brand Kit storage, stock no-key +
+      mocked providers + attribution, image model + quota/auth
+      mapping, undo/redo stack, resize).
+- **Editor choice — Konva, not Fabric.js:** Fabric 6 was tried
+  first and installs, but it pulls node-canvas as an optional
+  dependency whose native install script has no prebuilt binary
+  for Node 24 and fails the whole `pnpm install`. Konva is pure
+  JS and installs cleanly. Side effect found while doing this:
+  node-canvas was ALREADY in the lockfile (optional dep of jsdom /
+  WXT), so any lockfile change tripped pnpm 12's
+  `ERR_PNPM_IGNORED_BUILDS`; fixed with `allowBuilds:
+  { canvas: false }` in `pnpm-workspace.yaml` (canvas is never
+  loaded by the app or the tests) — `pnpm install` passes again.
+- **Honest status, Phase 6:** no Unsplash/Pexels key exists, so
+  stock search is demo-only until the user adds their own key in
+  the Media page. A Gemini key NOW EXISTS (created 2026-11-28
+  17:01, in the project's gitignored `.env` as `GEMINI_API_KEY`,
+  verified live against the models list — `gemini-2.5-flash-image`,
+  `gemini-3.8-flash` and `gemini-3.5-flash-lite` all listed); the
+  web app reads the key from Settings/localStorage at runtime, so
+  image generation goes live once the key is pasted into Settings
+  — no live image call has been made from this repo yet.
+- **Live test RESOLVED by the coordinator (2026-11-28):** the
+  temp live test timed out because `gemini-3.8-flash` (the client
+  default) sometimes STALLS with no response at all (direct probe:
+  request aborted after 30 s with no reply, while
+  `gemini-3.5-flash-lite` answered in 0.7 s; earlier the same
+  model returned HTTP 503 "high demand"). Fix in
+  `packages/ai/src/client.ts`: per-request timeouts (30 s text,
+  120 s image, via AbortController + Promise.race so a stall
+  fails fast), 503/timeout now falls back to
+  `gemini-3.5-flash-lite` like a retired-model 404, `testConnection`
+  uses the retry/fallback path, and total retry wait is capped
+  (~15 s). Mocked tests added (503 fallback, stall-timeout
+  fallback, image timeout = server error). **Live re-test PASSES:**
+  `testConnection` ok=true via `gemini-3.5-flash-lite`, and a real
+  caption came back from Gemini ("Stay warm and stylish this
+  season with our special winter sale…"). The temp live test file
+  was deleted after the run; no key value was ever printed, logged
+  or committed. `gemini-2.5-flash` returns 404 via v1beta
+  generateContent — do not use it as a default.
+- **Not verified headlessly:** the Konva canvas itself rendering
+  and a mouse drag in the editor (no browser automation in this
+  environment). Verified instead: build + typecheck + 37 media
+  tests + the full template→export-dimensions→handoff logic in
+  tests, and the built app serving over preview. The user should
+  open Media → a template → drag a layer → Export → "Attach to
+  Composer" once in a real browser.
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all workspace projects;
+  `pnpm --filter @social-hub/web build` passes; media tests 37/37;
+  ai tests 35/35 (31 + 4 new: 503 fallback, testConnection
+  fallback, stall-timeout fallback, image timeout); providers
+  56/56; core 17/17; scheduler 9/9; rss-worker 2/2;
+  update-client 21/21; extension build passes (Chrome + Firefox
+  zips). Live Gemini test PASSES (see note above).
+
+## Phase 7 — Video Studio + Avatar
+
+- [x] **7. Video Studio + Avatar done (2026-11-28).**
+      `packages/media`: timeline model (`video.ts` — scenes, overlays,
+      script, aspect presets 9:16 720×1280 / 1:1 720×720 / 16:9
+      1280×720, 30 fps, max 60 s total, pure add/remove/update/move
+      ops), 10 viral Reels/Shorts JSON templates
+      (`templates/video/*.json` — hook + middle scene + CTA, 3 scenes,
+      30 s each, all validated), auto-captions (`captions.ts` —
+      **estimated** word timing at 150 wpm from the script, labelled
+      "estimated" everywhere; SRT + ASS builders, ASS burned in with
+      bottom-centre style), text-to-speech voiceover (`tts.ts` —
+      browser/OS `speechSynthesis` first, voice picking
+      exact → family → default, speech-duration estimate; honest
+      limit recorded in the code: speechSynthesis audio cannot be
+      captured, so the exported MP4 gets a voiceover only from an
+      uploaded audio file), FFmpeg.wasm export (`ffmpeg.ts` —
+      **single-threaded** `@ffmpeg/core` 0.12.9, so NO SharedArrayBuffer
+      and NO COOP/COEP headers are needed; **lazy-loaded** — the
+      ~30 MB core is fetched from the jsDelivr CDN only when the user
+      exports, never bundled; pure `buildSlideshowExportArgs` builds
+      the filter graph: per-slide scale/pad → concat → ASS subtitles
+      → amix of music (volume 0.3) + voiceover (1.0) → libx264/aac
+      MP4), Avatar (`avatar.ts` — `AvatarProvider` interface +
+      `ByokAvatarProvider` BYOK stub: `not_configured` without a key,
+      `not_connected` with one, `generate()` ALWAYS throws
+      `AvatarError` — no avatar video is ever faked; no provider
+      endpoint is wired, no key/account exists).
+      Web (`apps/web`): new lazy-loaded `pages/Video.tsx` (sidebar
+      entry "ভিডিও" 🎬, template gallery, timeline editor, script +
+      caption preview with estimated-times label, voiceover preview
+      with voice/rate pickers, music + voiceover-audio upload,
+      export with engine-load + render + export progress, in-page
+      video preview, download, "Attach to Composer" — extends the
+      Studio handoff `lib/studio.ts` to `kind: "video"` with the
+      Composer showing its own "video attached" message; attach
+      refuses over the 2 MB demo budget with a clear message) and an
+      Avatar section ("Add your key to enable" — key stored encrypted
+      via `EncryptedKeyStore`, generate button honestly reports
+      "not available — no provider connected"). All UI strings in
+      `i18n/bn.ts` + `en.ts` together. `packages/ai/src/client.ts`
+      untouched (retry/timeout/fallback logic unchanged).
+      **Tests: media 70/70** (37 old + 33 new: timeline, captions,
+      video templates, avatar stub, TTS, export argv; 1 skipped =
+      the gated headless test below).
+- **Headless export — NOT verified in this VM (recorded honestly).**
+      Two attempts, both failed for environment reasons, not code
+      reasons: (1) direct vitest/Node run — `@ffmpeg/ffmpeg` 0.12.15's
+      Node entry is a stub that throws "ffmpeg.wasm does not support
+      nodejs"; (2) bypassing the stub with the browser ESM build +
+      a `worker_threads` Worker shim (local core files, `classWorkerURL`
+      shim) — the engine-load handshake hung with no reply for the
+      full 170 s timeout. The gated test
+      (`src/__tests__/headless-export.test.ts`, runs only with
+      `SH_HEADLESS_EXPORT=1`) documents both attempts and is expected
+      to fail in Node. **The DONE WHEN "30-second 9:16 video with
+      captions and voiceover exports" is therefore NOT proven here —
+      it needs a real browser check: open Video → a template →
+      Export in Chrome/Firefox and confirm the MP4 downloads and
+      plays.** What IS proven: build + typecheck + 70 media tests +
+      the full template → timeline → argv → handoff logic, and the
+      built app serving the Video chunk over preview. The export
+      code path (slide render → `exportSlideshowVideo`) is the same
+      code the browser runs; only the WASM execution itself is
+      unverified.
+- **Honest status, Phase 7:** no avatar provider key, account or
+  endpoint exists — avatar video is a stub by design, nothing is
+  faked. Captions are estimated timing until a real speech-to-text
+  is wired. No video export has ever run successfully anywhere yet
+  (see headless note above). A Gemini key exists in `.env` but
+  Phase 7 uses no Gemini calls.
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all 13 workspace projects;
+  `pnpm --filter @social-hub/web build` passes (Video page is its
+  own 20 KB chunk; @ffmpeg/ffmpeg loader glue is ~5 KB in separate
+  chunks; the ~30 MB WASM core is NOT in the bundle — `ffmpeg-core`
+  appears 0 times in the main chunk); web preview serves index
+  HTTP 200 + Video chunk HTTP 200; media tests 70/70; ai 35/35;
+  providers 56/56; core 17/17; scheduler 9/9; rss-worker 2/2;
+  update-client 21/21; extension `build` passes (Chrome MV3,
+  470 KB). Note: this VM has no `pnpm` on PATH — the corepack
+  cache binary `~/.cache/node/corepack/v1/pnpm/12.23.0/pnpm`
+  was used (the task's `/usr/bin/pnpm` does not exist here).
+
+## Supabase — LIVE project wired (2026-11-28)
+
+- **Project "social-hub" EXISTS and is live:** Free plan, Singapore
+  region (ap-southeast-1), status Healthy. Lives under the
+  bulbulworka1@gmail.com org (GitHub sign-in). Credentials are in the
+  gitignored repo-root `.env` (`SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`, `SUPABASE_PUBLISHABLE_KEY`,
+  `SUPABASE_DB_PASSWORD`, plus `VITE_SUPABASE_URL` /
+  `VITE_SUPABASE_ANON_KEY` for the web app). Anon key verified:
+  auth health endpoint returns HTTP 200.
+- **Web app wired to live:** `apps/web/.env` (gitignored) holds the
+  `VITE_` values; the production build inlines them and the app
+  reports mode `live` when configured (Settings shows "লাইভ মোড").
+  Auth (email sign-up/sign-in, Google OAuth) now runs against the
+  real project.
+- **Migrations NOT yet applied — blocked, with handoff:** direct
+  Postgres (port 5432) and the pooler (6543) both fail TLS from
+  this VM ("error establishing an SSL connection") — Supabase CLI
+  3.4.0 and Node `pg` both fail identically, while TCP connects
+  and HTTPS/REST works fine. DNS resolves the DB host to
+  198.18.50.159 (egress-proxy range), so Postgres TLS cannot be
+  established from here. REST check confirms the tables are still
+  missing (404 `PGRST205` on profiles/workspaces/posts).
+  **To finish:** run `backend/supabase/migrations/0001_init.sql`,
+  `0002_scheduler_claims.sql`, `0003_rss.sql` in the Supabase
+  dashboard SQL editor (or from a PC with direct Postgres access),
+  then re-check the REST endpoints (expect HTTP 200 `[]` — RLS
+  denies anonymous rows, which is correct).
+- **Live-mode code fix (this commit):** workspaces now load from
+  Supabase on login (`workspace_members` + `workspaces` join);
+  `createWorkspace` inserts a real workspace row + the creator's
+  owner membership; post ids are real UUIDs in live mode
+  (`crypto.randomUUID()`). Before this fix, live mode used local
+  `ws_...` / `post_...` ids that would have failed the UUID
+  foreign-key inserts. Members/invites are still local-only in
+  live mode (email invites need an Edge Function/admin API —
+  future work). The RLS two-user isolation test is still unrun
+  (needs the applied migrations + two test users).
+- **Git identity:** future commits use Bulbul Ahmed
+  <bulbulworka1@gmail.com> (the GitHub account).
+
+## Phase 8 — Unified Inbox + Comment-to-DM + Automation Rules
+
+- [x] **8. Unified Inbox + Comment-to-DM + Automation Rules done
+      (2026-11-28).**
+      `packages/core`: new rule engine (`src/inbox.ts` — pure,
+      unit-testable, no network): `matchRule` (keyword trigger +
+      platform/account/textContains conditions), `evaluateComment`
+      (at most ONE DM per comment — first matching enabled rule,
+      first send_dm action), opt-out (`STOP`/`UNSUBSCRIBE`, recorded
+      and never messaged again), dedupe (same comment id + one DM per
+      sender per 24 h), daily cap (default 20/day per workspace,
+      per-rule override), messaging window (24 h for message replies,
+      7-day private-reply window for comments), `applyDecision` /
+      `buildRunRecord` (run log). **Tests: core 33/33** (16 new
+      inbox tests: exactly-one-DM, dedupe by comment id, per-user
+      limit, opt-out + STOP recording, daily cap + per-rule cap,
+      non-keyword, window closed/open, 7-day comment window,
+      first-rule-only, no-send_dm-action).
+      `packages/providers`: optional `SocialProvider.sendDirectMessage`
+      (`DirectMessageInput` idempotency key + `DirectMessageResult`);
+      `FacebookProvider` + `InstagramProvider` send via
+      `POST /{page-id|ig-user-id}/messages`
+      (`messaging_type=RESPONSE`), idempotent on dm id, shared helper
+      in `BaseProvider.doSendDirectMessage`; `MockProvider` records
+      DMs the same way; demo fixtures answer `/messages` with demo
+      ids. `docs/API_NOTES.md` gains `pages_messaging` +
+      `instagram_manage_messages`. **Tests: providers 61/61** (5 new
+      DM tests: exact FB endpoint/body, idempotent single HTTP call,
+      refuse-before-connect, demo fixtures, IG endpoint).
+      Migration `backend/supabase/migrations/0004_inbox.sql`:
+      `inbox_messages` (external_id dedupe, status new|replied|done,
+      assigned_to, tags, ai_draft + ai_draft_approved),
+      `automation_rules` (trigger/keyword/conditions/actions jsonb,
+      daily_cap default 20), `automation_runs` (run log),
+      `inbox_opt_outs` (unique per workspace/provider/sender) — all
+      RLS members-only per the 0001 conventions — plus
+      `social_accounts.external_account_id` so the Worker can route a
+      webhook Page/IG id to a workspace.
+      `backend/workers/inbox` (new package `@social-hub/inbox-worker`):
+      `verify.ts` (WebCrypto HMAC-SHA256 `X-Hub-Signature-256`,
+      constant-time compare, + `parseMetaWebhook` for FB feed
+      comments, IG comments, messaging), `inboxWorker.ts`
+      (env-agnostic core: store → evaluate → send at most one DM →
+      log run; failed sends log `dm_failed` and do NOT count as sent,
+      so redelivery can retry; no sender registered → logged
+      `no_sender`, never silently dropped), `supabaseStore.ts`
+      (REST pattern from the scheduler/RSS stores),
+      `index.ts` (GET webhook verification handshake + POST webhook
+      with signature gate; secrets via Worker env only),
+      `wrangler.toml` + `README.md` (deploy + Meta setup steps).
+      **Tests: inbox-worker 15/15** — the DONE WHEN, mocked: one
+      keyword comment → exactly one DM + run log row; second
+      identical comment → no second DM; opted-out user → no DM;
+      STOP records the opt-out; over the 20/day cap → no DM;
+      non-keyword → no DM and no run row; failed send → retryable;
+      signature valid/tampered/wrong-secret/missing/malformed;
+      handshake ok/wrong-token; bad-signature POST → 401.
+      Web (`apps/web`): real `pages/Inbox.tsx` replaces the empty
+      placeholder (threaded UI: thread list + thread view, reply,
+      assign to me, mark done, tags, saved replies CRUD, AI draft
+      with BYOK Gemini — draft sits until a human approves it into
+      the reply box, never auto-sent — demo-mode "simulate comment"
+      box that runs the real engine with a mock send, filter
+      all/new/done); `Automations.tsx` gains the visual rule builder
+      (name, keyword, platform, DM text with {name}, optional tag,
+      daily cap), the rules list (enable/disable/delete), the run log
+      (latest 50), and a Comment-to-DM setup card (Meta App Review +
+      webhook steps); `lib/inbox.tsx` (`InboxProvider`: demo
+      localStorage with labelled seeded threads/rules/replies, live
+      Supabase reads/writes to the 0004 tables); all strings in
+      `i18n/bn.ts` + `en.ts` together.
+- **Honest status, Phase 8:** no Meta app, no webhook subscription,
+  no live inbox data exists — every DM path is DEMO/MOCK until the
+  user creates their own Meta app, passes App Review, deploys the
+  Worker and applies migration 0004 (steps are in the Automations
+  setup card and `backend/workers/inbox/README.md`). No app id,
+  secret, token, page id or account was invented. Manual replies
+  from the inbox UI are recorded in the thread and marked replied;
+  actually delivering a manual reply to the platform needs a Worker
+  `/reply` route (Phase 9 follow-up) — the UI says this. The
+  `new_post` / `schedule` rule triggers exist in the schema but only
+  `keyword_comment` is evaluated in Phase 8. Per-account DM tokens
+  currently come from Worker env (`META_PAGE_ACCESS_TOKEN` /
+  `META_IG_ACCESS_TOKEN`); per-account encrypted token storage
+  (Supabase Vault) is Phase 9 hardening.
+- **Dependency recorded:** migration 0004 must be applied AFTER
+  0001–0003 in the Supabase dashboard SQL editor (same standing
+  blocker as before — direct Postgres TLS is blocked from this VM).
+  Until 0004 is applied, live mode reads empty inbox lists.
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all 13 workspace projects;
+  `pnpm --filter @social-hub/web build` passes; web preview serves
+  index HTTP 200; core 33/33; providers 61/61; ai 35/35; media
+  70/70 (+1 pre-existing skip); scheduler 9/9; rss-worker 2/2;
+  inbox-worker 15/15; update-client 21/21; extension `build`
+  passes (Chrome MV3, 470 KB).
+
+## Phase 9 — Analytics & Listening, Link-in-Bio + Blog, MCP server, API watcher, Security & QA (2026-11-28)
+
+- **9.1 Analytics + listening:** `packages/core/src/metrics.ts`
+  (`aggregateMetrics`, `buildHeatmap` 7×24, `metricsToCsv`) and
+  `listening.ts` (keyword monitors; only YouTube has an official
+  endpoint — `GET youtube/v3/search` with the user's own Google
+  Cloud key, quota applies — every other platform is
+  `not_available`, never scraped). New Worker
+  `backend/workers/metrics/` (cron 02:00 UTC, `POST /run` with
+  `METRICS_SECRET`, dry-run-only without it): pulls each published
+  target's `getMetrics()` with per-target failure isolation, upserts
+  one snapshot per (target, day), and runs the YouTube mention
+  fetcher (returns `[]` without a key). Migration
+  `backend/supabase/migrations/0005_metrics.sql` adds `metrics` +
+  `keyword_monitors`, RLS members-only (metrics members read-only,
+  Worker writes via service role) and adds `'keyword_alert'` to the
+  `inbox_messages` channel check so alerts surface in the Inbox.
+  `Analytics.tsx` rewritten: per-platform comparison table,
+  best-time heatmap (7×24, intensity = mean engagement, empty cells
+  = no data), top posts, CSV export button, and a keyword-monitoring
+  section (monitors in localStorage, seeded demo monitor, demo
+  mentions, availability labelled). **No PDF export** — no
+  lightweight PDF lib was added; CSV only, recorded honestly.
+- **9.2 Link-in-bio, QR, blog publishing:** `packages/core/src/bio.ts`
+  (create/add/move/toggle/remove links, local click counters,
+  `renderBioHtml` — fully escaped static HTML, no scripts/tracking)
+  and `src/qr.ts` (PNG/SVG via `qrcode@1.5.4`). New `Bio.tsx` page
+  (drag-and-drop reorder, enable/disable, delete, live preview,
+  downloadable static HTML, QR PNG/SVG for the page URL) plus a blog
+  publishing section (latest Composer draft as an article).
+  `packages/providers/src/blog.ts`: `WordPressProvider` (REST API +
+  application password, Basic auth), `BloggerProvider` (v3 + Bearer
+  token), `MediumExport` (Markdown + front-matter export only — no
+  live publish faked). Without credentials each provider returns a
+  demo result and the UI shows a disabled card with setup steps.
+- **9.3 MCP server:** new `packages/mcp-server/` (hand-rolled MCP
+  JSON-RPC 2.0 over newline-delimited stdio, Node 24 runs the TS
+  directly — imports use explicit `.ts` extensions). Tools:
+  `create_draft`, `schedule_post`, `list_scheduled`, `get_metrics`,
+  `reschedule`, `publish_now` — **publish_now refuses without an
+  explicit `{confirm: true}`** and logs the refusal; with confirm it
+  marks the post due immediately as `handedOff: true` so the real
+  Cloudflare scheduler publishes it — the server never posts to a
+  platform directly. Auth: personal access token generated in
+  Settings (token shown once, only its SHA-256 hash stored in
+  localStorage), server requires `SOCIAL_HUB_MCP_TOKEN` +
+  `SOCIAL_HUB_MCP_TOKEN_HASH` and refuses to start on mismatch,
+  constant-time compare. Rate limit 30/min; every call logged
+  without arguments. `packages/mcp-server/README.md` shows the
+  Claude Desktop config. File store (JSON, temp+rename writes).
+- **9.4 Platform watcher:** `backend/workers/api-watch/` +
+  `config.json` (official changelog URLs, verified 2026-11-28:
+  Meta Graph API, YouTube revision history, TikTok, X, LinkedIn).
+  `extractMainText` → SHA-256 → compare with `state.json` (first
+  sighting is a baseline, **no issue**); on change it writes a draft
+  changelog entry (pure function, Bangla + English, severity
+  heuristic) to `release/changelog-drafts/<date>-<source>.json` and
+  a summary `.api-watch-changes.json` (deliberately NOT committed).
+  **Bug found and fixed:** drafts carry a date-id version
+  (`platform-<id>-<date>`), which `evaluateUpdates` filters out
+  (semver only) — the draft now carries a `version_note` telling
+  the human to replace it with the next semver release before
+  merging, and the issue body says the same. Live smoke test
+  2026-11-28 fetched all 5 pages: 0 changes, 0 drafts — correct
+  first-run behaviour; `state.json` restored to `{}` afterwards.
+  `.github/workflows/api-watch.yml` is now REAL (daily 06:00 UTC,
+  commits state + drafts back, opens one GitHub Issue per change,
+  label `platform-change`, no Gemini call) and new
+  `.github/workflows/api-canary.yml` (hourly; cheap read-only calls
+  only with keys, otherwise skipped — never fakes ok; failures set
+  the provider to `degraded` in `release/platform-status.json`).
+  **Update Center proof (test):** `apiWatch.test.ts` simulates a
+  changed page → issue draft + changelog entry, and verifies the
+  merged fixture entry (semver `0.1.1`) shows in
+  `evaluateUpdates`. Never auto-publishes the changelog; a human
+  approves.
+- **Phase 8 follow-up — Worker `/reply` route:**
+  `backend/workers/inbox/src/reply.ts` (`handleReply`: facebook /
+  instagram, ≤2000 chars, idempotency key `reply_<messageId>`,
+  thread marked replied ONLY on success) + `POST /reply` in
+  `index.ts` requiring `INBOX_REPLY_SECRET` (500 if unconfigured,
+  401 on mismatch; 502 on send failure). `InboxStore` gained
+  `markReplied()`. The inbox UI now says the route exists since
+  Phase 9 but needs a deployed Worker + the secret; demo replies
+  stay in-thread only.
+- **9.5 Security & QA:** full audit in `docs/SECURITY.md` —
+  hardcoded-secret scan (zero hits; patterns listed), RLS review
+  of all 14 tables (one issue found and fixed — see below), Worker
+  auth/CORS review, extension manifest review, `pnpm audit`,
+  platform-rule check (no scraping, no auto-commenting, no bulk
+  messaging found anywhere). **Fixes applied:** scheduler `POST
+  /run` now refuses live runs without `SCHEDULER_SECRET`
+  (dry-run only); RSS `POST /run` now requires `RSS_SECRET`;
+  migration 0003 tightened `rss_feeds` / `rss_seen` write policies
+  from any-member to owner/editor; migration 0005 RLS as above;
+  `POST /reply` secret-gated; MCP token hashed + constant-time.
+  **`pnpm audit` (2026-11-28): 14 vulnerabilities — 1 critical,
+  8 high, 5 moderate.** 12 are `tar` via `vitest > jsdom > canvas`
+  (canvas builds are denied, never loaded — install-time only);
+  2 are `glob`/`minimatch` via `vite-plugin-pwa > workbox-build`
+  (build-time only, already at latest). Deliberately left — no
+  blind `audit fix`, no clean upgrade path. **Deliberately left,
+  too:** per-account DM tokens via Supabase Vault (still env
+  tokens); `members_insert_owner_or_self_first` first-member race
+  (low); Firefox add-on id placeholder; `new_post` / `schedule`
+  rule triggers still unevaluated.
+  **Flaky test fixed (Phase 9):** providers
+  `getMetrics() is deterministic` compared two calls with
+  `toEqual`, but `fetchedAt` can differ by a millisecond under
+  parallel load — it failed once in a full run, then passed 5/5 in
+  isolation. The test now compares everything except `fetchedAt`
+  (pre-existing, `mock.ts` untouched since Phase 8).
+- **Playwright e2e (9.5):** `apps/web/e2e/app.spec.ts` +
+  `playwright.config.ts` (demo sign-in → dashboard; Settings
+  providers list; Composer create draft + schedule; Bio page title
+  + link). **`pnpm --filter @social-hub/web e2e` was NOT RUN:**
+  `playwright install chromium` failed twice — the 199 MiB
+  download reached ~90% then the server closed the connection —
+  and `chromium-headless-shell` failed the same way (`Download
+  failure, code=1`). The browser cannot be downloaded in this VM;
+  run the suite on a PC with internet access
+  (`pnpm --filter @social-hub/web build && pnpm --filter
+  @social-hub/web e2e`). The tests are written, not claimed as
+  passing.
+- **`DEPLOY.md`** (repo root): free-hosting steps — Cloudflare
+  Pages (web) + Vercel alternative, `wrangler deploy` for the four
+  Workers with every secret listed, Supabase migration order, and
+  what is NOT deployed from here (no hosting account exists).
+- **Honest status, Phase 9 (LIVE vs DEMO/MOCK):**
+
+  | Item | Status |
+  | --- | --- |
+  | Analytics dashboard, heatmap, CSV export | DEMO data (12 seeded rows; impressions reuse reach) until metrics exist |
+  | Metrics Worker nightly pull | CODE ONLY — no Worker deployed, no metrics rows |
+  | Keyword monitoring | DEMO mentions; YouTube search only with the user's own key; other platforms `not_available` |
+  | Bio page + QR | LOCAL (localStorage clicks, downloadable static HTML) — no Cloudflare Pages deploy yet |
+  | WordPress / Blogger publish | DEMO without credentials; live path needs the user's own application password / token |
+  | Medium | EXPORT ONLY (Markdown + front-matter) — no live publish faked |
+  | MCP server | LOCAL stdio, works now (verified live via piped JSON-RPC) — needs the Settings token to connect to Claude Desktop |
+  | API watcher + canary | CODE + WORKFLOWS ONLY — no GitHub repo yet, so no scheduled runs; live smoke test fetched all 5 pages once |
+  | Inbox `/reply` | CODE ONLY — needs deployed Worker + `INBOX_REPLY_SECRET` |
+  | Scheduler / RSS `/run` hardening | CODE ONLY — applies once the Workers are redeployed |
+  | Migrations 0001–0005 | NOT APPLIED (standing blocker: direct Postgres TLS blocked from this VM; apply in the Supabase dashboard SQL editor, in order) |
+  | GitHub repo / Cloudflare account / Meta-Google-X-LinkedIn-TikTok apps | STILL DO NOT EXIST — nothing live was deployed or published |
+  | Playwright e2e | WRITTEN, NOT RUN (browsers cannot be downloaded in this VM) |
+
+- Verification (all run 2026-11-28): `pnpm install` passes;
+  `pnpm -r typecheck` passes for all 15 workspace projects with a
+  typecheck script; `pnpm --filter @social-hub/web build` passes;
+  extension `build` passes (Chrome MV3, 470 KB); core 42/42;
+  providers 67/67; ai 35/35; media 70/70 (+1 pre-existing skip);
+  scheduler 9/9; rss-worker 2/2; inbox-worker 21/21;
+  update-client 21/21; metrics-worker 4/4; mcp-server 9/9;
+  api-watch 6/6; **total 286 passed, 1 skipped, 0 failed**.
+  MCP CLI verified live (piped initialize + tools/list +
+  tools/call, draft persisted, test store deleted). `pnpm audit`
+  recorded above (14 vulns).
+
+## Next
+
+- **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
+  public GitHub repo `social-hub` (the user must do this — the Muse
+  GitHub App cannot create repos), push this code, apply migrations
+  0001–0005 in the Supabase dashboard SQL editor (in order), deploy
+  the web app to Cloudflare Pages and the four Workers with their
+  secrets, create the user's own Meta/Google developer apps and pass
+  App Review where required, tag `v0.1.1` and check the Update
+  Center / desktop updater / Android APK / extension update paths,
+  run the Playwright e2e suite on a PC with internet access, and
+  re-check Phase 7's Video export in a real browser (open Video →
+  a template → Export, confirm the 30 s 9:16 MP4 downloads and
+  plays with captions). Phase 9 follow-ups still open: per-account
+  DM tokens via Supabase Vault; `new_post` / `schedule` rule
+  triggers; two-user RLS isolation test once the migrations are
+  applied; Firefox add-on id placeholder.
+
+## Rules
+
+Every AI agent working on this repo must read `AGENTS.md` first
+(10 rules + prompt structure). All user-facing text lives in i18n files.
+No API keys, tokens or passwords in code — `.env` only, never committed.

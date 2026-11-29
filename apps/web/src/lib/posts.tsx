@@ -1,0 +1,459 @@
+// Posts store — the posts/post_targets shape from
+// backend/supabase/migrations/0001_init.sql.
+//
+// Demo mode (no Supabase project yet): posts live in localStorage and are
+// labelled "ডেমো মোড" in the UI. Nothing is really published.
+// Live mode: the same shape is read/written through the Supabase tables
+// (posts + post_targets joined via social_accounts for the platform).
+//
+// Approval (PRD non-goal: "No publishing without approval by default"):
+// approvalRequired defaults to ON. Editors submit drafts for approval;
+// owners/approvers approve or reject. A post only becomes `scheduled`
+// after approval (or immediately when approval is switched off).
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { appMode, supabase } from "./supabase";
+import { useAuth } from "./auth";
+import {
+  loadDemoPosts,
+  newId,
+  saveDemoPosts,
+  type DemoPlatform,
+  type Post,
+  type PostMediaItem,
+  type PostStatus,
+  type PostTarget,
+} from "./demo";
+import { DEFAULT_TIMEZONE } from "./timezone";
+
+export type Role = "owner" | "editor" | "approver" | "viewer";
+
+const APPROVAL_KEY = "sh_approval_required_v1";
+const TIMEZONE_KEY = "sh_timezone_v1";
+
+function loadApprovalRequired(): boolean {
+  try {
+    const raw = localStorage.getItem(APPROVAL_KEY);
+    if (raw === "off") return false;
+  } catch {
+    // Ignore.
+  }
+  return true; // Default ON — nothing publishes without approval.
+}
+
+function loadTimezone(): string {
+  try {
+    const raw = localStorage.getItem(TIMEZONE_KEY);
+    if (raw) return raw;
+  } catch {
+    // Ignore.
+  }
+  return DEFAULT_TIMEZONE;
+}
+
+export interface CreatePostInput {
+  body: string;
+  platforms: DemoPlatform[];
+  media: PostMediaItem[];
+  scheduledAt: string | null;
+}
+
+export interface PostsState {
+  posts: Post[];
+  approvalRequired: boolean;
+  setApprovalRequired: (on: boolean) => void;
+  timezone: string;
+  setTimezone: (tz: string) => void;
+  editingPostId: string | null;
+  setEditingPostId: (id: string | null) => void;
+  canApprove: boolean;
+  canEdit: boolean;
+  createPost: (input: CreatePostInput, submitForApproval: boolean) => Promise<Post | null>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt">>, platforms?: DemoPlatform[]) => Promise<void>;
+  deletePost: (id: string) => Promise<void>;
+  submitForApproval: (id: string) => Promise<void>;
+  approvePost: (id: string) => Promise<void>;
+  rejectPost: (id: string) => Promise<void>;
+  reschedulePost: (id: string, scheduledAt: string) => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const PostsContext = createContext<PostsState | null>(null);
+
+interface SupabasePostRow {
+  id: string;
+  workspace_id: string;
+  body: string;
+  media: PostMediaItem[];
+  status: PostStatus;
+  scheduled_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SupabaseTargetRow {
+  id: string;
+  post_id: string;
+  social_account_id: string;
+  status: "pending" | "published" | "failed";
+  error: string | null;
+  published_at: string | null;
+  social_accounts?: { provider: string } | null;
+}
+
+export function PostsProvider({ children }: { children: ReactNode }) {
+  const { user, currentWorkspace } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [approvalRequired, setApprovalRequiredState] = useState<boolean>(loadApprovalRequired);
+  const [timezone, setTimezoneState] = useState<string>(loadTimezone);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+
+  const workspaceId = currentWorkspace?.id ?? null;
+  const role: Role = currentWorkspace?.role ?? "viewer";
+  const canApprove = role === "owner" || role === "approver";
+  const canEdit = role === "owner" || role === "editor" || role === "approver";
+
+  const setApprovalRequired = useCallback((on: boolean) => {
+    try {
+      localStorage.setItem(APPROVAL_KEY, on ? "on" : "off");
+    } catch {
+      // Ignore.
+    }
+    setApprovalRequiredState(on);
+  }, []);
+
+  const setTimezone = useCallback((tz: string) => {
+    try {
+      localStorage.setItem(TIMEZONE_KEY, tz);
+    } catch {
+      // Ignore.
+    }
+    setTimezoneState(tz);
+  }, []);
+
+  // -- Live (Supabase) loaders -------------------------------------------
+  const loadLivePosts = useCallback(async (wsId: string): Promise<Post[]> => {
+    if (!supabase) return [];
+    const { data: postRows, error } = await supabase
+      .from("posts")
+      .select("*")
+      .eq("workspace_id", wsId)
+      .order("created_at", { ascending: false });
+    if (error || !postRows) return [];
+    const ids = (postRows as SupabasePostRow[]).map((r) => r.id);
+    let targetRows: SupabaseTargetRow[] = [];
+    if (ids.length > 0) {
+      const { data: t } = await supabase
+        .from("post_targets")
+        .select("*, social_accounts(provider)")
+        .in("post_id", ids);
+      targetRows = (t ?? []) as SupabaseTargetRow[];
+    }
+    return (postRows as SupabasePostRow[]).map((r) => ({
+      id: r.id,
+      workspaceId: r.workspace_id,
+      body: r.body,
+      media: Array.isArray(r.media) ? r.media : [],
+      status: r.status,
+      scheduledAt: r.scheduled_at,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      targets: targetRows
+        .filter((t) => t.post_id === r.id)
+        .map((t) => ({
+          id: t.id,
+          postId: t.post_id,
+          platform: (t.social_accounts?.provider ?? "facebook") as DemoPlatform,
+          socialAccountId: t.social_account_id,
+          status: t.status,
+          error: t.error,
+          publishedAt: t.published_at,
+        })),
+    }));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!workspaceId) {
+      setPosts([]);
+      return;
+    }
+    if (appMode === "live") {
+      setPosts(await loadLivePosts(workspaceId));
+      return;
+    }
+    setPosts(loadDemoPosts().filter((p) => !p.workspaceId || p.workspaceId === workspaceId));
+  }, [workspaceId, loadLivePosts]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // -- Demo-mode persistence ----------------------------------------------
+  const applyLocal = useCallback(
+    (mutate: (list: Post[]) => Post[]) => {
+      setPosts((prev) => {
+        const next = mutate(prev);
+        if (appMode === "demo") {
+          const others = loadDemoPosts().filter(
+            (p) => p.workspaceId && p.workspaceId !== workspaceId,
+          );
+          saveDemoPosts([...next, ...others]);
+        }
+        return next;
+      });
+    },
+    [workspaceId],
+  );
+
+  // -- Mutations ------------------------------------------------------------
+  const createPost = useCallback(
+    async (input: CreatePostInput, submitForApproval: boolean): Promise<Post | null> => {
+      if (!workspaceId || !user) return null;
+      const now = new Date().toISOString();
+      // Live mode must use a real UUID: posts.id is a UUID column and
+      // posts.workspace_id is a UUID foreign key — local "post_..." ids
+      // would fail the insert. Demo mode keeps the readable local ids.
+      const id = appMode === "live" ? crypto.randomUUID() : newId("post");
+      const needsApproval = approvalRequired && submitForApproval;
+      const status: PostStatus = needsApproval
+        ? "pending_approval"
+        : input.scheduledAt
+          ? "scheduled"
+          : "draft";
+      const targets: PostTarget[] = input.platforms.map((platform) => ({
+        id: newId("target"),
+        postId: id,
+        platform,
+        status: "pending",
+      }));
+      const post: Post = {
+        id,
+        workspaceId,
+        body: input.body,
+        media: input.media,
+        status,
+        scheduledAt: input.scheduledAt,
+        createdBy: user.id,
+        createdAt: now,
+        updatedAt: now,
+        targets,
+      };
+      if (appMode === "live" && supabase) {
+        const { error } = await supabase.from("posts").insert({
+          id,
+          workspace_id: workspaceId,
+          body: input.body,
+          media: input.media,
+          status,
+          scheduled_at: input.scheduledAt,
+          created_by: user.id,
+        });
+        if (error) return null;
+        // Targets need a connected social account per platform (Phase 3
+        // connects real accounts). Until one exists the post is stored
+        // without targets; they are created when an account connects.
+        const { data: accounts } = await supabase
+          .from("social_accounts")
+          .select("id, provider")
+          .eq("workspace_id", workspaceId)
+          .eq("status", "active");
+        const rows = ((accounts ?? []) as { id: string; provider: string }[])
+          .filter((a) => input.platforms.includes(a.provider as DemoPlatform))
+          .map((a) => ({ post_id: id, social_account_id: a.id, status: "pending" }));
+        if (rows.length > 0) {
+          await supabase.from("post_targets").insert(rows);
+        }
+        await refresh();
+        return post;
+      }
+      applyLocal((prev) => [post, ...prev]);
+      return post;
+    },
+    [workspaceId, user, approvalRequired, applyLocal, refresh],
+  );
+
+  const updatePost = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt">>,
+      platforms?: DemoPlatform[],
+    ): Promise<void> => {
+      if (appMode === "live" && supabase) {
+        const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (patch.body !== undefined) row.body = patch.body;
+        if (patch.media !== undefined) row.media = patch.media;
+        if (patch.scheduledAt !== undefined) row.scheduled_at = patch.scheduledAt;
+        await supabase.from("posts").update(row).eq("id", id);
+        if (platforms !== undefined) {
+          // Rebuild targets for the new platform set (only where a
+          // connected account exists; see createPost).
+          await supabase.from("post_targets").delete().eq("post_id", id);
+          const { data: accounts } = await supabase
+            .from("social_accounts")
+            .select("id, provider")
+            .eq("workspace_id", workspaceId ?? "")
+            .eq("status", "active");
+          const rows = ((accounts ?? []) as { id: string; provider: string }[])
+            .filter((a) => platforms.includes(a.provider as DemoPlatform))
+            .map((a) => ({ post_id: id, social_account_id: a.id, status: "pending" }));
+          if (rows.length > 0) await supabase.from("post_targets").insert(rows);
+        }
+        await refresh();
+        return;
+      }
+      applyLocal((prev) =>
+        prev.map((p) => {
+          if (p.id !== id) return p;
+          const next: Post = {
+            ...p,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          };
+          if (platforms !== undefined) {
+            const kept = new Map(p.targets.map((t) => [t.platform, t]));
+            next.targets = platforms.map(
+              (platform) =>
+                kept.get(platform) ?? {
+                  id: newId("target"),
+                  postId: id,
+                  platform,
+                  status: "pending" as const,
+                },
+            );
+          }
+          return next;
+        }),
+      );
+    },
+    [workspaceId, applyLocal, refresh],
+  );
+
+  const setStatus = useCallback(
+    async (id: string, status: PostStatus): Promise<void> => {
+      if (appMode === "live" && supabase) {
+        await supabase
+          .from("posts")
+          .update({ status, updated_at: new Date().toISOString() })
+          .eq("id", id);
+        await refresh();
+        return;
+      }
+      applyLocal((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, status, updatedAt: new Date().toISOString() } : p,
+        ),
+      );
+    },
+    [applyLocal, refresh],
+  );
+
+  const deletePost = useCallback(
+    async (id: string): Promise<void> => {
+      if (appMode === "live" && supabase) {
+        await supabase.from("posts").delete().eq("id", id);
+        await refresh();
+        return;
+      }
+      applyLocal((prev) => prev.filter((p) => p.id !== id));
+    },
+    [applyLocal, refresh],
+  );
+
+  const submitForApproval = useCallback(
+    (id: string) => setStatus(id, "pending_approval"),
+    [setStatus],
+  );
+
+  const approvePost = useCallback(
+    async (id: string): Promise<void> => {
+      // Approving a post with a scheduled time makes it `scheduled`;
+      // without one it goes back to `draft` for the author to schedule.
+      const post = posts.find((p) => p.id === id);
+      await setStatus(id, post?.scheduledAt ? "scheduled" : "draft");
+    },
+    [posts, setStatus],
+  );
+
+  const rejectPost = useCallback(
+    (id: string) => setStatus(id, "draft"),
+    [setStatus],
+  );
+
+  const reschedulePost = useCallback(
+    async (id: string, scheduledAt: string): Promise<void> => {
+      if (appMode === "live" && supabase) {
+        await supabase
+          .from("posts")
+          .update({ scheduled_at: scheduledAt, updated_at: new Date().toISOString() })
+          .eq("id", id);
+        await refresh();
+        return;
+      }
+      applyLocal((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? { ...p, scheduledAt, updatedAt: new Date().toISOString() }
+            : p,
+        ),
+      );
+    },
+    [applyLocal, refresh],
+  );
+
+  const value = useMemo<PostsState>(
+    () => ({
+      posts,
+      approvalRequired,
+      setApprovalRequired,
+      timezone,
+      setTimezone,
+      editingPostId,
+      setEditingPostId,
+      canApprove,
+      canEdit,
+      createPost,
+      updatePost,
+      deletePost,
+      submitForApproval,
+      approvePost,
+      rejectPost,
+      reschedulePost,
+      refresh,
+    }),
+    [
+      posts,
+      approvalRequired,
+      setApprovalRequired,
+      timezone,
+      setTimezone,
+      editingPostId,
+      canApprove,
+      canEdit,
+      createPost,
+      updatePost,
+      deletePost,
+      submitForApproval,
+      approvePost,
+      rejectPost,
+      reschedulePost,
+      refresh,
+    ],
+  );
+
+  return <PostsContext.Provider value={value}>{children}</PostsContext.Provider>;
+}
+
+export function usePosts(): PostsState {
+  const ctx = useContext(PostsContext);
+  if (!ctx) throw new Error("usePosts must be used inside PostsProvider");
+  return ctx;
+}

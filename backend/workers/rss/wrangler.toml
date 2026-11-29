@@ -1,0 +1,23 @@
+# Social Hub RSS Worker — Cloudflare Worker (Phase 3, Prompt 3.4)
+name = "social-hub-rss"
+main = "src/index.ts"
+compatibility_date = "2026-11-28"
+
+# Cron Trigger: every 15 minutes. Fetches each configured RSS feed,
+# dedupes by guid (rss_seen table), creates draft or scheduled posts.
+[triggers]
+crons = ["*/15 * * * *"]
+
+# Secrets — set with `wrangler secret put <NAME>`; NEVER in this repo:
+#   SUPABASE_URL                e.g. https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY   service role key (bypasses RLS on purpose)
+#   RSS_SECRET                  optional Bearer token for POST /run
+#
+# Deploy (needs a Cloudflare account — none exists yet):
+#   npx wrangler deploy
+# Manual run:
+#   curl -X POST "https://<worker>/run" -H "Authorization: Bearer $RSS_SECRET"
+#
+# Tests (no account or Supabase project needed — in-memory store +
+# fake fetcher; see src/rss.test.ts):
+#   pnpm --filter @social-hub/rss-worker test

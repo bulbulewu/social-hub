@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "holiday-greeting",
+  "name": "উৎসবের শুভেচ্ছা",
+  "nameEn": "Holiday greeting",
+  "preset": "story",
+  "background": "#065F46",
+  "layers": [
+    {
+      "id": "moon",
+      "kind": "circle",
+      "x": 390,
+      "y": 220,
+      "width": 300,
+      "height": 300,
+      "fill": "#FBBF24"
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "x": 80,
+      "y": 640,
+      "width": 920,
+      "height": 180,
+      "text": "ঈদ মোবারক",
+      "fontSize": 130,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#FFFFFF",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "sub",
+      "kind": "text",
+      "x": 80,
+      "y": 850,
+      "width": 920,
+      "height": 160,
+      "text": "আপনার ও পরিবারের জন্য শান্তি ও আনন্দ কামনা করছি",
+      "fontSize": 52,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#D1FAE5",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "brand",
+      "kind": "text",
+      "x": 80,
+      "y": 1700,
+      "width": 920,
+      "height": 60,
+      "text": "— আপনার প্রিয় দোকান",
+      "fontSize": 44,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#A7F3D0",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

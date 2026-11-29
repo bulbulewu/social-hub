@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "id": "quote-of-the-day",
+  "name": "দিনের উক্তি",
+  "nameEn": "Quote of the day",
+  "preset": "square",
+  "background": "#1E293B",
+  "layers": [
+    {
+      "id": "accent",
+      "kind": "rect",
+      "x": 490,
+      "y": 140,
+      "width": 100,
+      "height": 12,
+      "fill": "#F59E0B",
+      "cornerRadius": 0
+    },
+    {
+      "id": "quote",
+      "kind": "text",
+      "x": 100,
+      "y": 260,
+      "width": 880,
+      "height": 420,
+      "text": "“সাফল্য একদিনে আসে না — প্রতিদিনের ছোট চেষ্টায় আসে।”",
+      "fontSize": 72,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#F8FAFC",
+      "bold": true,
+      "align": "center"
+    },
+    {
+      "id": "author",
+      "kind": "text",
+      "x": 100,
+      "y": 760,
+      "width": 880,
+      "height": 70,
+      "text": "— টিম Social Hub",
+      "fontSize": 44,
+      "fontFamily": "Noto Sans Bengali, sans-serif",
+      "fill": "#F59E0B",
+      "bold": true,
+      "align": "center"
+    }
+  ]
+}

@@ -1,0 +1,440 @@
+// Analytics page (Phase 5, Prompt 5.2; extended Phase 9, Prompt 9.1).
+//
+// Totals + top posts from the analytics rows, plus the Ask-Your-Data
+// chat panel (fixed read-only query set in @social-hub/ai — the model
+// never gets raw SQL access). Phase 9 adds: per-platform comparison,
+// best-time heatmap (7 days × 24 hours, from @social-hub/core),
+// CSV export, and keyword monitoring (official endpoints only —
+// today YouTube search; other platforms stay paused, never scraped).
+//
+// PDF export: deliberately NOT shipped — no lightweight PDF lib was
+// verified in this build, so CSV is the export (the UI says so).
+// In demo mode the rows are demo rows and the answer is labelled demo.
+import { useMemo, useState } from "react";
+import { answerQuestion, engagementOf, runQuery } from "@social-hub/ai";
+import {
+  aggregateMetrics,
+  buildHeatmap,
+  listeningAvailability,
+  matchMentions,
+  metricsToCsv,
+  validateMonitor,
+  type KeywordMonitor,
+  type Mention,
+  type MetricPlatform,
+  type MetricSnapshot,
+} from "@social-hub/core";
+import { useSettings } from "../lib/settings";
+import { aiErrorMessage, useAi } from "../lib/ai";
+import { getAnalyticsRows } from "../lib/analytics";
+import { Card, EmptyState } from "../components/ui";
+
+interface ChatMsg {
+  role: "user" | "answer";
+  text: string;
+  source?: "gemini" | "demo";
+}
+
+// Demo mentions for keyword monitoring (no live YouTube search runs
+// without the user's own key — see the listening note in the UI).
+const DEMO_MENTIONS: Mention[] = [
+  {
+    id: "vid_demo_1",
+    platform: "youtube",
+    keyword: "",
+    author: "Demo Channel",
+    text: "Our winter sale haul — everything is on offer this week!",
+    url: "https://www.youtube.com/watch?v=demo1",
+    publishedAt: "2026-11-28T08:00:00Z",
+  },
+  {
+    id: "vid_demo_2",
+    platform: "youtube",
+    keyword: "",
+    author: "Another Channel",
+    text: "A calm vlog about winter mornings, no sale here.",
+    publishedAt: "2026-11-28T09:00:00Z",
+  },
+];
+
+const MONITOR_KEY = "sh_keyword_monitors_v1";
+
+function loadMonitors(): KeywordMonitor[] {
+  try {
+    const raw = localStorage.getItem(MONITOR_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as KeywordMonitor[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // Ignore.
+  }
+  return [
+    {
+      id: "mon_demo_1",
+      workspaceId: "demo",
+      keyword: "winter sale",
+      platform: "youtube",
+      enabled: true,
+      createdAt: "2026-11-28",
+    },
+  ];
+}
+
+function downloadFile(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function AnalyticsPage() {
+  const { strings } = useSettings();
+  const { client } = useAi();
+  const rows = useMemo(() => getAnalyticsRows(), []);
+  const snapshots: MetricSnapshot[] = useMemo(
+    () =>
+      rows.map((r) => ({
+        postId: r.id,
+        externalId: r.id,
+        platform: r.platform as MetricPlatform,
+        date: r.date,
+        hour: r.hour,
+        reach: r.reach,
+        // Demo rows carry no impressions — the demo snapshot reuses
+        // reach; live snapshots from the metrics table have the real
+        // number. Labelled demo in the UI.
+        impressions: r.reach,
+        likes: r.likes,
+        comments: r.comments,
+        shares: r.shares,
+        fetchedAt: new Date().toISOString(),
+      })),
+    [rows],
+  );
+  const summary = useMemo(() => aggregateMetrics(snapshots), [snapshots]);
+  const heatmap = useMemo(() => buildHeatmap(snapshots), [snapshots]);
+  const maxHeat = Math.max(0, ...heatmap.map((c) => c.avgEngagement));
+  const reach = rows.reduce((s, r) => s + r.reach, 0);
+  const engagement = rows.reduce((s, r) => s + engagementOf(r), 0);
+  const best = runQuery("best_time", rows);
+  const [question, setQuestion] = useState("");
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [csvNote, setCsvNote] = useState("");
+  const [monitors, setMonitors] = useState<KeywordMonitor[]>(loadMonitors);
+  const [keyword, setKeyword] = useState("");
+  const [monitorPlatform, setMonitorPlatform] = useState<"youtube" | "any">("youtube");
+  const [monitorError, setMonitorError] = useState("");
+  const alerts = useMemo(() => matchMentions(monitors, DEMO_MENTIONS), [monitors]);
+
+  const ask = async (q: string) => {
+    const text = q.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setError("");
+    setMessages((prev) => [...prev, { role: "user", text }]);
+    setQuestion("");
+    try {
+      const ans = await answerQuestion(text, rows, client);
+      setMessages((prev) => [...prev, { role: "answer", text: ans.answer, source: ans.source }]);
+    } catch (e) {
+      setError(aiErrorMessage(e, strings.ai));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportCsv = () => {
+    downloadFile("social-hub-metrics.csv", metricsToCsv(snapshots), "text/csv");
+    setCsvNote(strings.analytics.exportCsvDone);
+  };
+
+  const addMonitor = () => {
+    const check = validateMonitor({ keyword, platform: monitorPlatform });
+    if (!check.ok) {
+      setMonitorError(strings.analytics.monitorKeywordRequired);
+      return;
+    }
+    const monitor: KeywordMonitor = {
+      id: `mon_${Date.now().toString(36)}`,
+      workspaceId: "demo",
+      keyword: keyword.trim(),
+      platform: monitorPlatform,
+      enabled: true,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [...monitors, monitor];
+    setMonitors(next);
+    try {
+      localStorage.setItem(MONITOR_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage failures.
+    }
+    setKeyword("");
+    setMonitorError("");
+  };
+
+  if (rows.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.analytics.title}</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{strings.analytics.subtitle}</p>
+        </div>
+        <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.analytics.title}</h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.analytics.subtitle}</p>
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{strings.analytics.demoRowsNote}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {strings.analytics.exportCsv}
+          </button>
+          <span className="self-center text-xs text-slate-500 dark:text-slate-400">{strings.analytics.pdfNote}</span>
+        </div>
+        {csvNote && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{csvNote}</p>}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Card title={strings.analytics.totalPosts} value={String(rows.length)} />
+        <Card title={strings.analytics.reach} value={reach.toLocaleString()} />
+        <Card title={strings.analytics.engagement} value={engagement.toLocaleString()} />
+        <Card
+          title={strings.analytics.avgEngagementRate}
+          value={`${(summary.avgEngagementRate * 100).toFixed(1)}%`}
+        />
+      </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.perPlatform}</h2>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-96 text-sm">
+            <thead>
+              <tr className="text-left text-slate-500 dark:text-slate-400">
+                <th className="py-1 pr-2">{strings.analytics.platform}</th>
+                <th className="py-1 pr-2">{strings.analytics.posts}</th>
+                <th className="py-1 pr-2">{strings.analytics.reach}</th>
+                <th className="py-1 pr-2">{strings.analytics.engagement}</th>
+                <th className="py-1">{strings.analytics.avgEngagementRate}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.perPlatform.map((p) => (
+                <tr key={p.platform} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="py-2 pr-2 font-medium text-slate-800 dark:text-slate-100">{p.platform}</td>
+                  <td className="py-2 pr-2">{p.posts}</td>
+                  <td className="py-2 pr-2">{p.reach.toLocaleString()}</td>
+                  <td className="py-2 pr-2">{p.engagement.toLocaleString()}</td>
+                  <td className="py-2">{(p.avgEngagementRate * 100).toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.heatmap}</h2>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.analytics.heatmapNote}</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="border-collapse text-xs">
+            <thead>
+              <tr>
+                <th className="p-1" aria-label="day" />
+                {Array.from({ length: 24 }, (_, h) => (
+                  <th key={h} className="p-1 text-center font-normal text-slate-500 dark:text-slate-400">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {strings.analytics.dayNames.map((dayName, day) => (
+                <tr key={day}>
+                  <td className="p-1 pr-2 text-right font-medium text-slate-600 dark:text-slate-300">{dayName}</td>
+                  {Array.from({ length: 24 }, (_, hour) => {
+                    const cell = heatmap.find((c) => c.day === day && c.hour === hour);
+                    const v = cell?.avgEngagement ?? 0;
+                    const intensity = maxHeat > 0 ? v / maxHeat : 0;
+                    return (
+                      <td
+                        key={hour}
+                        title={cell && cell.posts > 0 ? `${dayName} ${hour}:00 — ${v.toFixed(0)} avg engagement (${cell.posts} posts)` : strings.analytics.heatmapNoData}
+                        className="h-6 w-6 border border-slate-100 dark:border-slate-800"
+                        style={{ backgroundColor: `rgba(37, 99, 235, ${intensity * 0.85})` }}
+                      />
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+          {strings.analytics.bestTime}:{" "}
+          <strong>{best.data.bestHour !== undefined ? `${String(best.data.bestHour).padStart(2, "0")}:00` : "—"}</strong>
+        </p>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.topPosts}</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {(runQuery("top_posts", rows).data.top as { title: string; platform: string; date: string; reach: number; engagement: number }[]).map(
+            (t, i) => (
+              <li key={i} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+                <span className="text-slate-800 dark:text-slate-100">
+                  {i + 1}. “{t.title}” · {t.platform} · {t.date}
+                </span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {strings.analytics.reach} {t.reach.toLocaleString()} · {strings.analytics.engagement} {t.engagement}
+                </span>
+              </li>
+            ),
+          )}
+        </ul>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.listening}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.analytics.listeningSubtitle}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder={strings.analytics.keywordPlaceholder}
+            aria-label={strings.analytics.keyword}
+            className="min-w-40 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <select
+            value={monitorPlatform}
+            onChange={(e) => setMonitorPlatform(e.target.value as "youtube" | "any")}
+            aria-label={strings.analytics.platform}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          >
+            <option value="youtube">YouTube</option>
+            <option value="any">Any (official only)</option>
+          </select>
+          <button
+            type="button"
+            onClick={addMonitor}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {strings.analytics.addMonitor}
+          </button>
+        </div>
+        {monitorError && (
+          <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{monitorError}</p>
+        )}
+        <ul className="mt-3 space-y-2 text-sm">
+          {monitors.map((m) => {
+            const avail =
+              m.platform === "any"
+                ? listeningAvailability("youtube")
+                : listeningAvailability(m.platform as "youtube" | "facebook" | "instagram" | "x" | "tiktok" | "linkedin");
+            return (
+              <li key={m.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
+                <span className="text-slate-800 dark:text-slate-100">“{m.keyword}” · {m.platform}</span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {avail.available ? strings.analytics.monitorLive : strings.analytics.monitorPaused}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <h3 className="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.alertsTitle}</h3>
+        <p className="text-xs text-amber-700 dark:text-amber-300">{strings.analytics.demoMentionsNote}</p>
+        {alerts.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{strings.analytics.noAlerts}</p>
+        ) : (
+          <ul className="mt-2 space-y-2 text-sm">
+            {alerts.map((a) => (
+              <li key={a.mentionId} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                <p className="text-slate-800 dark:text-slate-100">
+                  <strong>{a.author}</strong> ({a.platform}): {a.text}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {strings.analytics.keyword}: “{a.keyword}”
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.askData.title}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{strings.askData.subtitle}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {strings.askData.suggestions.map((s) => (
+            <button
+              key={s}
+              type="button"
+              disabled={busy}
+              onClick={() => void ask(s)}
+              className="rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 space-y-3">
+          {messages.map((m, i) => (
+            <div
+              key={i}
+              className={`rounded-xl border p-3 text-sm whitespace-pre-wrap ${
+                m.role === "user"
+                  ? "border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950"
+                  : "border-slate-200 dark:border-slate-700"
+              }`}
+            >
+              <p className="text-slate-800 dark:text-slate-100">{m.text}</p>
+              {m.role === "answer" && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {m.source === "demo" ? strings.askData.demoAnswerNote : strings.askData.geminiAnswerNote}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <input
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void ask(question);
+            }}
+            placeholder={strings.askData.placeholder}
+            aria-label={strings.askData.placeholder}
+            className="min-w-52 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <button
+            type="button"
+            disabled={busy || !question.trim()}
+            onClick={() => void ask(question)}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {busy ? strings.askData.asking : strings.askData.ask}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="mt-3 text-sm font-medium text-red-700 dark:text-red-300">
+            {error}
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

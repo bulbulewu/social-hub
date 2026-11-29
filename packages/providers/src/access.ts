@@ -1,0 +1,75 @@
+// Per-provider access metadata (Phase 3, Prompts 3.1–3.3).
+//
+// This is what the Settings "connect account" UI reads: whether a
+// provider needs a paid plan or a platform audit before it can publish
+// for real, which scopes it requests, and where the user creates their
+// own developer app. No credentials live here — only the public facts
+// from each platform's official docs (see docs/API_NOTES.md).
+
+import type { PlatformId, ProviderAccess } from "./types";
+
+export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
+  facebook: {
+    id: "facebook",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts"],
+    setupPortal: "Meta for Developers — your own Meta app (developers.facebook.com)",
+    gateNote:
+      "Needs Meta App Review (pages_manage_posts) for public users; in Development mode it works on Pages your own developer account owns.",
+  },
+  instagram: {
+    id: "instagram",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: [
+      "instagram_business_basic",
+      "instagram_business_content_publish",
+      "pages_show_list",
+      "pages_read_engagement",
+    ],
+    setupPortal: "Meta for Developers — your own Meta app (developers.facebook.com)",
+    gateNote:
+      "Only Business/Creator accounts linked to a Facebook Page can publish via the API; needs Meta App Review for public users.",
+  },
+  youtube: {
+    id: "youtube",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["https://www.googleapis.com/auth/youtube.upload"],
+    setupPortal: "Google Cloud Console — your own project (console.cloud.google.com)",
+    gateNote:
+      "Free with your own Google Cloud project. Daily quota: 100 video uploads + 10,000 units for other calls (see the quota meter in Settings).",
+  },
+  x: {
+    id: "x",
+    accessLevel: "limited-free",
+    requiresPaidOrAudit: true,
+    scopes: ["tweet.read", "tweet.write", "users.read", "offline.access", "media.write"],
+    setupPortal: "X Developer Portal — your own project/app (developer.x.com)",
+    gateNote:
+      "Free tier is capped (1,500 posts/month); reads and higher volume need a paid plan. Posting itself works on the free tier.",
+  },
+  linkedin: {
+    id: "linkedin",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["openid", "profile", "w_member_social"],
+    setupPortal: "LinkedIn Developer Portal — your own app (developer.linkedin.com)",
+    gateNote:
+      "Posting as yourself is free (self-serve 'Share on LinkedIn' product). Posting as a company Page needs the vetted Community Management API.",
+  },
+  tiktok: {
+    id: "tiktok",
+    accessLevel: "audit-required",
+    requiresPaidOrAudit: true,
+    scopes: ["video.upload", "video.publish"],
+    setupPortal: "TikTok for Developers — your own app (developers.tiktok.com)",
+    gateNote:
+      "Direct posting needs a Content Posting API audit. Until then, Social Hub sends videos to your TikTok inbox as a draft you finish in the TikTok app — no audit needed.",
+  },
+};
+
+export function providerAccess(id: PlatformId): ProviderAccess {
+  return PROVIDER_ACCESS[id];
+}

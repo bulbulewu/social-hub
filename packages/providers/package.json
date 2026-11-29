@@ -1,0 +1,16 @@
+{
+  "name": "@social-hub/providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Platform adapters (Phase 2: SocialProvider interface + MockProvider + registry; real adapters in Phase 3). No real platform API is called yet.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "vitest": "^5.1.2"
+  }
+}

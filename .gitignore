@@ -1,0 +1,21 @@
+# Secrets — never commit these
+.env
+.env.*
+*.keystore
+*.pem
+*.key
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.turbo/
+
+# WXT extension generated files (types + build output)
+.wxt/
+.output/
+
+# OS / editor
+.DS_Store
+*.local
+coverage/
