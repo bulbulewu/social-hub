@@ -50,6 +50,9 @@ export interface ProviderCredentials {
   expiresAt?: string;
   /** OAuth client id of the USER's own developer app (env only). */
   clientId?: string;
+  /** OAuth client secret — server-side only, never in the client.
+   *  Needed for the refresh_token grant (YouTube) and the code exchange. */
+  clientSecret?: string;
 }
 
 export interface BaseProviderOptions {
@@ -152,7 +155,7 @@ export abstract class BaseProvider implements SocialProvider {
       this.needsReconnectFlag = false;
       return { ok: true, expiresAt };
     }
-    if (!this.credentials.accessToken) {
+    if (!this.credentials.accessToken && !this.credentials.refreshToken) {
       this.needsReconnectFlag = true;
       return {
         ok: false,

@@ -145,6 +145,128 @@ describe("YouTubeProvider", () => {
     expect(res.ok).toBe(true);
     expect(res.externalId?.startsWith("demo_youtube_")).toBe(true);
   });
+
+  it("refreshes the access token with the refresh_token grant (form-encoded)", async () => {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("oauth2.googleapis.com/token")) {
+        return cannedResponse(200, {
+          access_token: "yt-token-2",
+          expires_in: 3600,
+          token_type: "Bearer",
+        });
+      }
+      if (req.url.includes("uploadType=resumable")) {
+        return cannedResponse(200, {}, { Location: "https://upload.example.invalid/session-1" });
+      }
+      if (req.url.includes("session-1")) {
+        return cannedResponse(200, { id: "yt_video_9", status: { uploadStatus: "uploaded" } });
+      }
+      if (req.url.includes("/youtube/v3/channels")) {
+        return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new YouTubeProvider({
+      http: client,
+      // Refresh-token-only credentials, as the scheduler stores them:
+      // no access token yet, so demoMode must be forced off.
+      credentials: {
+        refreshToken: "yt-refresh-1",
+        clientId: "google-client-id",
+        clientSecret: "google-client-secret",
+      },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    expect(provider.demoMode).toBe(false);
+    const refreshed = await provider.refreshToken();
+    expect(refreshed.ok).toBe(true);
+    const grant = requests.find((r) => r.url.includes("oauth2.googleapis.com/token"));
+    expect(grant?.method).toBe("POST");
+    expect(grant?.headers["Content-Type"]).toBe("application/x-www-form-urlencoded");
+    const form = new URLSearchParams((grant?.body as string) ?? "");
+    expect(form.get("grant_type")).toBe("refresh_token");
+    expect(form.get("refresh_token")).toBe("yt-refresh-1");
+    expect(form.get("client_id")).toBe("google-client-id");
+    expect(form.get("client_secret")).toBe("google-client-secret");
+    // The new access token is used for the upload that follows.
+    await provider.connect();
+    const res = await provider.publish(postInput("r1"));
+    expect(res.ok).toBe(true);
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    expect(session?.headers.Authorization).toBe("Bearer yt-token-2");
+  });
+
+  it("auto-refreshes an expired token before publishing", async () => {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("oauth2.googleapis.com/token")) {
+        return cannedResponse(200, { access_token: "yt-token-3", expires_in: 3600 });
+      }
+      if (req.url.includes("uploadType=resumable")) {
+        return cannedResponse(200, {}, { Location: "https://upload.example.invalid/session-1" });
+      }
+      if (req.url.includes("session-1")) {
+        return cannedResponse(200, { id: "yt_video_9", status: { uploadStatus: "uploaded" } });
+      }
+      if (req.url.includes("/youtube/v3/channels")) {
+        return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new YouTubeProvider({
+      http: client,
+      credentials: {
+        accessToken: "yt-token-old",
+        refreshToken: "yt-refresh-1",
+        clientId: "google-client-id",
+        clientSecret: "google-client-secret",
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    await provider.connect();
+    const res = await provider.publish(postInput("r2"));
+    expect(res.ok).toBe(true);
+    expect(requests.some((r) => r.url.includes("oauth2.googleapis.com/token"))).toBe(true);
+  });
+
+  it("needs reconnect when the refresh fails (bad grant)", async () => {
+    const { client } = createRecordingClient((req) => {
+      if (req.url.includes("oauth2.googleapis.com/token")) {
+        return cannedResponse(400, { error: "invalid_grant", error_description: "Bad Request" });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new YouTubeProvider({
+      http: client,
+      credentials: {
+        refreshToken: "yt-refresh-bad",
+        clientId: "google-client-id",
+        clientSecret: "google-client-secret",
+      },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    const refreshed = await provider.refreshToken();
+    expect(refreshed.ok).toBe(false);
+    expect(refreshed.error?.kind).toBe("auth");
+    expect(provider.needsReconnect).toBe(true);
+  });
+
+  it("refuses to refresh without a client secret", async () => {
+    const { client } = createRecordingClient(() =>
+      cannedResponse(200, { access_token: "x", expires_in: 3600 }),
+    );
+    const provider = new YouTubeProvider({
+      http: client,
+      credentials: { refreshToken: "yt-refresh-1", clientId: "google-client-id" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    const refreshed = await provider.refreshToken();
+    expect(refreshed.ok).toBe(false);
+    expect(provider.needsReconnect).toBe(true);
+  });
 });
 
 describe("YouTubeQuotaTracker", () => {

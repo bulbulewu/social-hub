@@ -1,0 +1,334 @@
+// YouTube OAuth callback tests (scheduler Worker).
+// All network calls are mocked — no Google or Supabase is touched.
+// The refresh token must never appear in a response body.
+import { describe, expect, it, vi, afterEach } from "vitest";
+import {
+  connectYouTubeProvider,
+  handleYouTubeOAuthCallback,
+  loadYouTubeTokens,
+  type YouTubeOAuthEnv,
+} from "./youtubeOAuth";
+
+const SUPABASE_URL = "https://test.supabase.co";
+const ENV: YouTubeOAuthEnv = {
+  SUPABASE_URL,
+  SUPABASE_SERVICE_ROLE_KEY: "service-key",
+  YOUTUBE_CLIENT_ID: "google-client-id",
+  YOUTUBE_CLIENT_SECRET: "google-client-secret",
+};
+
+interface RecordedRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+
+function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}) {
+  const text = JSON.stringify(body);
+  const lower: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) lower[k.toLowerCase()] = v;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name: string) => lower[name.toLowerCase()] ?? null },
+    json: async () => JSON.parse(text) as unknown,
+    text: async () => text,
+  };
+}
+
+interface StubOptions {
+  /** JWT the stub accepts; anything else gets 401 from /auth/v1/user. */
+  goodJwt?: string;
+  /** Workspace membership rows returned (user ids). */
+  members?: string[];
+  /** What the Google token endpoint returns for the code exchange. */
+  tokenExchange?: Record<string, unknown> | null;
+  tokenExchangeStatus?: number;
+  /** Channel lookup result. */
+  channels?: { items: { id: string; snippet?: { title?: string } }[] } | null;
+  /** Existing social_accounts rows for provider=youtube. */
+  accounts?: { id: string }[];
+  /** Existing youtube_oauth_tokens rows. */
+  tokenRows?: { id: string }[];
+}
+
+function stubFetch(options: StubOptions = {}) {
+  const requests: RecordedRequest[] = [];
+  const goodJwt = options.goodJwt ?? "good-jwt";
+  const fetchImpl = async (input: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    const body = typeof init.body === "string" ? init.body : undefined;
+    requests.push({ url: input, method, headers, body });
+
+    if (input === `${SUPABASE_URL}/auth/v1/user`) {
+      const auth = headers.Authorization ?? "";
+      return auth === `Bearer ${goodJwt}`
+        ? jsonResponse(200, { id: "user_1" })
+        : jsonResponse(401, { error: "bad jwt" });
+    }
+    if (input.includes("/rest/v1/workspace_members")) {
+      const members = options.members ?? ["user_1"];
+      return jsonResponse(200, members.map((user_id) => ({ user_id })));
+    }
+    if (input.includes("oauth2.googleapis.com/token")) {
+      if (options.tokenExchangeStatus) {
+        return jsonResponse(options.tokenExchangeStatus, options.tokenExchange ?? {});
+      }
+      const form = new URLSearchParams(body ?? "");
+      if (form.get("grant_type") === "authorization_code") {
+        return jsonResponse(200, {
+          access_token: "yt-access",
+          refresh_token: "yt-refresh-1",
+          expires_in: 3600,
+          token_type: "Bearer",
+        });
+      }
+      // refresh_token grant (connectYouTubeProvider path)
+      return jsonResponse(200, { access_token: "yt-access-2", expires_in: 3600 });
+    }
+    if (input.includes("/youtube/v3/channels")) {
+      return jsonResponse(200, options.channels ?? { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
+    }
+    if (input.includes("/rest/v1/social_accounts?")) {
+      return jsonResponse(200, options.accounts ?? []);
+    }
+    if (input.includes("/rest/v1/social_accounts")) {
+      return jsonResponse(200, [{ id: "acc_1" }]);
+    }
+    if (input.includes("/rest/v1/youtube_oauth_tokens?")) {
+      return jsonResponse(200, options.tokenRows ?? []);
+    }
+    if (input.includes("/rest/v1/youtube_oauth_tokens")) {
+      return jsonResponse(200, [{ id: "tok_1" }]);
+    }
+    return jsonResponse(404, { error: "not mocked" });
+  };
+  return { fetchImpl, requests };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("handleYouTubeOAuthCallback", () => {
+  it("exchanges the code, verifies the channel and stores the token — never returning it", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      ok: true,
+      channelId: "ch_1",
+      channelTitle: "Test Channel",
+      accountId: "acc_1",
+    });
+    expect(JSON.stringify(res.body)).not.toContain("yt-refresh-1");
+
+    // The code exchange is form-encoded with the registered redirect URI.
+    const exchange = requests.find((r) => r.url.includes("oauth2.googleapis.com/token"));
+    expect(exchange?.method).toBe("POST");
+    expect(exchange?.headers["Content-Type"]).toBe("application/x-www-form-urlencoded");
+    const form = new URLSearchParams(exchange?.body ?? "");
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("code")).toBe("good-code");
+    expect(form.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/youtube/callback",
+    );
+    expect(form.get("client_secret")).toBe("google-client-secret");
+
+    // Token stored server-side, account row keeps only the reference.
+    const tokenPost = requests.find(
+      (r) => r.url.includes("/rest/v1/youtube_oauth_tokens") && r.method === "POST",
+    );
+    expect(tokenPost).toBeDefined();
+    const stored = JSON.parse(tokenPost?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.refresh_token).toBe("yt-refresh-1");
+    expect(stored.channel_id).toBe("ch_1");
+    expect(stored.social_account_id).toBe("acc_1");
+    const refPatch = requests.find(
+      (r) =>
+        r.url.includes("/rest/v1/social_accounts") &&
+        r.method === "PATCH" &&
+        (r.body ?? "").includes("youtube_oauth_tokens:"),
+    );
+    expect(refPatch).toBeDefined();
+  });
+
+  it("updates the existing account and token rows instead of duplicating", async () => {
+    const { fetchImpl, requests } = stubFetch({
+      accounts: [{ id: "acc_9" }],
+      tokenRows: [{ id: "tok_9" }],
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.accountId).toBe("acc_9");
+    expect(
+      requests.some((r) => r.url.includes("/rest/v1/social_accounts") && r.method === "POST"),
+    ).toBe(false);
+    expect(
+      requests.some(
+        (r) => r.url.includes("/rest/v1/youtube_oauth_tokens") && r.method === "POST",
+      ),
+    ).toBe(false);
+    expect(
+      requests.some(
+        (r) =>
+          r.url.includes("/rest/v1/youtube_oauth_tokens?id=eq.tok_9") &&
+          r.method === "PATCH",
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects a missing or invalid session (401)", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    for (const authHeader of [null, "Bearer bad-jwt"]) {
+      const res = await handleYouTubeOAuthCallback(
+        ENV,
+        { code: "good-code", workspaceId: "ws_1", authHeader },
+        fetchImpl,
+      );
+      expect(res.status).toBe(401);
+    }
+    expect(requests.some((r) => r.url.includes("oauth2.googleapis.com/token"))).toBe(false);
+  });
+
+  it("rejects a user who is not a member of the workspace (403)", async () => {
+    const { fetchImpl, requests } = stubFetch({ members: [] });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(403);
+    expect(requests.some((r) => r.url.includes("oauth2.googleapis.com/token"))).toBe(false);
+  });
+
+  it("fails when Google refuses the code — and stores nothing", async () => {
+    const { fetchImpl, requests } = stubFetch({
+      tokenExchangeStatus: 400,
+      tokenExchange: { error: "invalid_grant" },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "bad-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(502);
+    expect(requests.some((r) => r.url.includes("/rest/v1/youtube_oauth_tokens"))).toBe(false);
+  });
+
+  it("fails when Google returns no refresh token", async () => {
+    const { fetchImpl } = stubFetch({});
+    // Override the exchange to drop the refresh token.
+    const noRefreshFetch = async (input: string, init: RequestInit = {}) => {
+      if (input.includes("oauth2.googleapis.com/token")) {
+        return jsonResponse(200, { access_token: "yt-access", expires_in: 3600 });
+      }
+      return fetchImpl(input, init);
+    };
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      noRefreshFetch,
+    );
+    expect(res.status).toBe(400);
+    expect(String(res.body.error)).toContain("refresh token");
+  });
+
+  it("fails when the Google account has no YouTube channel", async () => {
+    const { fetchImpl } = stubFetch({ channels: { items: [] } });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(400);
+    expect(String(res.body.error)).toContain("no YouTube channel");
+  });
+
+  it("fails closed when the Worker secrets are missing (500)", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handleYouTubeOAuthCallback(
+      {},
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(500);
+    expect(requests.length).toBe(0);
+  });
+});
+
+describe("loadYouTubeTokens", () => {
+  it("maps social account ids to their stored refresh tokens", async () => {
+    const { fetchImpl } = stubFetch({ accounts: [{ id: "acc_1" }, { id: "acc_2" }] });
+    const withRows = async (input: string, init: RequestInit = {}) => {
+      if (input.includes("/rest/v1/youtube_oauth_tokens?")) {
+        return jsonResponse(200, [
+          {
+            social_account_id: "acc_1",
+            refresh_token: "yt-refresh-1",
+            channel_id: "ch_1",
+            channel_title: "Test Channel",
+          },
+        ]);
+      }
+      return fetchImpl(input, init);
+    };
+    const map = await loadYouTubeTokens(ENV, withRows);
+    expect(map.size).toBe(1);
+    expect(map.get("acc_1")?.refreshToken).toBe("yt-refresh-1");
+    expect(map.get("acc_1")?.channelId).toBe("ch_1");
+    expect(map.has("acc_2")).toBe(false);
+  });
+
+  it("returns an empty map when nothing is connected", async () => {
+    const { fetchImpl } = stubFetch({ accounts: [] });
+    const map = await loadYouTubeTokens(ENV, fetchImpl);
+    expect(map.size).toBe(0);
+  });
+});
+
+describe("connectYouTubeProvider", () => {
+  it("refreshes and connects a stored token (live mode, not demo)", async () => {
+    const { fetchImpl } = stubFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+    const provider = await connectYouTubeProvider(ENV, {
+      accountId: "acc_1",
+      channelId: "ch_1",
+      channelTitle: "Test Channel",
+      refreshToken: "yt-refresh-1",
+    });
+    expect(provider).not.toBeNull();
+    expect(provider?.demoMode).toBe(false);
+    expect(provider?.id).toBe("youtube");
+  });
+
+  it("returns null when the refresh fails (revoked token)", async () => {
+    const { fetchImpl } = stubFetch({ tokenExchangeStatus: 400, tokenExchange: { error: "invalid_grant" } });
+    vi.stubGlobal("fetch", fetchImpl);
+    const provider = await connectYouTubeProvider(ENV, {
+      accountId: "acc_1",
+      channelId: "ch_1",
+      channelTitle: "Test Channel",
+      refreshToken: "yt-refresh-bad",
+    });
+    expect(provider).toBeNull();
+  });
+
+  it("returns null when the client secrets are missing", async () => {
+    const provider = await connectYouTubeProvider(
+      {},
+      { accountId: "acc_1", channelId: "ch_1", channelTitle: "T", refreshToken: "x" },
+    );
+    expect(provider).toBeNull();
+  });
+});

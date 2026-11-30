@@ -24,7 +24,7 @@
 //   surfaced by the Settings quota meter (see apps/web).
 // Demo mode: fixtures answer the resumable flow; labelled "ডেমো মোড".
 
-import { BaseProvider, type BaseProviderOptions } from "./base";
+import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
 import type {
   MediaInput,
   PostInput,
@@ -122,6 +122,8 @@ export interface YouTubeProviderOptions extends BaseProviderOptions {
 
 const UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3/videos";
 const API_BASE = "https://www.googleapis.com/youtube/v3";
+/** Google's OAuth token endpoint — used for the refresh_token grant. */
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
 
 export class YouTubeProvider extends BaseProvider {
@@ -153,6 +155,70 @@ export class YouTubeProvider extends BaseProvider {
       ...(state ? { state } : {}),
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  }
+
+  /**
+   * Live-mode token refresh: the refresh_token grant.
+   *
+   * Google's token endpoint requires an `application/x-www-form-urlencoded`
+   * body (NOT JSON), so this posts the form directly instead of using
+   * requestJson. The new access token is stored on the credentials so the
+   * next publish uses it; the refresh token itself never changes.
+   */
+  protected override async doRefreshToken(): Promise<string> {
+    const { clientId, clientSecret, refreshToken } = this.credentials;
+    if (!clientId || !clientSecret || !refreshToken) {
+      throw new HttpFailure(
+        401,
+        "youtube: cannot refresh — client id/secret or refresh token missing",
+      );
+    }
+    const form = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    });
+    const res = await this.http(GOOGLE_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = text ? (JSON.parse(text) as unknown) : {};
+    } catch {
+      body = { message: text };
+    }
+    if (!res.ok) {
+      const errBody =
+        typeof body === "object" && body !== null
+          ? (body as { error?: unknown; error_description?: unknown })
+          : {};
+      const message =
+        typeof errBody.error_description === "string"
+          ? errBody.error_description
+          : typeof errBody.error === "string"
+            ? errBody.error
+            : `HTTP ${res.status}`;
+      // Google answers 400 for invalid_grant / invalid_client — both are
+      // auth failures (revoked or wrong credentials), not validation.
+      const status =
+        errBody.error === "invalid_grant" || errBody.error === "invalid_client"
+          ? 401
+          : res.status;
+      throw new HttpFailure(status, `youtube: token refresh failed — ${message}`);
+    }
+    const token = body as { access_token?: string; expires_in?: number };
+    if (!token.access_token) {
+      throw new Error("youtube: token refresh returned no access token");
+    }
+    const expiresAt = new Date(
+      Date.now() + (token.expires_in ?? 3600) * 1000,
+    ).toISOString();
+    this.credentials = { ...this.credentials, accessToken: token.access_token };
+    return expiresAt;
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {

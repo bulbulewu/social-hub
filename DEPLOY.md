@@ -62,7 +62,7 @@ each Worker's `wrangler.toml` header lists its own):
 | Worker | Secrets |
 | --- | --- |
 | all four | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Settings → API → service_role; bypasses RLS on purpose — keep it in Worker secrets only) |
-| scheduler | `SCHEDULER_SECRET` (random Bearer token for manual `POST /run`; without it only `?dry_run=1` works), `ALLOW_MOCK_PUBLISH=true` only for local testing |
+| scheduler | `SCHEDULER_SECRET` (random Bearer token for manual `POST /run`; without it only `?dry_run=1` works), `ALLOW_MOCK_PUBLISH=true` only for local testing, `YOUTUBE_CLIENT_ID` + `YOUTUBE_CLIENT_SECRET` (YouTube publishing — the user's own Google OAuth client; the web app needs `VITE_YOUTUBE_CLIENT_ID` on Vercel) |
 | rss | `RSS_SECRET` (required for manual `POST /run`) |
 | inbox | `META_APP_SECRET`, `META_VERIFY_TOKEN` (same value as the Meta webhook subscription), `META_PAGE_ACCESS_TOKEN` + `META_PAGE_ID`, `META_IG_ACCESS_TOKEN` + `META_IG_USER_ID` (optional, for Comment-to-DM), `INBOX_REPLY_SECRET` (Bearer token for `POST /reply`) |
 | metrics | `METRICS_SECRET` (manual `POST /run`), `YOUTUBE_API_KEY` (optional; keyword listening only — without it no mention is fetched) |
@@ -81,6 +81,7 @@ run in order:
 3. `0003_rss.sql`
 4. `0004_inbox.sql`
 5. `0005_metrics.sql` (new in Phase 9)
+6. `0006_youtube_tokens.sql` (new in YouTube publishing, 2026-11-30 — service-role-only refresh-token table; apply before the first YouTube connect)
 
 Then re-check: `GET /rest/v1/profiles` should return `[]` with
 HTTP 200 for the anon key (RLS denies anonymous rows — correct).

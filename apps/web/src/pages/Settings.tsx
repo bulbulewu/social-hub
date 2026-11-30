@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GEMINI_KEY_URL } from "@social-hub/ai";
 import { useAi } from "../lib/ai";
 import {
@@ -9,7 +9,8 @@ import {
 } from "@social-hub/providers";
 import { useAuth } from "../lib/auth";
 import { useSettings } from "../lib/settings";
-import { appMode, isSupabaseConfigured } from "../lib/supabase";
+import { appMode, isSupabaseConfigured, supabase } from "../lib/supabase";
+import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
 import { Card } from "../components/ui";
 import {
   generateMcpToken,
@@ -29,6 +30,37 @@ export function SettingsPage() {
   // Demo quota meter: no real uploads yet, so the tracker starts at 0.
   // Live, this reads the project's real YouTube quota use (Phase 3.2).
   const [youtubeQuota] = useState(() => new YouTubeQuotaTracker());
+
+  // YouTube connect state (live mode only): the connected channel name
+  // from social_accounts, if this workspace connected YouTube. The
+  // refresh token itself is never readable here (migration 0006).
+  const [ytChannel, setYtChannel] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
+      setYtChannel(null);
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from("social_accounts")
+      .select("display_name")
+      .eq("workspace_id", currentWorkspace.id)
+      .eq("provider", "youtube")
+      .eq("status", "active")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setYtChannel(data?.display_name ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentWorkspace]);
+
+  const connectYouTube = () => {
+    if (!currentWorkspace) return;
+    const url = youtubeAuthorizeUrl(currentWorkspace.id);
+    if (url) window.location.href = url;
+  };
 
   const accessLabel = (level: string) =>
     level === "free"
@@ -353,14 +385,46 @@ export function SettingsPage() {
                     <li key={i}>{step}</li>
                   ))}
                 </ol>
-                <button
-                  type="button"
-                  disabled
-                  title={strings.providers.connectDisabled}
-                  className="mt-2 cursor-not-allowed rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                >
-                  {strings.providers.connect} — {strings.providers.needsKey}
-                </button>
+                {id === "youtube" ? (
+                  <div className="mt-2 space-y-1">
+                    {ytChannel && (
+                      <p className="text-xs font-medium text-green-700 dark:text-green-300">
+                        {strings.providers.youtubeConnected}: {ytChannel}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={connectYouTube}
+                      disabled={!youtubeClientId() || !currentWorkspace}
+                      title={
+                        !youtubeClientId()
+                          ? strings.providers.connectDisabled
+                          : !currentWorkspace
+                            ? strings.providers.youtubeNeedsWorkspace
+                            : undefined
+                      }
+                      className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                    >
+                      {ytChannel
+                        ? strings.providers.reconnect
+                        : `${strings.providers.connect} — YouTube`}
+                    </button>
+                    {!youtubeClientId() && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {strings.providers.connect} — {strings.providers.needsKey}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title={strings.providers.connectDisabled}
+                    className="mt-2 cursor-not-allowed rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                  >
+                    {strings.providers.connect} — {strings.providers.needsKey}
+                  </button>
+                )}
                 {id === "youtube" && (
                   <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
                     <p className="text-xs font-medium text-slate-700 dark:text-slate-200">

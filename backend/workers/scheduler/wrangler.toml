@@ -16,6 +16,14 @@ crons = ["* * * * *"]
 #   ALLOW_MOCK_PUBLISH=true     ONLY for local testing (MockProvider).
 #                                Without it the Worker registers NO
 #                                providers and publishes nothing.
+#   YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET — the user's own Google
+#     OAuth client (YouTube publishing). The POST
+#     /oauth/youtube/callback endpoint exchanges the authorization code
+#     and stores the refresh token in Supabase (migration 0006);
+#     runOnce registers a real YouTubeProvider per connected channel.
+#     The client ID is also needed in the web app as
+#     VITE_YOUTUBE_CLIENT_ID (it is public — it appears in the Google
+#     authorize URL); the secret stays here only.
 #   DRY_RUN=true                optional: log only, change nothing.
 #
 # Deploy (needs a Cloudflare account — none exists yet):

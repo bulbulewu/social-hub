@@ -1,0 +1,382 @@
+// YouTube OAuth — connect callback + stored-token loading for the
+// scheduler Worker (YouTube publishing, 2026-11-30).
+//
+// Flow:
+//  1. The web app opens Google OAuth (YouTubeProvider.beginOAuth) with
+//     redirect_uri = YOUTUBE_CALLBACK_URL and state = workspace id.
+//  2. Google redirects back to the web app, which POSTs the ?code= here
+//     with the signed-in user's Supabase JWT.
+//  3. This endpoint verifies the JWT, checks workspace membership,
+//     exchanges the code for tokens, verifies the channel, and stores
+//     the refresh token in youtube_oauth_tokens (migration 0006 — RLS
+//     on, no policies: service role only). The token is NEVER returned
+//     to the browser.
+//  4. At publish time runOnce loads the stored tokens and registers a
+//     real YouTubeProvider per connected channel.
+//
+// Secrets come ONLY from Worker env (YOUTUBE_CLIENT_ID /
+// YOUTUBE_CLIENT_SECRET); no value is ever hardcoded or logged.
+import { YouTubeProvider } from "@social-hub/providers";
+
+/** Must match the redirect URI registered on the Google OAuth client. */
+export const YOUTUBE_CALLBACK_URL =
+  "https://social-hub-murex-psi.vercel.app/auth/youtube/callback";
+
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const YOUTUBE_CHANNELS_URL =
+  "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true";
+
+export interface YouTubeOAuthEnv {
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  YOUTUBE_CLIENT_ID?: string;
+  YOUTUBE_CLIENT_SECRET?: string;
+}
+
+export interface YouTubeStoredToken {
+  /** social_accounts row id (what post_targets point at). */
+  accountId: string;
+  channelId: string;
+  channelTitle: string;
+  refreshToken: string;
+}
+
+type FetchFn = (
+  input: string,
+  init?: RequestInit,
+) => Promise<{
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}>;
+
+class CallbackError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function requireEnv(env: YouTubeOAuthEnv): {
+  supabaseUrl: string;
+  serviceKey: string;
+  clientId: string;
+  clientSecret: string;
+} {
+  const supabaseUrl = env.SUPABASE_URL?.replace(/\/+$/, "");
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const clientId = env.YOUTUBE_CLIENT_ID;
+  const clientSecret = env.YOUTUBE_CLIENT_SECRET;
+  if (!supabaseUrl || !serviceKey || !clientId || !clientSecret) {
+    throw new CallbackError(
+      500,
+      "YouTube OAuth is not configured on the server (missing Worker secrets)",
+    );
+  }
+  return { supabaseUrl, serviceKey, clientId, clientSecret };
+}
+
+/** Supabase REST call with the service role key (bypasses RLS on purpose). */
+async function sbRest<T>(
+  supabaseUrl: string,
+  serviceKey: string,
+  fetchImpl: FetchFn,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const res = await fetchImpl(`${supabaseUrl}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+      ...(init.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    throw new CallbackError(500, `Supabase REST ${res.status} on ${path}`);
+  }
+  return (await res.json()) as T;
+}
+
+/** POST /oauth/youtube/callback — exchange the code, verify the channel,
+ *  store the refresh token. Returns {status, body}; the body never
+ *  contains a token. */
+export async function handleYouTubeOAuthCallback(
+  env: YouTubeOAuthEnv,
+  input: { code: string; workspaceId: string; authHeader: string | null },
+  fetchImpl: FetchFn = fetch,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  try {
+    const result = await runCallback(env, input, fetchImpl);
+    return { status: 200, body: result };
+  } catch (err) {
+    if (err instanceof CallbackError) {
+      return { status: err.status, body: { error: err.message } };
+    }
+    console.error(
+      "youtube oauth callback failed:",
+      err instanceof Error ? err.message : err,
+    );
+    return { status: 500, body: { error: "YouTube connect failed — try again" } };
+  }
+}
+
+async function runCallback(
+  env: YouTubeOAuthEnv,
+  input: { code: string; workspaceId: string; authHeader: string | null },
+  fetchImpl: FetchFn,
+): Promise<{ ok: true; channelId: string; channelTitle: string; accountId: string }> {
+  const { supabaseUrl, serviceKey, clientId, clientSecret } = requireEnv(env);
+  const { code, workspaceId, authHeader } = input;
+  if (!code || !workspaceId) {
+    throw new CallbackError(400, "code and workspaceId are required");
+  }
+  if (!authHeader?.startsWith("Bearer ") || authHeader.length < 10) {
+    throw new CallbackError(401, "invalid session — sign in again");
+  }
+
+  // 1. Verify the Supabase JWT and get the user id.
+  const userRes = await fetchImpl(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: serviceKey, Authorization: authHeader },
+  });
+  if (!userRes.ok) {
+    throw new CallbackError(401, "invalid session — sign in again");
+  }
+  const user = (await userRes.json()) as { id?: string };
+  if (!user.id) {
+    throw new CallbackError(401, "invalid session — sign in again");
+  }
+
+  // 2. The user must be a member of the workspace in `state`.
+  const members = await sbRest<{ user_id: string }[]>(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    `workspace_members?select=user_id&workspace_id=eq.${encodeURIComponent(workspaceId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+  );
+  if (members.length === 0) {
+    throw new CallbackError(403, "not a member of this workspace");
+  }
+
+  // 3. Exchange the authorization code for tokens (form-encoded, as
+  //    Google requires). prompt=consent + access_type=offline in
+  //    beginOAuth make Google return a refresh token.
+  const form = new URLSearchParams({
+    code,
+    client_id: clientId,
+    client_secret: clientSecret,
+    redirect_uri: YOUTUBE_CALLBACK_URL,
+    grant_type: "authorization_code",
+  });
+  const tokenRes = await fetchImpl(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+  if (!tokenRes.ok) {
+    throw new CallbackError(
+      502,
+      "Google refused the authorization code (expired or already used) — connect again",
+    );
+  }
+  const tokens = (await tokenRes.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
+  if (!tokens.access_token || !tokens.refresh_token) {
+    throw new CallbackError(
+      400,
+      "Google did not return a refresh token — reconnect and accept the consent screen",
+    );
+  }
+
+  // 4. Verify the channel behind the access token.
+  const chRes = await fetchImpl(YOUTUBE_CHANNELS_URL, {
+    headers: { Authorization: `Bearer ${tokens.access_token}` },
+  });
+  if (!chRes.ok) {
+    throw new CallbackError(502, "could not verify the YouTube channel");
+  }
+  const channels = (await chRes.json()) as {
+    items?: { id: string; snippet?: { title?: string } }[];
+  };
+  const channel = channels.items?.[0];
+  if (!channel) {
+    throw new CallbackError(400, "no YouTube channel found for this Google account");
+  }
+  const channelId = channel.id;
+  const channelTitle = channel.snippet?.title ?? channelId;
+
+  // 5. Store server-side: social_accounts row + the refresh token in
+  //    youtube_oauth_tokens (migration 0006). The accounts row keeps
+  //    only the reference `youtube_oauth_tokens:<row id>`.
+  const existing = await sbRest<{ id: string }[]>(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    `social_accounts?select=id&workspace_id=eq.${encodeURIComponent(workspaceId)}&provider=eq.youtube`,
+  );
+  let accountId: string;
+  if (existing.length > 0) {
+    accountId = existing[0]!.id;
+    await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ display_name: channelTitle, status: "active" }),
+    });
+  } else {
+    const created = await sbRest<{ id: string }[]>(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      "social_accounts",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          workspace_id: workspaceId,
+          provider: "youtube",
+          display_name: channelTitle,
+          status: "active",
+        }),
+      },
+    );
+    if (created.length === 0) {
+      throw new CallbackError(500, "could not create the YouTube account row");
+    }
+    accountId = created[0]!.id;
+  }
+
+  const existingTokens = await sbRest<{ id: string }[]>(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    `youtube_oauth_tokens?select=id&social_account_id=eq.${accountId}`,
+  );
+  let tokenRowId: string;
+  if (existingTokens.length > 0) {
+    tokenRowId = existingTokens[0]!.id;
+    await sbRest(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      `youtube_oauth_tokens?id=eq.${tokenRowId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          refresh_token: tokens.refresh_token,
+          channel_id: channelId,
+          channel_title: channelTitle,
+        }),
+      },
+    );
+  } else {
+    const created = await sbRest<{ id: string }[]>(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      "youtube_oauth_tokens",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          social_account_id: accountId,
+          refresh_token: tokens.refresh_token,
+          channel_id: channelId,
+          channel_title: channelTitle,
+        }),
+      },
+    );
+    if (created.length === 0) {
+      throw new CallbackError(500, "could not store the YouTube token");
+    }
+    tokenRowId = created[0]!.id;
+  }
+  await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ encrypted_token_ref: `youtube_oauth_tokens:${tokenRowId}` }),
+  });
+
+  return { ok: true, channelId, channelTitle, accountId };
+}
+
+/** Load every connected YouTube refresh token (service role only).
+ *  Returns a map keyed by social_accounts row id. */
+export async function loadYouTubeTokens(
+  env: YouTubeOAuthEnv,
+  fetchImpl: FetchFn = fetch,
+): Promise<Map<string, YouTubeStoredToken>> {
+  const out = new Map<string, YouTubeStoredToken>();
+  const supabaseUrl = env.SUPABASE_URL?.replace(/\/+$/, "");
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return out;
+  const accounts = await sbRest<{ id: string }[]>(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    "social_accounts?select=id&provider=eq.youtube&status=eq.active",
+  );
+  if (accounts.length === 0) return out;
+  const ids = accounts.map((a) => a.id).join(",");
+  const rows = await sbRest<
+    {
+      social_account_id: string;
+      refresh_token: string;
+      channel_id: string;
+      channel_title: string | null;
+    }[]
+  >(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    `youtube_oauth_tokens?select=social_account_id,refresh_token,channel_id,channel_title&social_account_id=in.(${ids})`,
+  );
+  for (const row of rows) {
+    if (!row.refresh_token) continue;
+    out.set(row.social_account_id, {
+      accountId: row.social_account_id,
+      channelId: row.channel_id,
+      channelTitle: row.channel_title ?? "",
+      refreshToken: row.refresh_token,
+    });
+  }
+  return out;
+}
+
+/** Build a live, connected YouTubeProvider from a stored refresh token.
+ *  Returns null when the token cannot be refreshed or the channel
+ *  cannot be verified — the target then stays pending (never failed
+ *  for our own token problem). */
+export async function connectYouTubeProvider(
+  env: YouTubeOAuthEnv,
+  token: YouTubeStoredToken,
+): Promise<YouTubeProvider | null> {
+  if (!env.YOUTUBE_CLIENT_ID || !env.YOUTUBE_CLIENT_SECRET) return null;
+  const provider = new YouTubeProvider({
+    credentials: {
+      refreshToken: token.refreshToken,
+      clientId: env.YOUTUBE_CLIENT_ID,
+      clientSecret: env.YOUTUBE_CLIENT_SECRET,
+      accountId: token.channelId,
+    },
+    // No access token yet — force live mode (the default would be demo).
+    demoMode: false,
+  });
+  const refreshed = await provider.refreshToken();
+  if (!refreshed.ok) {
+    console.error(
+      `youtube: refresh failed for channel ${token.channelId} — reconnect needed`,
+    );
+    return null;
+  }
+  const connected = await provider.connect();
+  if (!connected.ok) {
+    console.error(
+      `youtube: connect failed for channel ${token.channelId} — ${connected.error?.message ?? "unknown"}`,
+    );
+    return null;
+  }
+  return provider;
+}

@@ -18,6 +18,8 @@ import { AutomationsPage } from "./pages/Automations";
 import { InboxPage } from "./pages/Inbox";
 import { SettingsPage } from "./pages/Settings";
 import { UpdatesPage, UpdateScreen } from "./pages/Updates";
+import { YouTubeCallbackPage } from "./pages/YouTubeCallback";
+import { YOUTUBE_CALLBACK_PATH } from "./lib/youtubeConnect";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -38,6 +40,17 @@ function Shell() {
   const [page, setPage] = useState<PageId>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [wsModalOpen, setWsModalOpen] = useState(false);
+
+  // OAuth callback pages live outside the normal page switch: Google
+  // redirects here after the user consents (Vercel rewrites the path to
+  // index.html — see vercel.json). This check comes before the auth gate
+  // because the callback page handles its own signed-out state.
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === YOUTUBE_CALLBACK_PATH
+  ) {
+    return <YouTubeCallbackPage onNavigate={setPage} />;
+  }
 
   if (!user) return <AuthPage />;
 

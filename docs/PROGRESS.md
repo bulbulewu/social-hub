@@ -875,6 +875,69 @@
   tools/call, draft persisted, test store deleted). `pnpm audit`
   recorded above (14 vulns).
 
+## YouTube publishing — end-to-end (2026-11-30)
+
+- [x] **YouTube OAuth + real scheduler publishing done (2026-11-30).**
+      The scheduler Worker used to register NO real providers, so every
+      due YouTube post skipped with "no provider registered for youtube".
+      Now the full chain is wired (mocked tests throughout, no live
+      upload — a live test publishes a real video and needs the user's
+      approval + their video):
+  - Web app: Settings → YouTube → "অ্যাকাউন্ট যুক্ত করুন" opens Google
+      OAuth (`YouTubeProvider.beginOAuth`, scope `youtube.upload`,
+      `access_type=offline`, `prompt=consent`) with redirect
+      `https://social-hub-murex-psi.vercel.app/auth/youtube/callback`
+      and `state` = workspace id. New callback page
+      `apps/web/src/pages/YouTubeCallback.tsx` (rendered by `App.tsx`
+      when the path matches; `vercel.json` rewrites all paths to
+      `index.html` for the SPA fallback) reads the single-use `?code=`,
+      cleans it from the URL bar, and POSTs it to the scheduler Worker
+      with the user's Supabase JWT. Client id comes from
+      `VITE_YOUTUBE_CLIENT_ID` (public); the secret never leaves the
+      Worker. Settings shows the connected channel name (from
+      `social_accounts`) and the button becomes "আবার যুক্ত করুন".
+  - Scheduler Worker (`POST /oauth/youtube/callback`, see
+      `backend/workers/scheduler/src/youtubeOAuth.ts`): verifies the
+      JWT via Supabase Auth, checks workspace membership, exchanges the
+      code at `oauth2.googleapis.com/token` (form-encoded, as Google
+      requires), verifies the channel (`channels?part=snippet&mine=true`),
+      and stores the refresh token in `youtube_oauth_tokens` (migration
+      `0006_youtube_tokens.sql`: RLS on, NO policies — service role
+      only). `social_accounts` keeps only the reference
+      `youtube_oauth_tokens:<id>` (its rows are member-readable, so a
+      raw token must never live there). The response never contains a
+      token. Google's new redirect URI may take 5 min–a few hours to
+      take effect — a live authorize test can fail until then.
+  - Scheduler `runOnce`: when a YouTube target is actually due it loads
+      the stored tokens and registers a real `YouTubeProvider` per
+      channel (refresh → connect); the due-peek avoids burning 1
+      YouTube unit per empty minute on `connect()`. A revoked token
+      returns null, so its targets stay pending — never failed for our
+      own token problem. Mock behaviour unchanged (`ALLOW_MOCK_PUBLISH`
+      still needs `connect()` first — fixed in `buildRegistry`, it was
+      silently failing mock publishes before). `YouTubeProvider` now
+      implements the `refresh_token` grant (`doRefreshToken`, form-encoded;
+      `ProviderCredentials` gained server-only `clientSecret`, and
+      `BaseProvider.refreshToken()` now allows refresh-token-only
+      credentials).
+  - Tests: providers 71/71 (new: refresh grant, auto-refresh on
+      publish, bad-grant → needsReconnect, missing secret); scheduler
+      28/28 (callback exchange/membership/401/403/no-refresh/no-channel,
+      token loading, connect success/revoked, runOnce end-to-end publish
+      with the refreshed token, skip-without-token, revoked-token skip,
+      mock unchanged, Worker callback route). Web `tsc + vite build`
+      passes; scheduler esbuild bundle passes (54.7 KB).
+  - Secrets to set (names only, values in `.env` / secret manager):
+      Worker: `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` (scheduler);
+      Vercel: `VITE_YOUTUBE_CLIENT_ID` (+ optional
+      `VITE_SCHEDULER_WORKER_URL`, defaults to the live worker).
+      Migration `0006_youtube_tokens.sql` must be applied in the
+      Supabase dashboard SQL editor before the first connect, and the
+      scheduler Worker must be redeployed for the new route + provider.
+  - **Still needs the user:** click "Connect YouTube" in Settings and
+      accept the Google consent screen (youtube.upload), then approve
+      a private test upload to prove a real publish.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
