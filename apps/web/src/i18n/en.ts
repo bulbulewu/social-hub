@@ -677,6 +677,9 @@ export const en: Strings = {
       signinDetail: "Sign in to Social Hub first, then connect again from Settings.",
       failed: "Could not connect",
       failedDetail: "Try again — the code may have expired.",
+      failedNoChannel: "This Google account has no YouTube channel",
+      failedNoChannelDetail:
+        "This Google account has no YouTube channel yet. Create one at youtube.com first, then connect again from Settings — or connect with a Google account that already has a channel.",
       backToSettings: "Back to Settings",
     },
   },

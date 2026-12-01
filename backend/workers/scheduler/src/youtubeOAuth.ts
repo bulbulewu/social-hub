@@ -53,9 +53,32 @@ type FetchFn = (
 
 class CallbackError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** Stable machine-readable reason, surfaced to the web app (e.g. "no_youtube_channel"). */
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
+  }
+}
+
+/** Message shown when the Google account has no YouTube channel yet. */
+const NO_CHANNEL_MESSAGE =
+  "This Google account has no YouTube channel. Create a channel at youtube.com first, then connect again — or connect a Google account that already has a channel.";
+
+/** Best-effort extraction of the YouTube error reason (e.g. "youtubeSignupRequired")
+ *  from a failed API response body. */
+async function youTubeErrorReason(res: {
+  json(): Promise<unknown>;
+}): Promise<string | null> {
+  try {
+    const body = (await res.json()) as {
+      error?: { errors?: { reason?: string }[] };
+    };
+    const reason = body.error?.errors?.[0]?.reason;
+    return typeof reason === "string" && reason ? reason : null;
+  } catch {
+    return null;
   }
 }
 
@@ -115,7 +138,12 @@ export async function handleYouTubeOAuthCallback(
     return { status: 200, body: result };
   } catch (err) {
     if (err instanceof CallbackError) {
-      return { status: err.status, body: { error: err.message } };
+      return {
+        status: err.status,
+        body: err.code
+          ? { error: err.message, code: err.code }
+          : { error: err.message },
+      };
     }
     console.error(
       "youtube oauth callback failed:",
@@ -196,18 +224,32 @@ async function runCallback(
   }
 
   // 4. Verify the channel behind the access token.
+  // NOTE: Google answers 401 youtubeSignupRequired — NOT an empty
+  // list — when the Google account has no YouTube channel yet
+  // (developers.google.com/youtube/v3/docs/errors), so the error
+  // body (not just the status) decides the message. The old code
+  // discarded the body and showed the generic "could not verify the
+  // YouTube channel" for every failure, which hid this exact case.
   const chRes = await fetchImpl(YOUTUBE_CHANNELS_URL, {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   });
   if (!chRes.ok) {
-    throw new CallbackError(502, "could not verify the YouTube channel");
+    const reason = await youTubeErrorReason(chRes);
+    if (reason === "youtubeSignupRequired") {
+      throw new CallbackError(400, NO_CHANNEL_MESSAGE, "no_youtube_channel");
+    }
+    throw new CallbackError(
+      502,
+      `could not verify the YouTube channel (YouTube API returned ${chRes.status}${reason ? `: ${reason}` : ""})`,
+      "channel_verify_failed",
+    );
   }
   const channels = (await chRes.json()) as {
     items?: { id: string; snippet?: { title?: string } }[];
   };
   const channel = channels.items?.[0];
   if (!channel) {
-    throw new CallbackError(400, "no YouTube channel found for this Google account");
+    throw new CallbackError(400, NO_CHANNEL_MESSAGE, "no_youtube_channel");
   }
   const channelId = channel.id;
   const channelTitle = channel.snippet?.title ?? channelId;

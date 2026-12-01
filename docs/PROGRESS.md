@@ -1000,6 +1000,73 @@ push + Worker redeploy + migration 0007 to go live (see "Next" below).
   (select workspace_id from public.workspace_members);`
   (run as service role; harmless — orphans have no members/posts).
 
+## Live-bug fix — YouTube callback "could not verify the YouTube channel" (2026-12-01)
+
+- **What happened live:** workspace persistence was fixed and the
+  CORS "network" error was gone. Google OAuth completed end-to-end
+  (account vo3bulbul03@gmail.com, youtube.upload authorized) and the
+  callback reached the Worker — but it failed with heading
+  "যুক্ত করা যায়নি" and detail "could not verify the YouTube channel".
+- **Root cause (evidence):** that exact string comes from only one
+  place — step 4 of
+  `backend/workers/scheduler/src/youtubeOAuth.ts`, the
+  `if (!chRes.ok)` branch after
+  `GET /youtube/v3/channels?part=snippet&mine=true`. Steps 1–3 had
+  already succeeded (JWT verified, workspace membership OK, code
+  exchanged — otherwise the error would have been "Google refused
+  the authorization code…"), so the token exchange worked and the
+  channels.list call itself returned non-2xx. Google's own errors
+  doc says a Google account with **no YouTube channel** gets
+  **401 `youtubeSignupRequired`** for `mine=true` — not 200 with
+  empty `items`. The old code discarded Google's error body, so the
+  real reason was invisible, and the existing empty-items branch
+  ("no YouTube channel found…") is nearly unreachable in practice.
+  Other causes were ruled out by the evidence: the API is enabled in
+  the same GCP project (verified live 2026-11-29 with a real search
+  call), the `youtube.upload` scope is accepted for channels.list,
+  and the Worker was reached (no "network" error this time).
+  **Near-certain diagnosis: vo3bulbul03@gmail.com has no YouTube
+  channel yet** — the fix makes the Worker report the exact reason
+  so the next attempt proves it instead of guessing.
+- **Fix:**
+  - `backend/workers/scheduler/src/youtubeOAuth.ts`: step 4 now
+    reads the YouTube error body; `youtubeSignupRequired` → 400
+    with stable `code: "no_youtube_channel"` and a clear message
+    (create a channel at youtube.com first, or connect an account
+    that has one); any other failure → 502 with
+    `code: "channel_verify_failed"` and the HTTP status + reason in
+    the message (so the next failure is diagnosable). The empty-
+    items branch now returns the same `no_youtube_channel` code.
+    `handleYouTubeOAuthCallback` includes `code` in the error body.
+  - `apps/web/src/lib/youtubeConnect.ts`: `YouTubeExchangeResult`
+    now carries `errorCode` through from the Worker.
+  - `apps/web/src/pages/YouTubeCallback.tsx`: when
+    `errorCode === "no_youtube_channel"` it shows the dedicated
+    i18n strings instead of the generic failure text.
+  - `apps/web/src/i18n/bn.ts` + `en.ts`: new
+    `youtubeCallback.failedNoChannel` /
+    `failedNoChannelDetail` strings.
+  - Regression tests: 2 new Worker tests in
+    `backend/workers/scheduler/src/youtubeOAuth.test.ts` (401
+    `youtubeSignupRequired` → 400 + code + nothing stored; 403
+    `insufficientPermissions` → 502 + code + status/reason in the
+    message) + the empty-items test now asserts the code; new
+    `apps/web/src/lib/youtubeConnect.test.ts` (4 tests: code
+    pass-through for both codes, `network` on fetch failure,
+    success path).
+- **Verification:** `pnpm -r test` 323 passed, 1 skipped, 0 failed
+  (was 317; +2 Worker +4 web);
+  `pnpm typecheck` 16/16; web build passes; scheduler esbuild
+  bundle passes.
+- **Still needs (parent):** push + scheduler Worker redeploy (the
+  Worker change is what makes the next attempt diagnosable). Then
+  the USER must either create a YouTube channel on
+  vo3bulbul03@gmail.com (youtube.com → create channel) and retry
+  Connect YouTube, or connect a different Google account that
+  already has a channel. If the retry still fails, the callback
+  page will now show the exact YouTube reason instead of the
+  generic text.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty

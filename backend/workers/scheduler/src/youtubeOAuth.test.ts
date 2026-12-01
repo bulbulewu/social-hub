@@ -47,6 +47,10 @@ interface StubOptions {
   tokenExchangeStatus?: number;
   /** Channel lookup result. */
   channels?: { items: { id: string; snippet?: { title?: string } }[] } | null;
+  /** Non-200 status for the channels.list call (e.g. 401 youtubeSignupRequired). */
+  channelsStatus?: number;
+  /** Error body returned with channelsStatus. */
+  channelsError?: unknown;
   /** Existing social_accounts rows for provider=youtube. */
   accounts?: { id: string }[];
   /** Existing youtube_oauth_tokens rows. */
@@ -89,6 +93,14 @@ function stubFetch(options: StubOptions = {}) {
       return jsonResponse(200, { access_token: "yt-access-2", expires_in: 3600 });
     }
     if (input.includes("/youtube/v3/channels")) {
+      if (options.channelsStatus) {
+        return jsonResponse(
+          options.channelsStatus,
+          options.channelsError ?? {
+            error: { code: options.channelsStatus, errors: [] },
+          },
+        );
+      }
       return jsonResponse(200, options.channels ?? { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
     }
     if (input.includes("/rest/v1/social_accounts?")) {
@@ -252,7 +264,64 @@ describe("handleYouTubeOAuthCallback", () => {
       fetchImpl,
     );
     expect(res.status).toBe(400);
+    expect(res.body.code).toBe("no_youtube_channel");
     expect(String(res.body.error)).toContain("no YouTube channel");
+  });
+
+  it("maps Google's 401 youtubeSignupRequired to the clear no-channel error (2026-12-01)", async () => {
+    // Live failure: the account had NO YouTube channel, so
+    // channels.list(mine=true) answers 401 youtubeSignupRequired —
+    // NOT 200 with empty items. The old code discarded the error
+    // body and showed the generic "could not verify the YouTube
+    // channel", hiding the real cause. Regression test for that.
+    const { fetchImpl, requests } = stubFetch({
+      channelsStatus: 401,
+      channelsError: {
+        error: {
+          code: 401,
+          message: "The user has an unlinked Google Account.",
+          errors: [
+            {
+              domain: "youtube.common",
+              reason: "youtubeSignupRequired",
+              message: "The user has an unlinked Google Account.",
+            },
+          ],
+        },
+      },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("no_youtube_channel");
+    expect(String(res.body.error)).toContain("no YouTube channel");
+    expect(String(res.body.error)).toContain("youtube.com");
+    // Nothing is stored for a failed verification.
+    expect(requests.some((r) => r.url.includes("/rest/v1/youtube_oauth_tokens"))).toBe(false);
+  });
+
+  it("keeps the YouTube error reason when channel verification fails for another reason", async () => {
+    const { fetchImpl } = stubFetch({
+      channelsStatus: 403,
+      channelsError: {
+        error: {
+          code: 403,
+          errors: [{ reason: "insufficientPermissions" }],
+        },
+      },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe("channel_verify_failed");
+    expect(String(res.body.error)).toContain("403");
+    expect(String(res.body.error)).toContain("insufficientPermissions");
   });
 
   it("fails closed when the Worker secrets are missing (500)", async () => {

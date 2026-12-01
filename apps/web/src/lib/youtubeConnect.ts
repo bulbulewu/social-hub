@@ -40,6 +40,8 @@ export interface YouTubeExchangeResult {
   ok: boolean;
   channelTitle?: string;
   error?: string;
+  /** Stable machine-readable reason from the Worker (e.g. "no_youtube_channel"). */
+  errorCode?: string;
 }
 
 /** POST the authorization code to the scheduler Worker (with the
@@ -67,7 +69,9 @@ export async function exchangeYouTubeCode(input: {
   const body = (await res.json().catch(() => ({}))) as {
     channelTitle?: string;
     error?: string;
+    code?: string;
   };
-  if (!res.ok) return { ok: false, error: body.error ?? `http-${res.status}` };
+  if (!res.ok)
+    return { ok: false, error: body.error ?? `http-${res.status}`, errorCode: body.code };
   return { ok: true, channelTitle: body.channelTitle };
 }

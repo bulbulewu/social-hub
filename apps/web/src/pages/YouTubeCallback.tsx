@@ -21,6 +21,7 @@ export function YouTubeCallbackPage({ onNavigate }: { onNavigate: (page: PageId)
   const { strings } = useSettings();
   const [status, setStatus] = useState<Status>("working");
   const [detail, setDetail] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [channel, setChannel] = useState("");
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export function YouTubeCallbackPage({ onNavigate }: { onNavigate: (page: PageId)
         setStatus("success");
       } else {
         setDetail(res.error ?? "");
+        setErrorCode(res.errorCode ?? "");
         setStatus("failed");
       }
     })();
@@ -126,10 +128,12 @@ export function YouTubeCallbackPage({ onNavigate }: { onNavigate: (page: PageId)
       {status === "failed" && (
         <div className="space-y-2">
           <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
-            {t.failed}
+            {errorCode === "no_youtube_channel" ? t.failedNoChannel : t.failed}
           </p>
-          <p className="text-sm text-slate-600 dark:text-slate-300">{t.failedDetail}</p>
-          {detail && (
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {errorCode === "no_youtube_channel" ? t.failedNoChannelDetail : t.failedDetail}
+          </p>
+          {errorCode !== "no_youtube_channel" && detail && (
             <p className="text-xs text-slate-500 dark:text-slate-400">{detail}</p>
           )}
         </div>

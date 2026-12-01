@@ -675,6 +675,9 @@ export const bn = {
       signinDetail: "YouTube যুক্ত করতে প্রথমে Social Hub-এ সাইন-ইন করুন, তারপর Settings থেকে আবার চেষ্টা করুন।",
       failed: "যুক্ত করা যায়নি",
       failedDetail: "আবার চেষ্টা করুন — কোডটি হয়তো মেয়াদোত্তীর্ণ হয়েছে।",
+      failedNoChannel: "এই Google অ্যাকাউন্টে YouTube চ্যানেল নেই",
+      failedNoChannelDetail:
+        "এই Google অ্যাকাউন্টে এখনো কোনো YouTube চ্যানেল বানানো হয়নি। প্রথমে youtube.com-এ গিয়ে একটি চ্যানেল বানান, তারপর Settings থেকে আবার যুক্ত করুন — অথবা এমন একটি Google অ্যাকাউন্ট দিয়ে যুক্ত করুন যেটাতে ইতিমধ্যে চ্যানেল আছে।",
       backToSettings: "Settings-এ ফিরুন",
     },
   },
