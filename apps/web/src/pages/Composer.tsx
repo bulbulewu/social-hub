@@ -12,7 +12,7 @@ import { takeStudioExport, studioExportToMedia } from "../lib/studio";
 import { appMode, supabase } from "../lib/supabase";
 import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Post, type PostMediaItem, type PostStatus } from "../lib/demo";
 import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
-import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS } from "@social-hub/providers";
+import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { EmptyState } from "../components/ui";
 import { AiStudioSection } from "../components/AiStudio";
 import { PlannerSection } from "../components/Planner";
@@ -90,6 +90,11 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const [body, setBody] = useState("");
   const [selected, setSelected] = useState<DemoPlatform[]>(["facebook"]);
   const [media, setMedia] = useState<PostMediaItem[]>([]);
+  // YouTube privacy for this post — Private by default, so a test or
+  // first upload never goes public by accident. Shown only when
+  // YouTube is selected; stored on the post (posts.youtube_privacy)
+  // and honoured by the scheduler Worker.
+  const [youtubePrivacy, setYoutubePrivacy] = useState<YouTubePrivacy>("private");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [notice, setNotice] = useState("");
@@ -122,6 +127,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setBody(editingPost.body);
     setSelected(editingPost.targets.map((t) => t.platform));
     setMedia(editingPost.media);
+    setYoutubePrivacy(editingPost.youtubePrivacy ?? "private");
     if (editingPost.scheduledAt) {
       const parts = utcToZonedParts(editingPost.scheduledAt, timezone);
       setDate(parts.date);
@@ -138,6 +144,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setBody("");
     setSelected(["facebook"]);
     setMedia([]);
+    setYoutubePrivacy("private");
     setDate("");
     setTime("");
     setNotice("");
@@ -163,14 +170,18 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     for (const file of Array.from(files)) {
       const kind = file.type.startsWith("video/") ? "video" : "image";
       if (appMode === "live" && supabase) {
-        // Live mode: Supabase Storage bucket "media".
+        // Live mode: Supabase Storage bucket "media" (public).
         const path = `${newId("media")}_${file.name.replace(/[^\w.\-]/g, "_")}`;
         const { error } = await supabase.storage.from("media").upload(path, file);
         if (error) {
           setNotice(error.message);
           continue;
         }
-        next.push({ id: newId("media"), name: file.name, kind, size: file.size, storagePath: path });
+        // Store the public URL with the item: the scheduler Worker
+        // fetches the video bytes from this URL — `storagePath` alone
+        // is not fetchable (bug 2026-12-01).
+        const { data } = supabase.storage.from("media").getPublicUrl(path);
+        next.push({ id: newId("media"), name: file.name, kind, size: file.size, storagePath: path, url: data.publicUrl });
       } else {
         // Demo mode: keep the file in this browser only (data URL).
         if (totalMediaBytes + file.size > DEMO_MEDIA_BUDGET_BYTES) {
@@ -198,14 +209,15 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     const err = valid();
     if (err) return setNotice(err);
     if (editingPost) {
-      await updatePost(editingPost.id, { body: body.trim(), media }, selected);
+      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy }, selected);
       setNotice(strings.composer.postUpdated);
       cancelEdit();
       return;
     }
-    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null }, false);
+    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy }, false);
     setBody("");
     setMedia([]);
+    setYoutubePrivacy("private");
     setNotice(strings.composer.draftSaved);
   };
 
@@ -215,7 +227,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     if (editingPost) {
       await updatePost(
         editingPost.id,
-        { body: body.trim(), media, scheduledAt },
+        { body: body.trim(), media, scheduledAt, youtubePrivacy },
         selected,
       );
       setNotice(strings.composer.postUpdated);
@@ -224,11 +236,12 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     }
     const needsApproval = approvalRequired && !canApprove;
     await createPost(
-      { body: body.trim(), platforms: selected, media, scheduledAt },
+      { body: body.trim(), platforms: selected, media, scheduledAt, youtubePrivacy },
       needsApproval,
     );
     setBody("");
     setMedia([]);
+    setYoutubePrivacy("private");
     setDate("");
     setTime("");
     setNotice(
@@ -329,6 +342,27 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
             ))}
           </div>
         </fieldset>
+
+        {selected.includes("youtube") && (
+          <div className="mt-4">
+            <label
+              htmlFor="youtube-privacy"
+              className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200"
+            >
+              {strings.composer.youtubePrivacy}
+            </label>
+            <select
+              id="youtube-privacy"
+              value={youtubePrivacy}
+              onChange={(e) => setYoutubePrivacy(e.target.value as YouTubePrivacy)}
+              className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="private">{strings.composer.youtubePrivacyPrivate}</option>
+              <option value="unlisted">{strings.composer.youtubePrivacyUnlisted}</option>
+              <option value="public">{strings.composer.youtubePrivacyPublic}</option>
+            </select>
+          </div>
+        )}
 
         {selected.length > 0 && (
           <div className="mt-4">

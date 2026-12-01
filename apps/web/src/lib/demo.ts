@@ -21,6 +21,8 @@ export interface DemoMember {
   status: "active" | "invited";
 }
 
+import type { YouTubePrivacy } from "@social-hub/providers";
+
 export interface PostMediaItem {
   id: string;
   name: string;
@@ -30,6 +32,15 @@ export interface PostMediaItem {
   dataUrl?: string;
   /** Live mode: Supabase Storage path (bucket "media"). */
   storagePath?: string;
+  /**
+   * Live mode: public URL of the file in the "media" bucket
+   * (`${SUPABASE_URL}/storage/v1/object/public/media/${storagePath}`).
+   * The scheduler Worker fetches the video bytes from this URL, so it
+   * must be stored with the item — a `storagePath` alone is not
+   * fetchable (bug 2026-12-01: every real publish died with
+   * "could not fetch video bytes from media URL").
+   */
+  url?: string;
 }
 
 export type PostStatus =
@@ -69,6 +80,12 @@ export interface Post {
   status: PostStatus;
   /** ISO UTC timestamp, or null for unscheduled drafts. */
   scheduledAt: string | null;
+  /**
+   * Per-post YouTube privacy choice from the Composer
+   * (`posts.youtube_privacy`, migration 0008). Null = no choice:
+   * the provider falls back to its legacy rule.
+   */
+  youtubePrivacy?: YouTubePrivacy | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

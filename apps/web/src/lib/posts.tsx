@@ -32,6 +32,7 @@ import {
   type PostTarget,
 } from "./demo";
 import { DEFAULT_TIMEZONE } from "./timezone";
+import type { YouTubePrivacy } from "@social-hub/providers";
 
 export type Role = "owner" | "editor" | "approver" | "viewer";
 
@@ -63,6 +64,8 @@ export interface CreatePostInput {
   platforms: DemoPlatform[];
   media: PostMediaItem[];
   scheduledAt: string | null;
+  /** Per-post YouTube privacy choice (posts.youtube_privacy). */
+  youtubePrivacy?: YouTubePrivacy | null;
 }
 
 export interface PostsState {
@@ -76,7 +79,7 @@ export interface PostsState {
   canApprove: boolean;
   canEdit: boolean;
   createPost: (input: CreatePostInput, submitForApproval: boolean) => Promise<Post | null>;
-  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt">>, platforms?: DemoPlatform[]) => Promise<void>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy">>, platforms?: DemoPlatform[]) => Promise<void>;
   deletePost: (id: string) => Promise<void>;
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
@@ -94,6 +97,7 @@ interface SupabasePostRow {
   media: PostMediaItem[];
   status: PostStatus;
   scheduled_at: string | null;
+  youtube_privacy: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -164,6 +168,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       media: Array.isArray(r.media) ? r.media : [],
       status: r.status,
       scheduledAt: r.scheduled_at,
+      youtubePrivacy: (r.youtube_privacy ?? null) as YouTubePrivacy | null,
       createdBy: r.created_by,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -242,6 +247,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         media: input.media,
         status,
         scheduledAt: input.scheduledAt,
+        youtubePrivacy: input.youtubePrivacy ?? null,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -255,6 +261,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           media: input.media,
           status,
           scheduled_at: input.scheduledAt,
+          youtube_privacy: input.youtubePrivacy ?? null,
           created_by: user.id,
         });
         if (error) return null;
@@ -284,7 +291,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const updatePost = useCallback(
     async (
       id: string,
-      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt">>,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy">>,
       platforms?: DemoPlatform[],
     ): Promise<void> => {
       if (appMode === "live" && supabase) {
@@ -292,6 +299,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         if (patch.body !== undefined) row.body = patch.body;
         if (patch.media !== undefined) row.media = patch.media;
         if (patch.scheduledAt !== undefined) row.scheduled_at = patch.scheduledAt;
+        if (patch.youtubePrivacy !== undefined) row.youtube_privacy = patch.youtubePrivacy;
         await supabase.from("posts").update(row).eq("id", id);
         if (platforms !== undefined) {
           // Rebuild targets for the new platform set (only where a

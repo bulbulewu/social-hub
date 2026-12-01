@@ -12,13 +12,41 @@
 // returns the updated rows; an empty result means another run won the
 // claim. Stale locks are older than STALE_LOCK_MS.
 import { STALE_LOCK_MS, type DueTarget, type PostStore, type TargetStatus } from "./scheduler";
-import type { PlatformId } from "@social-hub/providers";
+import type { MediaInput, PlatformId, YouTubePrivacy } from "@social-hub/providers";
+import { isYouTubePrivacy } from "@social-hub/providers";
+
+/**
+ * The `media` JSONB on a post holds the web client's PostMediaItem
+ * shape: `{ id, name, kind, size, dataUrl?, storagePath?, url? }`.
+ * Older rows (and demo rows) may carry only `storagePath` — the
+ * Supabase Storage path in the public "media" bucket — with no `url`.
+ * The YouTube provider can only fetch bytes from a URL, so every item
+ * is normalized here: a missing `url` is rebuilt from `storagePath`.
+ * Items with neither are dropped — the provider then fails the target
+ * with a clear "needs a video" validation error instead of dying on
+ * an undefined URL mid-upload (bug 2026-12-01).
+ */
+export function publicMediaUrl(supabaseUrl: string, storagePath: string): string {
+  return `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/media/${storagePath}`;
+}
+
+export function resolveMediaItem(
+  supabaseUrl: string,
+  item: { url?: string; kind: "image" | "video"; altText?: string; storagePath?: string },
+): MediaInput | null {
+  const url = item.url ?? (item.storagePath ? publicMediaUrl(supabaseUrl, item.storagePath) : undefined);
+  if (!url) return null;
+  return { url, kind: item.kind, altText: item.altText };
+}
 
 interface PostRow {
   id: string;
   body: string;
-  media: { url: string; kind: "image" | "video"; altText?: string }[] | null;
+  media:
+    | { url?: string; kind: "image" | "video"; altText?: string; storagePath?: string }[]
+    | null;
   scheduled_at: string;
+  youtube_privacy: string | null;
 }
 
 interface TargetRow {
@@ -62,7 +90,7 @@ export class SupabaseStore implements PostStore {
 
   async listDue(now: string): Promise<DueTarget[]> {
     const posts = await this.rest<PostRow[]>(
-      `posts?select=id,body,media,scheduled_at&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+      `posts?select=id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
     );
     if (posts.length === 0) return [];
     const ids = posts.map((p) => p.id).join(",");
@@ -77,14 +105,21 @@ export class SupabaseStore implements PostStore {
       .filter((t) => t.social_accounts?.provider)
       .map((t) => {
         const post = byId.get(t.post_id) as PostRow;
+        const media = (post.media ?? [])
+          .map((m) => resolveMediaItem(this.url, m))
+          .filter((m): m is MediaInput => m !== null);
+        const youtubePrivacy: YouTubePrivacy | undefined = isYouTubePrivacy(post.youtube_privacy)
+          ? post.youtube_privacy
+          : undefined;
         return {
           targetId: t.id,
           postId: t.post_id,
           platform: t.social_accounts?.provider as PlatformId,
           accountId: t.social_account_id,
           body: post.body,
-          media: post.media ?? undefined,
+          media: media.length > 0 ? media : undefined,
           scheduledAt: post.scheduled_at,
+          youtubePrivacy,
         };
       });
   }

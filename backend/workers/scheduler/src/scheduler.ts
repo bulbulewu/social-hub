@@ -23,7 +23,7 @@
 // backoff (baseDelayMs * 2^attempt, rate-limit prefers the platform's
 // retryAfterMs). Permanent errors (validation/auth/not_supported) fail
 // immediately without retry.
-import type { PostInput, ProviderErrorKind, SocialProvider } from "@social-hub/providers";
+import type { PostInput, ProviderErrorKind, SocialProvider, YouTubePrivacy } from "@social-hub/providers";
 import { validateForProvider } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
 
@@ -38,6 +38,9 @@ export interface DueTarget {
   body: string;
   media?: PostInput["media"];
   scheduledAt: string;
+  /** Per-post YouTube privacy choice (posts.youtube_privacy); absent
+   *  means no choice — the provider falls back to its legacy rule. */
+  youtubePrivacy?: YouTubePrivacy;
 }
 
 export interface TargetStatus {
@@ -173,6 +176,7 @@ export async function runScheduler(
       body: target.body,
       media: target.media,
       scheduledAt: target.scheduledAt,
+      youtubePrivacy: target.youtubePrivacy,
     };
 
     const validation = validateForProvider(provider, input);

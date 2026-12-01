@@ -68,6 +68,28 @@ export interface MediaInput {
   altText?: string;
 }
 
+/**
+ * Per-post YouTube privacy choice from the Composer (migration 0008:
+ * `posts.youtube_privacy`, NULL = no choice). When set, the Worker
+ * publishes with exactly this privacyStatus; when unset, the legacy
+ * rule applies (private only when the post is scheduled for the
+ * future, else public).
+ */
+export type YouTubePrivacy = "private" | "unlisted" | "public";
+
+export const YOUTUBE_PRIVACY_VALUES: YouTubePrivacy[] = [
+  "private",
+  "unlisted",
+  "public",
+];
+
+export function isYouTubePrivacy(value: unknown): value is YouTubePrivacy {
+  return (
+    typeof value === "string" &&
+    (YOUTUBE_PRIVACY_VALUES as string[]).includes(value)
+  );
+}
+
 export interface PostInput {
   /** Idempotency key — the post_targets row id. Publishing the same key
    *  twice must never create two posts on the platform. */
@@ -79,6 +101,8 @@ export interface PostInput {
   body: string;
   media?: MediaInput[];
   scheduledAt?: string;
+  /** YouTube only: the privacy the Composer user chose for this post. */
+  youtubePrivacy?: YouTubePrivacy;
 }
 
 export type ProviderErrorKind =

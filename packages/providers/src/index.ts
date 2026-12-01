@@ -13,12 +13,15 @@ export {
   PLATFORM_IDS,
   PLATFORM_NAMES,
   PLATFORM_LIMITS,
+  YOUTUBE_PRIVACY_VALUES,
+  isYouTubePrivacy,
 } from "./types";
 export type {
   PlatformId,
   ProviderCapabilities,
   MediaInput,
   PostInput,
+  YouTubePrivacy,
   ProviderErrorKind,
   ProviderError,
   PublishResult,

@@ -1174,6 +1174,47 @@ push + Worker redeploy + migration 0007 to go live (see "Next" below).
   lubaba250213@gmail.com shown as "Meshkat khondoker", active
   Manager).
 
+## Fix — YouTube publish blockers (2026-12-01, private test upload)
+
+Two bugs blocked the first real (private) YouTube publish; both
+fixed in one commit (no version bump):
+
+- **Bug 1 — Worker could not fetch video bytes:** the Composer
+  uploaded files to Supabase Storage bucket "media" but stored only
+  `storagePath` in the post's media JSONB, while
+  `YouTubeProvider.fetchMediaBytes()` fetched `video.url` (undefined)
+  — every real publish died with "could not fetch video bytes from
+  media URL". Fixed at both ends: the web now stores the file's
+  public URL (`getPublicUrl`) on the media item (`PostMediaItem.url`),
+  and the scheduler's `SupabaseStore.listDue` rebuilds the public
+  URL (`${SUPABASE_URL}/storage/v1/object/public/media/${storagePath}`)
+  for any item that has a `storagePath` but no `url` (defense in
+  depth; items with neither are dropped). `fetchMediaBytes` now
+  also fails loudly on a missing URL or a non-2xx fetch instead of
+  uploading an error body as video bytes. Verified live: the
+  "media" bucket exists and is public (50 MB limit, mp4 allowed).
+- **Bug 2 — no private uploads:** the provider set
+  `privacyStatus=private` only when `scheduledAt` was in the future,
+  but the scheduler only picks up posts whose `scheduled_at` has
+  passed — so every Worker publish went PUBLIC. Fixed with a
+  per-post choice: a privacy selector in the Composer (shown when
+  YouTube is selected; defaults to Private), stored on the post
+  (`posts.youtube_privacy`, migration 0008; NULL = no choice, legacy
+  behaviour), plumbed through `PostInput.youtubePrivacy` →
+  `DueTarget` → `YouTubeProvider`, which uses the chosen
+  `privacyStatus` and attaches `publishAt` only for a private post
+  scheduled in the future (publishAt is only legal with private).
+- **Migration 0008 MUST be applied in the Supabase dashboard SQL
+  editor** (`backend/supabase/migrations/0008_youtube_privacy.sql`)
+  — direct Postgres from this VM is blocked by the egress proxy
+  (psql to 5432/6543 fails at SSL negotiation). Until it is applied,
+  live post creation fails loudly (unknown column) and the scheduler
+  errors each minute; nothing publishes publicly in that window.
+- Verification: full suite passes (providers 79, scheduler 40,
+  web 10; whole repo 335 passed / 1 skipped / 0 failed),
+  `pnpm typecheck` 16/16. Scheduler Worker redeployed after the
+  push; Vercel auto-deployed the web change.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty

@@ -29,6 +29,10 @@ function liveProvider(quota = new YouTubeQuotaTracker()) {
     if (req.url.includes("session-1")) {
       return cannedResponse(200, { id: "yt_video_9", status: { uploadStatus: "uploaded" } });
     }
+    if (req.url.includes("example.invalid/clip.mp4")) {
+      // The video bytes themselves (fetchMediaBytes must see a 200).
+      return cannedResponse(200, "fake-video-bytes");
+    }
     if (req.url.includes("/youtube/v3/channels")) {
       return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
     }
@@ -89,6 +93,82 @@ describe("YouTubeProvider", () => {
     const session = requests.find((r) => r.url.includes("uploadType=resumable"));
     const meta = JSON.parse((session?.body as string) ?? "{}") as { status: { privacyStatus: string } };
     expect(meta.status.privacyStatus).toBe("public");
+  });
+
+  it("uses the chosen privacyStatus=private for a due post (no publishAt)", async () => {
+    // Bug 2026-12-01: the provider only went private for future-dated
+    // posts, so every Worker publish (due posts only) went public.
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(postInput("t7", { youtubePrivacy: "private" }));
+    expect(res.ok).toBe(true);
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as {
+      status: { privacyStatus: string; publishAt?: string };
+    };
+    expect(meta.status.privacyStatus).toBe("private");
+    expect(meta.status.publishAt).toBeUndefined();
+  });
+
+  it("uses the chosen privacyStatus=public even when scheduled in the future", async () => {
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    const future = new Date(Date.now() + 7200_000).toISOString();
+    const res = await provider.publish(
+      postInput("t8", { youtubePrivacy: "public", scheduledAt: future }),
+    );
+    expect(res.ok).toBe(true);
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as {
+      status: { privacyStatus: string; publishAt?: string };
+    };
+    expect(meta.status.privacyStatus).toBe("public");
+    // publishAt is only legal with privacyStatus=private.
+    expect(meta.status.publishAt).toBeUndefined();
+  });
+
+  it("uses the chosen privacyStatus=unlisted", async () => {
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    await provider.publish(postInput("t9", { youtubePrivacy: "unlisted" }));
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as { status: { privacyStatus: string } };
+    expect(meta.status.privacyStatus).toBe("unlisted");
+  });
+
+  it("keeps private + publishAt for a future post with no explicit choice", async () => {
+    // Legacy rule: no choice + future schedule -> private + publishAt.
+    const { provider, requests } = liveProvider();
+    await provider.connect();
+    const future = new Date(Date.now() + 7200_000).toISOString();
+    const res = await provider.publish(postInput("t10", { scheduledAt: future }));
+    expect(res.ok).toBe(true);
+    const session = requests.find((r) => r.url.includes("uploadType=resumable"));
+    const meta = JSON.parse((session?.body as string) ?? "{}") as {
+      status: { privacyStatus: string; publishAt?: string };
+    };
+    expect(meta.status.privacyStatus).toBe("private");
+    expect(meta.status.publishAt).toBe(future);
+  });
+
+  it("fails loudly when the media URL is unreachable (404)", async () => {
+    const { provider } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(
+      postInput("t11", { media: [{ url: "https://example.invalid/missing.mp4", kind: "video" }] }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain("media fetch failed");
+  });
+
+  it("fails clearly when the video media item has no URL", async () => {
+    const { provider } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(
+      postInput("t12", { media: [{ url: "", kind: "video" }] }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain("has no URL");
   });
 
   it("rejects text/image-only posts (YouTube needs a video)", async () => {
@@ -184,6 +264,10 @@ describe("YouTubeProvider", () => {
       if (req.url.includes("/youtube/v3/channels")) {
         return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
       }
+      if (req.url.includes("example.invalid/clip.mp4")) {
+        // The video bytes themselves (fetchMediaBytes must see a 200).
+        return cannedResponse(200, "fake-video-bytes");
+      }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });
     const provider = new YouTubeProvider({
@@ -230,6 +314,10 @@ describe("YouTubeProvider", () => {
       }
       if (req.url.includes("/youtube/v3/channels")) {
         return cannedResponse(200, { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
+      }
+      if (req.url.includes("example.invalid/clip.mp4")) {
+        // The video bytes themselves (fetchMediaBytes must see a 200).
+        return cannedResponse(200, "fake-video-bytes");
       }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });

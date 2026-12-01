@@ -264,11 +264,21 @@ export class YouTubeProvider extends BaseProvider {
 
     const scheduledAt = post.scheduledAt ? new Date(post.scheduledAt) : null;
     const isScheduled = scheduledAt !== null && !Number.isNaN(scheduledAt.getTime()) && scheduledAt.getTime() > Date.now();
+    // Privacy: an explicit per-post choice from the Composer wins.
+    // publishAt is only legal with privacyStatus=private, so it is
+    // attached only for a private post scheduled in the future. With
+    // no choice, the legacy rule applies (private + publishAt when
+    // scheduled, public when due) — the scheduler only ever picks up
+    // posts whose scheduled_at has passed, so without a choice a due
+    // post still goes public, as before.
+    const privacyStatus = post.youtubePrivacy ?? (isScheduled ? "private" : "public");
     const metadata = {
       snippet: { title, description: post.body.slice(0, 5000), tags, categoryId: "22" },
       status: {
-        privacyStatus: isScheduled ? "private" : "public",
-        ...(isScheduled ? { publishAt: scheduledAt.toISOString() } : {}),
+        privacyStatus,
+        ...(privacyStatus === "private" && isScheduled
+          ? { publishAt: scheduledAt.toISOString() }
+          : {}),
         selfDeclaredMadeForKids: false,
       },
     };
@@ -320,11 +330,30 @@ export class YouTubeProvider extends BaseProvider {
 
   private async fetchMediaBytes(video: MediaInput): Promise<Uint8Array> {
     if (this.demoMode) return new TextEncoder().encode("demo-video-bytes");
+    // A media item without a URL can never be fetched — fail loudly
+    // instead of uploading garbage bytes (bug 2026-12-01: the web
+    // stored only `storagePath`, so `video.url` was undefined and
+    // every real publish died here).
+    if (!video.url) {
+      throw new Error(
+        "could not fetch video bytes: the media item has no URL — " +
+          "re-attach the video in the Composer so its public URL is stored",
+      );
+    }
     try {
       const res = await this.http(video.url, { method: "GET", headers: this.authHeaders() });
+      // An unreachable URL (404/403, e.g. a private bucket) must fail
+      // the publish, not silently upload the error body as video bytes.
+      if (!res.ok) {
+        throw new Error(`media fetch failed with HTTP ${res.status} for ${video.url}`);
+      }
       if (res.arrayBuffer) return new Uint8Array(await res.arrayBuffer());
-    } catch {
-      // Fall through to the error below.
+    } catch (err) {
+      // A fetch failure is already an Error with a clear message —
+      // rethrow it instead of masking it behind the generic one.
+      if (err instanceof Error && err.message.startsWith("could not fetch video bytes")) throw err;
+      if (err instanceof Error && err.message.startsWith("media fetch failed")) throw err;
+      // Fall through to the error below for transport-level failures.
     }
     throw new Error("could not fetch video bytes from media URL — upload needs a reachable video file");
   }
