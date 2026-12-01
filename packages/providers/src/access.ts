@@ -36,7 +36,10 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     id: "youtube",
     accessLevel: "free",
     requiresPaidOrAudit: false,
-    scopes: ["https://www.googleapis.com/auth/youtube.upload"],
+    scopes: [
+      "https://www.googleapis.com/auth/youtube.upload",
+      "https://www.googleapis.com/auth/youtube.readonly",
+    ],
     setupPortal: "Google Cloud Console — your own project (console.cloud.google.com)",
     gateNote:
       "Free with your own Google Cloud project. Daily quota: 100 video uploads + 10,000 units for other calls (see the quota meter in Settings).",

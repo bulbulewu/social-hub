@@ -276,4 +276,18 @@ describe("createRealRegistry + PROVIDER_ACCESS", () => {
       expect(PROVIDER_ACCESS[id].setupPortal.length).toBeGreaterThan(0);
     }
   });
+
+  it("YouTube access metadata lists both OAuth scopes (upload + readonly)", () => {
+    // Regression (2026-12-01): PROVIDER_ACCESS.youtube.scopes listed
+    // youtube.upload only, so Settings showed "অনুমতি: youtube.upload"
+    // even though beginOAuth requests youtube.readonly too (v0.2.0).
+    // The Settings label renders this list, so it must match the real
+    // OAuth request.
+    expect(PROVIDER_ACCESS.youtube.scopes).toContain(
+      "https://www.googleapis.com/auth/youtube.upload",
+    );
+    expect(PROVIDER_ACCESS.youtube.scopes).toContain(
+      "https://www.googleapis.com/auth/youtube.readonly",
+    );
+  });
 });

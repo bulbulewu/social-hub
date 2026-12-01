@@ -1146,6 +1146,34 @@ push + Worker redeploy + migration 0007 to go live (see "Next" below).
   developer phone verification), signed Release APK (needs
   keystore + 4 GitHub secrets), phone test of the debug APK.
 
+## Fix — Settings "অনুমতি" label listed only youtube.upload (2026-12-01)
+
+- **Live retest PASSED (2026-12-01 21:52, device browser):** Connect
+  YouTube now works — Google granted BOTH scopes
+  (youtube.upload + youtube.readonly) as vo3bulbul03, callback
+  showed "YouTube যুক্ত হয়েছে! চ্যানেল: মজার ধামাকা", Settings
+  confirms "YouTube যুক্ত আছে: মজার ধামাকা" (quota: আজ আপলোড 0,
+  বাকি 100, ইউনিট 0/10,000). The 403 from v0.2.0 is fixed.
+- **Display bug found in that retest:** Settings → Platform
+  Accounts → YouTube still showed "অনুমতি: youtube.upload"
+  only. Root cause: the label renders
+  `PROVIDER_ACCESS.youtube.scopes` (`apps/web/src/pages/Settings.tsx`),
+  and `packages/providers/src/access.ts` still listed only
+  `youtube.upload` — the v0.2.0 fix changed `beginOAuth` but not
+  this metadata. (The i18n setup steps already listed both scopes.)
+- **Fix:** `access.ts` YouTube scopes now list both
+  `youtube.upload` and `youtube.readonly`; regression test added
+  in `packages/providers/src/__tests__/x-linkedin-tiktok.test.ts`.
+  No version bump (display text only). Verification: providers
+  tests 73 passed; `pnpm typecheck` 16/16.
+- **Side effect of the retest:** a workspace named "Test
+  Workspace" was created (Connect button is disabled without one)
+  — the user may delete it. Channel access: lubaba250213@gmail.com
+  invited as Manager 2026-12-01 21:57, ACCEPTED 22:03 (verified in
+  YouTube Studio Permissions: Owner vo3bulbul03@gmail.com,
+  lubaba250213@gmail.com shown as "Meshkat khondoker", active
+  Manager).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
