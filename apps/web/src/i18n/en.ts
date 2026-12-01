@@ -636,7 +636,7 @@ export const en: Strings = {
       ],
       youtube: [
         "Create a Google Cloud project and enable YouTube Data API v3.",
-        "Create an OAuth Client ID with the youtube.upload scope (redirect URI: https://social-hub-murex-psi.vercel.app/auth/youtube/callback).",
+        "Create an OAuth Client ID with the youtube.upload + youtube.readonly scopes (redirect URI: https://social-hub-murex-psi.vercel.app/auth/youtube/callback).",
         "Put the Client ID in Vercel (VITE_YOUTUBE_CLIENT_ID) and the Client Secret in a Worker secret (YOUTUBE_CLIENT_SECRET), then connect with the button below.",
       ],
       x: [
@@ -680,6 +680,9 @@ export const en: Strings = {
       failedNoChannel: "This Google account has no YouTube channel",
       failedNoChannelDetail:
         "This Google account has no YouTube channel yet. Create one at youtube.com first, then connect again from Settings — or connect with a Google account that already has a channel.",
+      failedInsufficientScope: "Permission missing — connect again",
+      failedInsufficientScopeDetail:
+        "Google was not given permission to read the channel — the earlier grant covered uploads only. Connect YouTube again from Settings and accept both permissions on the consent screen (read channel + upload videos).",
       backToSettings: "Back to Settings",
     },
   },

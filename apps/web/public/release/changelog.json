@@ -1,4 +1,21 @@
 {
-  "latest": "0.1.0",
-  "releases": []
+  "latest": "0.2.0",
+  "releases": [
+    {
+      "date": "2026-12-01",
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.0 — YouTube যুক্ত করার সমস্যার সমাধান",
+      "title_en": "Social Hub v0.2.0 — YouTube connect fix",
+      "type": "app",
+      "version": "0.2.0",
+      "what_changed_bn": "YouTube যুক্ত করার সময় চ্যানেল যাচাইয়ে 403 এরর হতো — এখন Google-এর কাছে চ্যানেল দেখার অনুমতিও (youtube.readonly) চাওয়া হয়, তাই চ্যানেল থাকলে যুক্ত করা যায়।",
+      "what_changed_en": "Connecting YouTube failed at channel verification with a 403 error — the app now also requests permission to read the channel (youtube.readonly), so connecting works when the account has a channel.",
+      "what_to_do_bn": [
+        "Settings থেকে YouTube আবার যুক্ত করুন।"
+      ],
+      "what_to_do_en": [
+        "Connect YouTube again from Settings."
+      ]
+    }
+  ]
 }

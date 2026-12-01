@@ -68,7 +68,7 @@ export async function serveMcp(
       respond(send, id, {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "social-hub", version: "0.1.0" },
+        serverInfo: { name: "social-hub", version: "0.2.0" },
       });
       continue;
     }

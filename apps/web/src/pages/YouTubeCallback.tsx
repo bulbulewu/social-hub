@@ -128,14 +128,24 @@ export function YouTubeCallbackPage({ onNavigate }: { onNavigate: (page: PageId)
       {status === "failed" && (
         <div className="space-y-2">
           <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-300">
-            {errorCode === "no_youtube_channel" ? t.failedNoChannel : t.failed}
+            {errorCode === "no_youtube_channel"
+              ? t.failedNoChannel
+              : errorCode === "insufficient_youtube_scope"
+                ? t.failedInsufficientScope
+                : t.failed}
           </p>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            {errorCode === "no_youtube_channel" ? t.failedNoChannelDetail : t.failedDetail}
+            {errorCode === "no_youtube_channel"
+              ? t.failedNoChannelDetail
+              : errorCode === "insufficient_youtube_scope"
+                ? t.failedInsufficientScopeDetail
+                : t.failedDetail}
           </p>
-          {errorCode !== "no_youtube_channel" && detail && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">{detail}</p>
-          )}
+          {errorCode !== "no_youtube_channel" &&
+            errorCode !== "insufficient_youtube_scope" &&
+            detail && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">{detail}</p>
+            )}
         </div>
       )}
       <button

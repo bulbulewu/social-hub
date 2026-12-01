@@ -66,8 +66,12 @@ class CallbackError extends Error {
 const NO_CHANNEL_MESSAGE =
   "This Google account has no YouTube channel. Create a channel at youtube.com first, then connect again — or connect a Google account that already has a channel.";
 
-/** Best-effort extraction of the YouTube error reason (e.g. "youtubeSignupRequired")
- *  from a failed API response body. */
+/** Message shown when the granted permission does not include
+ *  reading the channel (the token was granted before the app asked
+ *  for youtube.readonly, or the user declined that scope). The fix
+ *  is a fresh connect — prompt=consent re-asks for both scopes. */
+const INSUFFICIENT_SCOPE_MESSAGE =
+  "Google did not allow reading the channel — the permission granted earlier covers uploads only. Connect YouTube again and accept both permissions on the consent screen (read channel + upload videos).";
 async function youTubeErrorReason(res: {
   json(): Promise<unknown>;
 }): Promise<string | null> {
@@ -230,6 +234,13 @@ async function runCallback(
   // body (not just the status) decides the message. The old code
   // discarded the body and showed the generic "could not verify the
   // YouTube channel" for every failure, which hid this exact case.
+  //
+  // A second distinct case: 403 insufficientPermissions. The
+  // channels.list call needs a READ scope (youtube.readonly — see
+  // packages/providers/src/youtube.ts; the authorize URL requests
+  // youtube.upload + youtube.readonly since v0.2.0). A token granted
+  // with only youtube.upload fails here even though the channel
+  // exists — the user must reconnect so Google grants the new scope.
   const chRes = await fetchImpl(YOUTUBE_CHANNELS_URL, {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   });
@@ -237,6 +248,9 @@ async function runCallback(
     const reason = await youTubeErrorReason(chRes);
     if (reason === "youtubeSignupRequired") {
       throw new CallbackError(400, NO_CHANNEL_MESSAGE, "no_youtube_channel");
+    }
+    if (chRes.status === 403 && reason === "insufficientPermissions") {
+      throw new CallbackError(400, INSUFFICIENT_SCOPE_MESSAGE, "insufficient_youtube_scope");
     }
     throw new CallbackError(
       502,

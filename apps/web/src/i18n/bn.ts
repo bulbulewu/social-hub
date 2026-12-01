@@ -634,7 +634,7 @@ export const bn = {
       ],
       youtube: [
         "Google Cloud-এ প্রজেক্ট বানিয়ে YouTube Data API v3 চালু করুন।",
-        "OAuth consent screen-এ youtube.upload স্কোপ দিয়ে Client ID বানান (redirect URI: https://social-hub-murex-psi.vercel.app/auth/youtube/callback)।",
+        "OAuth consent screen-এ youtube.upload + youtube.readonly স্কোপ দিয়ে Client ID বানান (redirect URI: https://social-hub-murex-psi.vercel.app/auth/youtube/callback)।",
         "Client ID Vercel-এ (VITE_YOUTUBE_CLIENT_ID) ও Client Secret Worker secret-এ (YOUTUBE_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন।",
       ],
       x: [
@@ -678,6 +678,9 @@ export const bn = {
       failedNoChannel: "এই Google অ্যাকাউন্টে YouTube চ্যানেল নেই",
       failedNoChannelDetail:
         "এই Google অ্যাকাউন্টে এখনো কোনো YouTube চ্যানেল বানানো হয়নি। প্রথমে youtube.com-এ গিয়ে একটি চ্যানেল বানান, তারপর Settings থেকে আবার যুক্ত করুন — অথবা এমন একটি Google অ্যাকাউন্ট দিয়ে যুক্ত করুন যেটাতে ইতিমধ্যে চ্যানেল আছে।",
+      failedInsufficientScope: "অনুমতি অপর্যাপ্ত — আবার যুক্ত করুন",
+      failedInsufficientScopeDetail:
+        "Google-কে চ্যানেল দেখার অনুমতি দেওয়া হয়নি — আগের অনুমতিতে শুধু আপলোড ছিল। Settings থেকে YouTube আবার যুক্ত করুন এবং অনুমতির পর্দায় দুটো অনুমতিই দিন (চ্যানেল দেখা + ভিডিও আপলোড)।",
       backToSettings: "Settings-এ ফিরুন",
     },
   },

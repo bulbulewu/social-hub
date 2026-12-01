@@ -8,7 +8,14 @@
 //   GET/POST /youtube/v3/thumbnails/set?videoId=… (50 units)
 //   GET /youtube/v3/videos?part=statistics&id=… (1 unit)
 //   GET /youtube/v3/channels?part=snippet&mine=true (1 unit)
-//   Scope: https://www.googleapis.com/auth/youtube.upload
+//   Scopes: https://www.googleapis.com/auth/youtube.upload (upload)
+//     + https://www.googleapis.com/auth/youtube.readonly (read the
+//     channel — channels.list?mine=true needs a READ scope; a token
+//     with only youtube.upload gets 403 insufficientPermissions, which
+//     broke Connect YouTube on 2026-12-01. Google scopes doc:
+//     developers.google.com/identity/protocols/oauth2/scopes#youtube —
+//     youtube.upload = "Manage your YouTube videos" only,
+//     youtube.readonly = "View your YouTube account".)
 //   Scheduling: privacyStatus=private + status.publishAt (ISO 8601);
 //     YouTube flips it public at that time.
 //   Shorts: a vertical clip up to 3 minutes; YouTube classifies it as a
@@ -125,6 +132,9 @@ const API_BASE = "https://www.googleapis.com/youtube/v3";
 /** Google's OAuth token endpoint — used for the refresh_token grant. */
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+/** Read scope — channels.list?mine=true (channel verification at
+ *  connect time AND fetchAccount at publish time) needs it. */
+const READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 
 export class YouTubeProvider extends BaseProvider {
   readonly quota: YouTubeQuotaTracker;
@@ -148,7 +158,9 @@ export class YouTubeProvider extends BaseProvider {
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: UPLOAD_SCOPE,
+      // Both scopes: upload for publishing, readonly so the channel
+      // can be verified (channels.list?mine=true) at connect time.
+      scope: `${UPLOAD_SCOPE} ${READONLY_SCOPE}`,
       response_type: "code",
       access_type: "offline",
       prompt: "consent",

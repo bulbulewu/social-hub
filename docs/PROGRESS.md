@@ -1067,6 +1067,85 @@ push + Worker redeploy + migration 0007 to go live (see "Next" below).
   page will now show the exact YouTube reason instead of the
   generic text.
 
+## v0.2.0 — YouTube connect 403: missing `youtube.readonly` scope (2026-12-01)
+
+- **What happened live:** the channel **মজার ধামাকা** was created
+  on vo3bulbul03@gmail.com (channel UCGkuJE7TbPfMEsiwfAQOTuQ,
+  handle @মজারধামাকা-জ৫ছ), so the "no channel" diagnosis from the
+  previous fix was no longer the blocker. Connect YouTube was
+  retried and failed again at the same step: Google OAuth completed,
+  then the callback showed "যুক্ত করা যায়নি" with detail
+  "could not verify the YouTube channel (YouTube API returned 403:
+  insufficientPermissions)".
+- **Root cause (confirmed, corrects the previous entry):** the
+  previous fix assumed "the `youtube.upload` scope is accepted for
+  channels.list" — that was wrong. `beginOAuth`
+  (`packages/providers/src/youtube.ts`) requested ONLY
+  `https://www.googleapis.com/auth/youtube.upload`, and step 4 of
+  the scheduler Worker verifies the channel with
+  `GET /youtube/v3/channels?part=snippet&mine=true`. Google's
+  official scopes doc
+  (developers.google.com/identity/protocols/oauth2/scopes#youtube,
+  YouTube Data API v3 section) says `youtube.upload` = "Manage your
+  YouTube videos" (upload only) and `youtube.readonly` = "View your
+  YouTube account". Reading the channel needs a READ scope; a token
+  with only `youtube.upload` gets exactly 403
+  `insufficientPermissions`. The same endpoint is also called by
+  `YouTubeProvider.fetchAccount()` at publish-time `connect()`, so
+  the old token would have failed at publish too.
+- **Fix (minimal):**
+  - `packages/providers/src/youtube.ts`: `beginOAuth` now requests
+    `youtube.upload + youtube.readonly` (space-separated scopes);
+    header comment updated with the docs citation.
+  - `backend/workers/scheduler/src/youtubeOAuth.ts`: step 4 now
+    maps 403 `insufficientPermissions` to a distinct 400 with
+    stable `code: "insufficient_youtube_scope"` and a message that
+    says plainly to reconnect (the earlier grant covers uploads
+    only). The `no_youtube_channel` handling from the previous fix
+    is unchanged. No token is stored on a failed verification, so
+    there is no stale token to clean up — the next connect stores
+    the fresh token with both scopes.
+  - `apps/web/src/pages/YouTubeCallback.tsx` + `i18n/bn.ts` /
+    `en.ts`: new `youtubeCallback.failedInsufficientScope` /
+    `failedInsufficientScopeDetail` strings, shown for the new
+    code; the YouTube setup steps now list both scopes.
+  - Regression tests: provider `beginOAuth` scope test; Worker
+    test 403 `insufficientPermissions` → 400 + new code + nothing
+    stored (the old test for that case now expects the new code,
+    and a `quotaExceeded` 403 still maps to `channel_verify_failed`
+    502); web test for the new code pass-through.
+- **Version bump 0.1.0 → 0.2.0:** root + all 17 package.json files,
+  `apps/web/src/index.ts` (APP_VERSION), `apps/desktop` (package,
+  DESKTOP_CONFIG, tauri.conf.json, Cargo.toml),
+  `apps/android` (package, build.gradle versionName 0.2.0 +
+  versionCode 1→2), `apps/extension` (package, wxt manifest,
+  EXTENSION_VERSION + the APP_VERSION constants in
+  background.ts/sidepanel that feed `checkForUpdates`),
+  `packages/mcp-server/src/server.ts` (serverInfo),
+  `apps/web/public/release/version.json` (latest 0.2.0, minSupported
+  stays 0.1.0 — the update is optional, not forced) +
+  `changelog.json` (0.2.0 release entry, severity optional), and
+  the same two files under repo-root `release/` (the GitHub-raw
+  update payload the clients actually fetch).
+  pnpm-lock.yaml needed no change (no workspace 0.1.0 entries).
+- **Verification:** `pnpm -r test` **326 passed, 1 skipped,
+  0 failed** (was 323; +1 provider +1 Worker +1 web);
+  `pnpm typecheck` 16/16; web production build passes.
+- **NOT verified live:** no live Connect YouTube retest was done
+  from here — it needs the user's browser on the production app
+  after push + Worker redeploy + Vercel auto-deploy.
+- **Still needs (parent):** push this commit; redeploy the
+  scheduler Worker (the Worker change is what makes the next
+  attempt use the new error code); confirm Vercel auto-deployed
+  the new web build; dispatch the Android debug APK workflow for
+  a v0.2.0 APK; zip + upload to Drive folder "Viral SM Dashboard
+  automation". Then the USER retries Connect YouTube in Settings —
+  Google will ask for both permissions this time (read channel +
+  upload videos) — and a private test upload still needs the
+  user's approval. Still pending overall: Meta app (parked on
+  developer phone verification), signed Release APK (needs
+  keystore + 4 GitHub secrets), phone test of the debug APK.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty

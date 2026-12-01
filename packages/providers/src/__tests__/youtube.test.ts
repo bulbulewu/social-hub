@@ -137,6 +137,26 @@ describe("YouTubeProvider", () => {
     expect(m.comments).toBe(1);
   });
 
+  it("requests the upload + readonly scopes in the OAuth URL", async () => {
+    // Regression (2026-12-01): beginOAuth asked for youtube.upload
+    // ONLY, so channels.list?mine=true (channel verification at
+    // connect time) failed with 403 insufficientPermissions even
+    // though the channel existed. The URL must carry both scopes.
+    const provider = new YouTubeProvider({
+      credentials: { clientId: "google-client-id" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    const url = provider.beginOAuth("https://example.invalid/auth/youtube/callback", "ws_1");
+    expect(url).not.toBeNull();
+    const params = new URL(url!).searchParams;
+    const scopes = (params.get("scope") ?? "").split(" ");
+    expect(scopes).toContain("https://www.googleapis.com/auth/youtube.upload");
+    expect(scopes).toContain("https://www.googleapis.com/auth/youtube.readonly");
+    expect(params.get("access_type")).toBe("offline");
+    expect(params.get("prompt")).toBe("consent");
+  });
+
   it("demo mode uploads from fixtures with no credentials", async () => {
     const provider = new YouTubeProvider({ sleep: async () => {} });
     expect(provider.demoMode).toBe(true);

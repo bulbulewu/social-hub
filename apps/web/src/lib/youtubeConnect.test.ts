@@ -44,7 +44,7 @@ describe("exchangeYouTubeCode", () => {
       "fetch",
       async () =>
         jsonResponse(502, {
-          error: "could not verify the YouTube channel (YouTube API returned 403: insufficientPermissions)",
+          error: "could not verify the YouTube channel (YouTube API returned 403: quotaExceeded)",
           code: "channel_verify_failed",
         }),
     );
@@ -56,6 +56,26 @@ describe("exchangeYouTubeCode", () => {
     expect(res.ok).toBe(false);
     expect(res.errorCode).toBe("channel_verify_failed");
     expect(res.error).toContain("403");
+  });
+
+  it("passes the insufficient-scope code through (v0.2.0 reconnect case)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        jsonResponse(400, {
+          error:
+            "Google did not allow reading the channel — the permission granted earlier covers uploads only. Connect YouTube again and accept both permissions on the consent screen (read channel + upload videos).",
+          code: "insufficient_youtube_scope",
+        }),
+    );
+    const res = await exchangeYouTubeCode({
+      code: "good-code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errorCode).toBe("insufficient_youtube_scope");
+    expect(res.error).toContain("Connect YouTube again");
   });
 
   it("returns network when the fetch itself fails", async () => {

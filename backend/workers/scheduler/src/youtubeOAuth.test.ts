@@ -303,8 +303,13 @@ describe("handleYouTubeOAuthCallback", () => {
     expect(requests.some((r) => r.url.includes("/rest/v1/youtube_oauth_tokens"))).toBe(false);
   });
 
-  it("keeps the YouTube error reason when channel verification fails for another reason", async () => {
-    const { fetchImpl } = stubFetch({
+  it("maps 403 insufficientPermissions to the reconnect error (2026-12-01)", async () => {
+    // Live failure: the channel EXISTED, but the token carried only
+    // the youtube.upload scope, so channels.list(mine=true) answered
+    // 403 insufficientPermissions. That is a scope problem, not a
+    // missing channel — the user must reconnect so Google grants
+    // youtube.readonly too. Regression test for the v0.2.0 fix.
+    const { fetchImpl, requests } = stubFetch({
       channelsStatus: 403,
       channelsError: {
         error: {
@@ -318,10 +323,32 @@ describe("handleYouTubeOAuthCallback", () => {
       { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
       fetchImpl,
     );
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("insufficient_youtube_scope");
+    expect(String(res.body.error)).toContain("Connect YouTube again");
+    // Nothing is stored for a failed verification.
+    expect(requests.some((r) => r.url.includes("/rest/v1/youtube_oauth_tokens"))).toBe(false);
+  });
+
+  it("keeps the YouTube error reason when channel verification fails for another reason", async () => {
+    const { fetchImpl } = stubFetch({
+      channelsStatus: 403,
+      channelsError: {
+        error: {
+          code: 403,
+          errors: [{ reason: "quotaExceeded" }],
+        },
+      },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
     expect(res.status).toBe(502);
     expect(res.body.code).toBe("channel_verify_failed");
     expect(String(res.body.error)).toContain("403");
-    expect(String(res.body.error)).toContain("insufficientPermissions");
+    expect(String(res.body.error)).toContain("quotaExceeded");
   });
 
   it("fails closed when the Worker secrets are missing (500)", async () => {
