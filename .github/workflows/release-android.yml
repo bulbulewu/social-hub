@@ -54,9 +54,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Restore google-services.json (FCM push, optional)
-        if: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
+        # NOTE: do NOT use secrets.* in an `if:` expression — GitHub
+        # rejects the run at load time with "Unrecognized named-value:
+        # 'secrets'" (0 jobs, instant failure). Check emptiness in shell.
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          echo "${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}" | base64 -d > apps/android/android/app/google-services.json
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then echo "No google-services.json secret set, push notifications disabled"; exit 0; fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > apps/android/android/app/google-services.json
 
       - name: Build the web app and sync into the native project
         run: pnpm --filter @social-hub/android build
