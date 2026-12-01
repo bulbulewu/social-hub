@@ -20,6 +20,7 @@ import {
   type DemoUser,
   type DemoWorkspace,
 } from "./demo";
+import { createLiveWorkspace, type WorkspaceDb } from "./workspaces";
 
 export interface Workspace {
   id: string;
@@ -45,7 +46,11 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<string | null>;
   signInWithGoogle: () => Promise<string | null>;
   signOut: () => Promise<void>;
-  createWorkspace: (name: string) => void;
+  // Creates a workspace. Returns null on success, or an error code the
+  // UI must show — in live mode a failed Supabase write is NEVER
+  // reported as success with a local-only workspace (that bug made
+  // workspaces vanish on reload, 2026-11-30).
+  createWorkspace: (name: string) => Promise<string | null>;
   switchWorkspace: (id: string) => void;
   inviteMember: (email: string, role: Member["role"]) => string | null;
 }
@@ -210,52 +215,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const createWorkspace = useCallback(
-    (name: string) => {
+    async (name: string): Promise<string | null> => {
       if (appMode === "demo") {
         const ws: DemoWorkspace = { id: newId("ws"), name, role: "owner" };
         const next = [...loadDemoWorkspaces(), ws];
         saveDemoWorkspaces(next);
         setWorkspaces(next.map(demoWorkspaceToWorkspace));
         setCurrentWorkspaceId(ws.id);
-        return;
+        return null;
       }
       // Live mode: insert a real workspace row + the creator's owner
-      // membership, so posts (UUID FKs) can reference it. On any error
-      // fall back to a local entry so the UI never blocks — but note a
-      // local-only workspace cannot store posts in Supabase.
+      // membership (see lib/workspaces.ts — the id is generated on the
+      // client and the insert uses NO .select(), because the SELECT RLS
+      // policy hides the row until the membership exists). Any failure
+      // is returned as an error — never a local-only workspace.
       if (isSupabaseConfigured && supabase && user) {
         const userId = user.id;
         const userEmail = user.email;
-        void (async () => {
-          const { data, error } = await supabase
-            .from("workspaces")
-            .insert({ name, created_by: userId })
-            .select("id")
-            .single();
-          if (error || !data) {
-            const ws: Workspace = { id: newId("ws"), name, role: "owner" };
-            setWorkspaces((prev) => [...prev, ws]);
-            setCurrentWorkspaceId(ws.id);
-            return;
-          }
-          const wsId = (data as { id: string }).id;
-          await supabase
-            .from("workspace_members")
-            .insert({ workspace_id: wsId, user_id: userId, role: "owner" });
-          const ws: Workspace = { id: wsId, name, role: "owner" };
-          setWorkspaces((prev) => [...prev, ws]);
-          setCurrentWorkspaceId(wsId);
-          setMembers((prev) =>
-            prev.some((m) => m.email === userEmail && m.role === "owner")
-              ? prev
-              : [...prev, { id: newId("member"), email: userEmail, role: "owner", status: "active" }],
-          );
-        })();
-        return;
+        const res = await createLiveWorkspace(supabase as unknown as WorkspaceDb, {
+          userId,
+          name,
+        });
+        if (!res.ok) return res.error;
+        const ws = res.workspace;
+        setWorkspaces((prev) => [...prev, ws]);
+        setCurrentWorkspaceId(ws.id);
+        setMembers((prev) =>
+          prev.some((m) => m.email === userEmail && m.role === "owner")
+            ? prev
+            : [...prev, { id: newId("member"), email: userEmail, role: "owner", status: "active" }],
+        );
+        return null;
       }
-      const ws: Workspace = { id: newId("ws"), name, role: "owner" };
-      setWorkspaces((prev) => [...prev, ws]);
-      setCurrentWorkspaceId(ws.id);
+      return "workspace-insert-failed";
     },
     [user],
   );

@@ -45,10 +45,47 @@ interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
+}
+
+// CORS — the web app POSTs to this Worker cross-origin
+// (vercel.app -> workers.dev) with Content-Type: application/json and
+// an Authorization header, so the browser sends a preflight OPTIONS.
+// Without these headers the preflight fails and fetch throws, which
+// the web app reports as a bare "network" error (bug 2026-11-30:
+// the YouTube callback died this way even though the Worker was live).
+// Only the app's own origins are ever reflected; anything else gets
+// no Access-Control-Allow-Origin header.
+const ALLOWED_ORIGINS = new Set([
+  "https://social-hub-murex-psi.vercel.app",
+  "http://localhost:3000",
+  "http://localhost:5173",
+]);
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("Origin");
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return {};
+  return { "Access-Control-Allow-Origin": origin, Vary: "Origin" };
+}
+
+function corsPreflight(request: Request): Response | null {
+  if (request.method !== "OPTIONS") return null;
+  const cors = corsHeaders(request);
+  if (!cors["Access-Control-Allow-Origin"]) {
+    return new Response(null, { status: 204 });
+  }
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...cors,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Max-Age": "86400",
+    },
   });
 }
 
@@ -137,6 +174,10 @@ export default {
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const cors = corsHeaders(request);
+    // CORS preflight for the browser (see corsPreflight above).
+    const preflight = corsPreflight(request);
+    if (preflight) return preflight;
     // YouTube OAuth callback (web app posts the ?code= here with the
     // user's Supabase JWT — see youtubeOAuth.ts). The refresh token is
     // stored server-side and never returned to the browser.
@@ -145,7 +186,7 @@ export default {
       try {
         body = await request.json();
       } catch {
-        return json({ error: "invalid JSON body" }, 400);
+        return json({ error: "invalid JSON body" }, 400, cors);
       }
       const { code, workspaceId } = (body ?? {}) as {
         code?: unknown;
@@ -157,36 +198,37 @@ export default {
         typeof workspaceId !== "string" ||
         !workspaceId
       ) {
-        return json({ error: "code and workspaceId are required" }, 400);
+        return json({ error: "code and workspaceId are required" }, 400, cors);
       }
       const result = await handleYouTubeOAuthCallback(env, {
         code,
         workspaceId,
         authHeader: request.headers.get("Authorization"),
       });
-      return json(result.body, result.status);
+      return json(result.body, result.status, cors);
     }
     if (request.method !== "POST" || url.pathname !== "/run") {
-      return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404);
+      return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404, cors);
     }
     if (env.SCHEDULER_SECRET) {
       const auth = request.headers.get("Authorization") ?? "";
       if (auth !== `Bearer ${env.SCHEDULER_SECRET}`) {
-        return json({ error: "unauthorized" }, 401);
+        return json({ error: "unauthorized" }, 401, cors);
       }
     } else if (url.searchParams.get("dry_run") !== "1") {
       // No secret configured: only dry runs are allowed, so a live run
       // can never be triggered by anyone who finds the URL. (Phase 9
       // security fix — see docs/SECURITY.md.)
-      return json({ error: "SCHEDULER_SECRET is not configured — only ?dry_run=1 is allowed" }, 401);
+      return json({ error: "SCHEDULER_SECRET is not configured — only ?dry_run=1 is allowed" }, 401, cors);
     }
     try {
       const report = await runOnce(env, url.searchParams.get("dry_run") === "1");
-      return json(report);
+      return json(report, 200, cors);
     } catch (err) {
       return json(
         { error: err instanceof Error ? err.message : "scheduler failed" },
         500,
+        cors,
       );
     }
   },

@@ -938,6 +938,68 @@
       accept the Google consent screen (youtube.upload), then approve
       a private test upload to prove a real publish.
 
+## Live-bug fixes — workspace persistence + YouTube callback CORS (2026-11-30)
+
+Browser test on production (signed in as vo3bulbul03@gmail.com) found
+two bugs; both are fixed here (commit after this section) but need a
+push + Worker redeploy + migration 0007 to go live (see "Next" below).
+
+- **Bug 1 — workspace creation did not persist.** The UI said
+  "ওয়ার্কস্পেস তৈরি হয়েছে।" and enabled Connect YouTube, but after
+  any reload Settings showed "ওয়ার্কস্পেস: —". Root cause:
+  `apps/web/src/lib/auth.tsx` did
+  `.insert({ name, created_by }).select("id").single()` on
+  `workspaces`. PostgREST applies the SELECT RLS policy to the rows
+  an INSERT returns, and before the membership row exists
+  `workspaces_select_member` (`is_workspace_member(id)`) is false for
+  the new row — so the select returned 0 rows, `.single()` errored,
+  and the code silently fell back to a local-only `ws_...` workspace
+  (the row sat orphaned in the DB, invisible to its creator).
+  Fix: new `apps/web/src/lib/workspaces.ts` — the UUID is generated
+  on the client (`crypto.randomUUID()`), inserted explicitly with NO
+  `.select()`, then the owner membership is inserted; any failure is
+  returned as an error and never a fake local workspace.
+  `createWorkspace` is now `async (name) => Promise<string | null>`
+  and `CreateWorkspaceModal` shows the new `workspace.createFailed`
+  string instead of "created" when the write fails. Regression tests:
+  `apps/web/src/lib/workspaces.test.ts` (4 tests — the fake client's
+  insert builder deliberately has NO `.select` method, so any return
+  to select-after-insert throws). The web app now has its own vitest
+  runner (`vitest ^5.1.2`, `pnpm --filter @social-hub/web test`).
+- **Bug 2 — YouTube callback failed with "network".** Google consent
+  completed, but `/auth/youtube/callback` showed "যুক্ত করা যায়নি".
+  Root cause: the scheduler Worker had NO CORS handling. The web app
+  POSTs cross-origin (vercel.app → workers.dev) with
+  `Content-Type: application/json` + `Authorization`, so the browser
+  sends a preflight OPTIONS — which got a 404 with no
+  `Access-Control-Allow-Origin`, the browser blocked the fetch, and
+  `exchangeYouTubeCode` returned `{ error: "network" }`. Fix:
+  `backend/workers/scheduler/src/index.ts` now answers OPTIONS
+  preflights and attaches `Access-Control-Allow-Origin` (origin
+  allowlist: the production Vercel URL + localhost:3000/5173 for dev)
+  to every fetch response. Regression tests: 4 new CORS tests in
+  `backend/workers/scheduler/src/index.test.ts` (allowed-origin
+  preflight, unknown-origin preflight, ACAO on the callback POST,
+  no ACAO for unknown origins).
+- **Bug 1 also broke Bug 2's next step:** the `state` workspace id
+  would have been a local-only `ws_...` id, and the Worker's
+  membership check would have 403'd. Both fixes are needed for a
+  successful connect.
+- **Migration 0007** (`backend/supabase/migrations/0007_creator_can_read_own_workspace.sql`):
+  `workspaces_select_member` now also allows `created_by = auth.uid()`
+  — a creator can read the row they just created before the
+  membership exists (defense in depth for the same trap). Membership
+  is still required for everything else. RLS test A6 added in
+  `backend/supabase/tests/rls_tests.sql`.
+- Verification: `pnpm -r test` 317 passed, 1 skipped, 0 failed
+  (was 309; +4 workspace +4 CORS); `pnpm typecheck` 16/16;
+  web build passes; scheduler esbuild bundle passes (55.7 KB).
+- **Note:** each failed workspace creation left an orphan workspace
+  row in the DB (no membership). Clean them with:
+  `delete from public.workspaces where id not in
+  (select workspace_id from public.workspace_members);`
+  (run as service role; harmless — orphans have no members/posts).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty

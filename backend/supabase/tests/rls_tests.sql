@@ -127,6 +127,29 @@ begin
   raise notice 'A5 OK — no plaintext token column; encrypted_token_ref present';
 end $$;
 
+-- A6. Migration 0007: the workspace creator can SELECT the row they
+-- just created (before the membership row exists). Without this, an
+-- insert().select() returns zero rows and the app cannot confirm the
+-- workspace was saved (bug 2026-11-30: workspaces vanished on reload).
+do $$
+declare
+  qual text;
+begin
+  select pg_get_expr(pol.qual, pol.polrelid) into qual
+  from pg_policy pol
+  join pg_class c on c.oid = pol.polrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'workspaces'
+    and pol.polname = 'workspaces_select_member';
+  if qual is null then
+    raise exception 'workspaces_select_member policy missing';
+  end if;
+  if qual not like '%created_by = auth.uid()%' then
+    raise exception 'workspaces_select_member does not let the creator read their own row: %', qual;
+  end if;
+  raise notice 'A6 OK — workspaces_select_member covers the creator (0007)';
+end $$;
+
 -- §B — Behavioural tests (run as user B; every statement must return
 -- 0 rows / fail). Replace the UUIDs with the rows user A created.
 -- Expected result for EACH query: 0 rows. Expected result for each
@@ -143,6 +166,11 @@ end $$;
 -- --   values ('<A-workspace-id>', 'intruder post', '<B-user-id>');
 -- -- B8 update as B (must FAIL / 0 rows affected):
 -- --   update public.posts set body = 'intruder' where id = '<A-post-id>';
+-- -- B9 creator read (migration 0007, run as A right after creating a
+-- -- workspace but BEFORE inserting the membership row): the creator
+-- -- must see their own row — select returns 1 row. As user B the
+-- -- same select must still return 0 rows (B2 above).
+-- --   select * from public.workspaces where id = '<A-workspace-id>';
 --
 -- One SQL test per table (B1–B6) + write tests (B7–B8) = coverage for all
 -- 6 tables. DONE WHEN (Prompt 1.2): two test users cannot read each

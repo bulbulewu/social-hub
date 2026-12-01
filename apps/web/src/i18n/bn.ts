@@ -61,6 +61,7 @@ export const bn = {
     namePlaceholder: "যেমন: আমার দোকান",
     create: "ওয়ার্কস্পেস তৈরি করুন",
     created: "ওয়ার্কস্পেস তৈরি হয়েছে।",
+    createFailed: "ওয়ার্কস্পেস তৈরি করা যায়নি — আবার চেষ্টা করুন।",
     inviteTitle: "সদস্য আমন্ত্রণ",
     inviteSubtitle: "ইমেইলে আমন্ত্রণ পাঠান ও ভূমিকা বেছে দিন।",
     inviteEmail: "সদস্যের ইমেইল",

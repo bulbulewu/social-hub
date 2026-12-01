@@ -377,3 +377,67 @@ describe("Worker fetch — POST /oauth/youtube/callback", () => {
     expect((await worker.fetch(badBody, ENV)).status).toBe(400);
   });
 });
+
+describe("Worker fetch — CORS (YouTube callback, bug 2026-11-30)", () => {
+  const PROD_ORIGIN = "https://social-hub-murex-psi.vercel.app";
+
+  it("answers the browser preflight OPTIONS for the app origin", async () => {
+    const req = new Request("https://worker.test/oauth/youtube/callback", {
+      method: "OPTIONS",
+      headers: {
+        Origin: PROD_ORIGIN,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Content-Type, Authorization",
+      },
+    });
+    const res = await worker.fetch(req, ENV);
+    expect(res.status).toBe(204);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(PROD_ORIGIN);
+    expect(res.headers.get("Access-Control-Allow-Methods")).toContain("POST");
+    expect(res.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
+  });
+
+  it("does not reflect an unknown origin in the preflight", async () => {
+    const req = new Request("https://worker.test/oauth/youtube/callback", {
+      method: "OPTIONS",
+      headers: { Origin: "https://evil.example.invalid" },
+    });
+    const res = await worker.fetch(req, ENV);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("attaches Access-Control-Allow-Origin to the callback POST response", async () => {
+    const h = new Harness();
+    vi.stubGlobal("fetch", h.fetchImpl);
+    const req = new Request("https://worker.test/oauth/youtube/callback", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer good-jwt",
+        Origin: PROD_ORIGIN,
+      },
+      body: JSON.stringify({ code: "good-code", workspaceId: "ws_1" }),
+    });
+    const res = await worker.fetch(req, ENV);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(PROD_ORIGIN);
+    expect(res.headers.get("Vary")).toBe("Origin");
+  });
+
+  it("sends no Access-Control-Allow-Origin to an unknown origin", async () => {
+    const h = new Harness();
+    vi.stubGlobal("fetch", h.fetchImpl);
+    const req = new Request("https://worker.test/oauth/youtube/callback", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer good-jwt",
+        Origin: "https://evil.example.invalid",
+      },
+      body: JSON.stringify({ code: "good-code", workspaceId: "ws_1" }),
+    });
+    const res = await worker.fetch(req, ENV);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+});

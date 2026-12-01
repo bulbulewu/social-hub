@@ -197,6 +197,8 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
   const { createWorkspace } = useAuth();
   const [name, setName] = useState("");
   const [done, setDone] = useState(false);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
   return (
     <Modal title={strings.workspace.createTitle} onClose={onClose}>
       {done ? (
@@ -205,15 +207,30 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!name.trim()) return;
-            createWorkspace(name.trim());
-            setDone(true);
-            window.setTimeout(onClose, 900);
+            if (!name.trim() || busy) return;
+            setBusy(true);
+            setError(false);
+            void createWorkspace(name.trim()).then((err) => {
+              setBusy(false);
+              if (err) {
+                // Live write failed — say so and stay open. Never show
+                // "created" for a workspace that was not saved.
+                setError(true);
+                return;
+              }
+              setDone(true);
+              window.setTimeout(onClose, 900);
+            });
           }}
         >
           <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
             {strings.workspace.createSubtitle}
           </p>
+          {error && (
+            <p role="alert" className="mb-3 text-sm font-medium text-red-700 dark:text-red-300">
+              {strings.workspace.createFailed}
+            </p>
+          )}
           <label htmlFor="ws-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
             {strings.workspace.name}
           </label>
@@ -235,7 +252,7 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="submit"
-              disabled={!name.trim()}
+              disabled={!name.trim() || busy}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {strings.workspace.create}

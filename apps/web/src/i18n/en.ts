@@ -61,6 +61,7 @@ export const en: Strings = {
     namePlaceholder: "e.g. My Shop",
     create: "Create workspace",
     created: "Workspace created.",
+    createFailed: "Could not create the workspace — please try again.",
     inviteTitle: "Invite member",
     inviteSubtitle: "Send an invite by email and pick a role.",
     inviteEmail: "Member's email",
