@@ -40,6 +40,25 @@ export {
   BrandKitStore,
 } from "./brandkit.js";
 export type { BrandKit, KeyValueStorage } from "./brandkit.js";
+// White-label branding (single-instance): instance brand + per-workspace
+// client branding. No custom domains, no multi-tenant code.
+export {
+  BRAND_PRESET_COLORS,
+  DEFAULT_APP_NAME,
+  DEFAULT_PRIMARY_COLOR,
+  InstanceBrandingStore,
+  MAX_BRAND_NAME_LENGTH,
+  MAX_LOGO_BYTES,
+  WorkspaceBrandingStore,
+  dataUrlByteSize,
+  defaultInstanceBranding,
+  defaultWorkspaceBranding,
+  effectiveBrand,
+  effectiveWorkspaceName,
+  validateInstanceBranding,
+  validateWorkspaceBranding,
+} from "./branding.js";
+export type { EffectiveBrand, InstanceBranding, WorkspaceBranding } from "./branding.js";
 export { EncryptedKeyStore } from "./keystore.js";
 export {
   StockError,
