@@ -20,7 +20,8 @@ export type PlatformId =
   | "telegram"
   | "tumblr"
   | "vk"
-  | "mastodon";
+  | "mastodon"
+  | "vimeo";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -38,6 +39,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "tumblr",
   "vk",
   "mastodon",
+  "vimeo",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -56,6 +58,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   tumblr: "Tumblr",
   vk: "VK",
   mastodon: "Mastodon",
+  vimeo: "Vimeo",
 };
 
 /**
@@ -82,6 +85,7 @@ export const PLATFORM_LIMITS: Record<
   tumblr: { text: 5000, note: "post" },
   vk: { text: 16384, note: "post" },
   mastodon: { text: 500, note: "status" },
+  vimeo: { text: 5000, note: "description" },
 };
 
 export interface ProviderCapabilities {

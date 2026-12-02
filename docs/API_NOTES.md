@@ -34,6 +34,7 @@
 | Tumblr | Tumblr app consumer key/secret (OAuth 2.0) | Free; no review — register at tumblr.com/oauth/apps; 250 posts/day/user |
 | VK | VK app client id/secret (OAuth 2.0) | Free; no review — create an app at vk.com/editapp; offline scope = non-expiring token; 50 wall posts/day |
 | Mastodon | App registered on YOUR instance (client id/secret) + instance domain | Free; no review, no fee — every instance is its own API host; tokens do not expire; 500 chars/status, 4 attachments |
+| Vimeo | Vimeo app client id/secret (OAuth 2.0) | Free to call, but upload access needs Vimeo's approval first; video-only, tus resumable upload |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -208,6 +209,18 @@
 - Limits: text 500 characters by default (each instance sets its own in `GET /api/v2/instance` — the adapter uses 500 as the guard); 4 attachments per status (4 images, or 1 video/gif/audio — never mixed); 300 requests/5 min per account. No view counts exist — `getMetrics()` reports favourites/reblogs/replies and 0 for reach/impressions.
 - Tokens: user tokens do not expire and Mastodon has no refresh endpoint — `refreshToken()` is a no-op; a revoked token needs OAuth again.
 - Sources: official docs https://docs.joinmastodon.org/methods/statuses/ and https://docs.joinmastodon.org/methods/media/ (fetched 2026-12-02), plus 2026 guides checked against them (blog.lots.social, skopx.com, publora.com).
+
+## Vimeo — Vimeo API 3.4
+
+- Host: `https://api.vimeo.com`. Every call pins the version: `Accept: application/vnd.vimeo.*+json;version=3.4`.
+- Endpoints: `GET /me` (account `{uri: "/users/{id}", name, link}`), `POST /me/videos` (`{upload: {approach: "tus", size}, name, description, privacy: {view: "anybody"}}` → `{uri: "/videos/{id}", upload: {upload_link, approach: "tus"}}` — the file is NEVER posted to the REST API), tus `PATCH {upload_link}` (`Tus-Resumable: 1.0.0`, `Upload-Offset`, `Content-Type: application/offset+octet-stream`, body = video bytes), tus `HEAD {upload_link}` (`Tus-Resumable: 1.0.0` → `Upload-Offset` / `Upload-Length` headers confirm the received bytes), `PATCH /videos/{video_id}` (metadata edits, scope `edit`), `GET /videos/{video_id}` (video `{stats: {plays}, metadata: {connections: {likes: {total}, comments: {total}}}}`).
+- Upload flow (documented): create the video object → transfer bytes to the tus link (resumable — an interrupted transfer continues from the confirmed offset instead of restarting) → verify via HEAD that every byte arrived. The adapter sends one PATCH from offset 0 (the file is already in memory) and refuses a partial upload.
+- OAuth: authorize `https://api.vimeo.com/oauth/authorize` (`response_type=code`, `client_id`, `redirect_uri`, `scope` space-separated, `state`); token exchange `POST https://api.vimeo.com/oauth/access_token` with HTTP Basic auth (`client_id:client_secret`), form-encoded `grant_type=authorization_code`. Vimeo access tokens do NOT expire and there is no refresh token — `refreshToken()` is a no-op. A personal access token (same scopes, from the developer dashboard) also works for a single owner's automation.
+- Scopes and why: `public` (public data), `private` (nonpublic account/video data), `upload` (create + transfer a video), `edit` (metadata), `stats` (plays). `video_files` (direct file links) needs a Professional+ plan and is NOT requested.
+- Gate: the API is free to call, but a new app must request upload access in its settings before the API accepts uploads (Vimeo approves it — can take a few days). Flagged `audit-required` for that approval step.
+- Limits: video-only — one video per post; text-only/image-only posts are rejected with a validation error. Description is guarded at 5,000 characters in the Composer (same guard as YouTube's documented description limit — not a Vimeo API limit). No native scheduling — the Social Hub scheduler publishes at the due time.
+- Metrics: `stats.plays` (reported as both reach and impressions, like YouTube views), likes/comments from `metadata.connections`; shares are 0 (no endpoint).
+- Sources: official docs https://developer.vimeo.com (API 3.4 reference, upload guide "Working with Video Uploads") via the endpoint table at https://www.bollardai.com/resources/vimeo + https://help.vimeo.com/hc/en-us/articles/12427702539665-How-to-upload-videos-from-a-server (checked 2026-12-02).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

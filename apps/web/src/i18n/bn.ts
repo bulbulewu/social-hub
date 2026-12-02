@@ -701,6 +701,11 @@ export const bn = {
         "OAuth 2.0-এ read:accounts + write:statuses + write:media স্কোপ নিন — টোকেনের মেয়াদ শেষ হয় না।",
         "ইনস্ট্যান্সের ডোমেইন + Client ID/Secret Worker secret-এ বসান — পোস্ট ৫০০ অক্ষর, ছবি সর্বোচ্চ ৪টি (বা ১টি ভিডিও); scheduled_at দিয়ে নেটিভ শিডিউল হয়।",
       ],
+      vimeo: [
+        "developer.vimeo.com-এ নিজের অ্যাপ বানান (Client ID/Secret পাবেন)।",
+        "অ্যাপ সেটিংসে upload access-এর অনুমোদন চান — অনুমোদন না পেলে API আপলোড নেবে না (কয়েক দিন লাগতে পারে)।",
+        "OAuth 2.0-এ public + private + upload + edit + stats স্কোপ নিন; Client ID/Secret Worker secret-এ বসান — শুধু ভিডিও পোস্ট হয় (এক পোস্টে ১টি ভিডিও), আপলোড tus resumable প্রোটোকলে।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

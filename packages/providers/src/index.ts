@@ -138,6 +138,16 @@ export {
   MASTODON_TEXT_LIMIT,
   MASTODON_MEDIA_MAX,
 } from "./mastodon";
+export { VimeoProvider } from "./vimeo";
+export type { VimeoProviderOptions } from "./vimeo";
+export {
+  VIMEO_API_BASE,
+  VIMEO_OAUTH_URL,
+  VIMEO_TOKEN_URL,
+  VIMEO_SCOPES,
+  VIMEO_ACCEPT,
+  VIMEO_DESCRIPTION_LIMIT,
+} from "./vimeo";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

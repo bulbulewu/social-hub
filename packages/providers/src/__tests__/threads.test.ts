@@ -218,6 +218,7 @@ describe("Threads registry + access", () => {
       "tumblr",
       "vk",
       "mastodon",
+      "vimeo",
     ]);
     const p = registry.get("threads") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

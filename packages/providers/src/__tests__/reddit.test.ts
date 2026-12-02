@@ -226,6 +226,7 @@ describe("Reddit registry + access", () => {
       "tumblr",
       "vk",
       "mastodon",
+      "vimeo",
     ]);
     const p = registry.get("reddit") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

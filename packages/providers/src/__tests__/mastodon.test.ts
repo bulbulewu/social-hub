@@ -262,6 +262,7 @@ describe("Mastodon registry + access", () => {
       "tumblr",
       "vk",
       "mastodon",
+      "vimeo",
     ]);
     const p = registry.get("mastodon") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

@@ -46,6 +46,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   tumblr: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
   vk: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
   mastodon: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
+  vimeo: { text: false, image: false, video: true, carousel: false, schedulingNative: false },
 };
 
 export type MockBehavior =

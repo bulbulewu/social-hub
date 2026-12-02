@@ -152,6 +152,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free and federated — no developer program, no app review, no fee. Register the app on YOUR instance (POST /api/v1/apps), then OAuth with the instance domain. Tokens do not expire. Limit: 500 characters/status (per instance), 4 attachments (4 images, or 1 video — never mixed); native scheduling via scheduled_at.",
   },
+  vimeo: {
+    id: "vimeo",
+    accessLevel: "audit-required",
+    requiresPaidOrAudit: true,
+    scopes: ["public", "private", "upload", "edit", "stats"],
+    setupPortal: "Vimeo Developer — your own app (developer.vimeo.com)",
+    gateNote:
+      "Free to call, but your app needs Vimeo's upload-access approval before the API accepts uploads (request it in the app settings — approval can take a few days). Uploads use the tus resumable protocol; the video_files scope (direct file links, Professional+ plan) is not requested. Video-only: one video per post, no text/image posts.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

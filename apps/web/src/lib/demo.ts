@@ -116,6 +116,7 @@ export const DEMO_PLATFORMS = [
   "tumblr",
   "vk",
   "mastodon",
+  "vimeo",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -136,6 +137,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   tumblr: "Tumblr",
   vk: "VK",
   mastodon: "Mastodon",
+  vimeo: "Vimeo",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

@@ -703,6 +703,11 @@ export const en: Strings = {
         "Request the read:accounts + write:statuses + write:media scopes in OAuth 2.0 — tokens do not expire.",
         "Put the instance domain + Client ID/Secret in Worker secrets — posts are 500 characters, up to 4 images (or 1 video); scheduled_at gives native scheduling.",
       ],
+      vimeo: [
+        "Create your own app at developer.vimeo.com (you get a Client ID/Secret).",
+        "Request upload access approval in the app settings — the API refuses uploads until Vimeo approves it (can take a few days).",
+        "Request the public + private + upload + edit + stats scopes in OAuth 2.0; put the Client ID/Secret in Worker secrets — video-only (one video per post), uploads use the tus resumable protocol.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

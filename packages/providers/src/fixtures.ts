@@ -734,6 +734,60 @@ function mastodonRules(): FixtureRule[] {
   ];
 }
 
+function vimeoRules(): FixtureRule[] {
+  // The HEAD check must report the size the create call declared, so
+  // the fixture remembers it from the POST /me/videos body.
+  let uploadSize = 0;
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/me") && !u.includes("/videos"),
+      () =>
+        cannedResponse(200, {
+          uri: "/users/demo_vimeo_user_1",
+          name: "Demo User",
+          link: "https://vimeo.com/demo_user",
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/me/videos"),
+      (_u, body) => {
+        const parsed = body ? (JSON.parse(body) as { upload?: { size?: number } }) : {};
+        uploadSize = Number(parsed.upload?.size ?? 0);
+        return cannedResponse(200, {
+          uri: "/videos/demo_vimeo_video_1",
+          name: "Demo video",
+          link: "https://vimeo.com/demo_vimeo_video_1",
+          upload: {
+            status: "in_progress",
+            approach: "tus",
+            upload_link: "https://files.tus.vimeo.com/demo-upload",
+          },
+        });
+      },
+    ),
+    rule(
+      (u, m) => m === "PATCH" && u.includes("files.tus.vimeo.com/demo-upload"),
+      () => cannedResponse(204, ""),
+    ),
+    rule(
+      (u, m) => m === "HEAD" && u.includes("files.tus.vimeo.com/demo-upload"),
+      () => cannedResponse(200, "", { "Upload-Offset": String(uploadSize) }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/videos/demo_vimeo_video_1"),
+      () =>
+        cannedResponse(200, {
+          uri: "/videos/demo_vimeo_video_1",
+          name: "Demo video",
+          stats: { plays: 120 },
+          metadata: {
+            connections: { likes: { total: 9 }, comments: { total: 2 } },
+          },
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -750,6 +804,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   tumblr: tumblrRules(),
   vk: vkRules(),
   mastodon: mastodonRules(),
+  vimeo: vimeoRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */
