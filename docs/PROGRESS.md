@@ -2218,6 +2218,35 @@ token-scraping or third-party wrapper integration.
   re-dispatch. Signing keys + secrets were never reached — the
   build fails before signing, so the new secrets are still
   untested.**
+- **Run 46926729613 FAILED on all 3 OSes (6 Rust compile errors,
+  head 1c802d7):** the capability fix worked (build script passed),
+  but `main.rs` did not compile against current crates (tauri
+  2.13.0, updater 2.14.1, dialog 2.9.0): `generate_context!`
+  panicked — `icons/icon.png` was RGB, not RGBA; `tauri::tray`
+  unresolved — `tray-icon` feature not enabled; no
+  `SingleInstanceExt` in `tauri-plugin-single-instance` 2 (crate
+  exports only `init`/`destroy`); `handle.updater()` returns
+  `Result<Updater>` so `.check()` cannot be called on it;
+  `MessageDialogBuilder::new(handle, …)` expects `Dialog`, not
+  `&AppHandle`; `handle.emit` needs `use tauri::Emitter`.
+  Windows also failed: `icons/icon.ico` was never generated.
+- **Fix round 2 (2026-12-02, head 1c802d7 → this commit):**
+  `Cargo.toml` enables `tray-icon`; `main.rs` drops the bogus
+  `SingleInstanceExt` import, adds `Emitter` + dialog `DialogExt`,
+  unwraps `handle.updater()` before `.check()`, uses
+  `handle.dialog().message(…).title(…).buttons(…).blocking_show()`,
+  and clones the handle for the `on_open_url` move closure (a 7th
+  error, E0505, that only surfaced once `Emitter` was in scope).
+  Icons: `icon.png` converted RGB → RGBA (PIL), `pnpm tauri icon`
+  regenerated the set — `icon.ico` + `icon.icns` now exist.
+  **Local verification: `cargo check` in `apps/desktop/src-tauri`
+  PASSES** (rustup stable 1.100.1 installed in the VM + the CI
+  Linux system deps; resolved versions match CI exactly: tauri
+  2.13.0, updater 2.14.1, dialog 2.9.0). `Cargo.lock` is now
+  committed so CI pins the same versions. `.gitignore` now covers
+  `apps/desktop/src-tauri/target/` + `gen/` (tauri-build output).
+  Re-dispatched `release-desktop.yml` after this commit — run ID
+  and per-OS outcomes in the workstream report.
 
 ## Next
 

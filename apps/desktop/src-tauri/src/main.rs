@@ -13,18 +13,18 @@
 //    PLACEHOLDERS until the GitHub repo + signing key exist — see
 //    docs/PROGRESS.md Phase 4. Never invent a repo URL or a key.
 //
-// NOTE: this file has not been compiled here — this machine has no Rust
-// toolchain (no cargo/rustc). Run `pnpm tauri build` on a PC with Rust
+// NOTE: verified with `cargo check` in this VM (rustup toolchain);
+// `pnpm tauri build` on a PC with Rust also works
 // (see docs/PROGRESS.md for the exact steps).
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     tray::TrayIconBuilder,
-    Manager, WindowEvent,
+    Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_single_instance::SingleInstanceExt;
 use tauri_plugin_updater::UpdaterExt;
 
 const DEEP_LINK_SCHEME: &str = "socialhub";
@@ -55,10 +55,13 @@ fn main() {
             // Deep link: socialhub://auth?code=… → forward to the web app.
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             handle.deep_link().register(DEEP_LINK_SCHEME)?;
+            // Clone for the move closure: on_open_url borrows `handle`
+            // for the call, so the closure cannot move it as well.
+            let deep_link_handle = handle.clone();
             handle.deep_link().on_open_url(move |event| {
                 let urls = event.urls();
                 if let Some(url) = urls.first() {
-                    let _ = handle.emit("deep-link", url.to_string());
+                    let _ = deep_link_handle.emit("deep-link", url.to_string());
                 }
             });
 
@@ -126,32 +129,49 @@ fn main() {
 /// after confirmation, download + install it and restart the app.
 /// `manual` = the user asked from the tray: always report the result.
 async fn check_and_install_update(handle: &tauri::AppHandle, manual: bool) {
-    let Ok(Some(update)) = handle.updater().check().await else {
+    // handle.updater() returns Result<Updater>; check() lives on Updater.
+    let Ok(updater) = handle.updater() else {
         if manual {
-            let _ = handle
-                .notification()
-                .builder()
-                .title("Social Hub")
-                .body("You are on the latest version.")
-                .show();
+            notify_latest(handle);
+        }
+        return;
+    };
+    let Ok(Some(update)) = updater.check().await else {
+        if manual {
+            notify_latest(handle);
         }
         return;
     };
     let version = update.version.clone();
-    let confirmed = tauri_plugin_dialog::MessageDialogBuilder::new(
-        handle,
-        "Update available",
-        format!("Social Hub {version} is available. Install it now?"),
-    )
-    .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
-        "Update now".to_string(),
-        "Later".to_string(),
-    ))
-    .blocking_show();
+    let confirmed = handle
+        .dialog()
+        .message(format!(
+            "Social Hub {version} is available. Install it now?"
+        ))
+        .title("Update available")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Update now".to_string(),
+            "Later".to_string(),
+        ))
+        .blocking_show();
     if !confirmed {
         return;
     }
-    if update.download_and_install(|_chunk_length, _content_length| {}, || {}).await.is_ok() {
+    if update
+        .download_and_install(|_chunk_length, _content_length| {}, || {})
+        .await
+        .is_ok()
+    {
         handle.restart();
     }
+}
+
+/// Tell the user (tray-initiated check only) that no update is available.
+fn notify_latest(handle: &tauri::AppHandle) {
+    let _ = handle
+        .notification()
+        .builder()
+        .title("Social Hub")
+        .body("You are on the latest version.")
+        .show();
 }
