@@ -688,6 +688,11 @@ export const en: Strings = {
         "Make the bot an admin of your channel (with the Post messages right).",
         "Put the bot token + the channel's @username in Worker secrets — no OAuth or audit needed.",
       ],
+      tumblr: [
+        "Create your own app at tumblr.com/oauth/apps (you get a Consumer Key/Secret).",
+        "Request the basic + write + offline_access scopes in OAuth 2.0 (offline_access gives a refresh token).",
+        "Put the Client ID/Secret in Worker secrets — posts go to your first blog (or the configured blog).",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

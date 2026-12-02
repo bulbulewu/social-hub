@@ -544,6 +544,53 @@ function telegramRules(): FixtureRule[] {
   ];
 }
 
+function tumblrRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/v2/user/info"),
+      () =>
+        cannedResponse(200, {
+          meta: { status: 200, msg: "OK" },
+          response: {
+            user: {
+              name: "demo_user",
+              blogs: [
+                { name: "demo-blog", url: "https://demo-blog.tumblr.com/", title: "Demo Blog" },
+              ],
+            },
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/v2/oauth2/token"),
+      () =>
+        cannedResponse(200, {
+          access_token: "demo-token",
+          expires_in: 3600,
+          token_type: "Bearer",
+          scope: "basic write offline_access",
+          refresh_token: "demo-refresh-token",
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/v2/blog/") && u.includes("/notes"),
+      () =>
+        cannedResponse(200, {
+          meta: { status: 200, msg: "OK" },
+          response: { notes: [], total_notes: 12, total_likes: 8, total_reblogs: 3 },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/v2/blog/") && u.includes("/posts"),
+      () =>
+        cannedResponse(201, {
+          meta: { status: 201, msg: "Created" },
+          response: { id: demoId("tumblr", "post_1") },
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -557,6 +604,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   reddit: redditRules(),
   google_business: googleBusinessRules(),
   telegram: telegramRules(),
+  tumblr: tumblrRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

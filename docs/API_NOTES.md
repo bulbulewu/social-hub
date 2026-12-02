@@ -31,6 +31,7 @@
 | Reddit | Reddit app client id/secret (ONLY if already approved) | NEW public Data API access closed 31 Oct 2026; ends March 2027 |
 | Google Business | Google Cloud project + OAuth Client ID/Secret, `business.manage` scope | Free, but Google must approve the project's API access request first (Basic API Access); no per-post metrics endpoint |
 | Telegram | Bot token from @BotFather + channel/chat id (no OAuth, no developer app) | Free; no review — bot must be admin of the channel with Post messages; no post-metrics endpoint |
+| Tumblr | Tumblr app consumer key/secret (OAuth 2.0) | Free; no review — register at tumblr.com/oauth/apps; 250 posts/day/user |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -174,6 +175,17 @@
 - Limits: ~1 message/second per chat, ~30/second across chats; captions truncate at 1,024 chars (the adapter sends any overflow text as a follow-up message). No native scheduling — the Social Hub scheduler publishes at the due time.
 - Metrics: the Bot API has NO method to read a channel post's views/likes — `getMetrics()` returns zeros, never invented numbers.
 - Sources: official docs https://core.telegram.org/bots/api (Bot API 10.5, fetched 2026-12-02), plus 2026 guides checked against it (breakreach.com, posteverywhere.ai, upload-post.com).
+
+## Tumblr — Tumblr API v2 (Neue Post Format)
+
+- Host: `https://api.tumblr.com/v2`. Every response is `{meta: {status, msg}, response: {...}}`; errors also carry `errors: [{title, code}]`. A consistent `User-Agent` header is REQUIRED (the docs say an app using varying values may be suspended) — the adapter sends `SocialHub/0.2.0 (https://social-hub-murex-psi.vercel.app)`.
+- Endpoints: `GET /v2/user/info` (user + their blogs `[{name, url, title}]` — the adapter posts to the first blog by default, or the configured blog; blog identifiers are interchangeable: name, hostname, or UUID), `POST /v2/blog/{blog-identifier}/posts` (NPF create — 201 → `{response: {id}}`, the id is intentionally a STRING), `GET /v2/blog/{blog-identifier}/notes?id={postId}&mode=conversation` (metrics: `total_likes` + `total_reblogs`).
+- Create body (NPF): `{content: [blocks], state, publish_on?, tags?}`. Blocks: `{type: "text", text}`, `{type: "image", media: [{type, identifier}]}`, `{type: "video", media: {type, identifier}}`. States: `published` (default), `queue`, `draft`, `private`, `unapproved`. Native scheduling: `state: "queue"` + `publish_on` (ISO 8601, future) — `publish_on` is ignored unless state is `queue`.
+- Media: the create route accepts multipart/form-data whose FIRST part is the JSON body (`name="json"`, `Content-Type: application/json`) and later parts are the media bytes keyed by the block `identifier`. The adapter fetches the media bytes from the post's media URL server-side and uploads them this way (Tumblr fetches no remote URL for NPF media). The legacy `/post` endpoint (type=photo + `source` URL, type=video + `embed` URL) still exists, but the docs encourage NPF, so the adapter uses NPF.
+- OAuth 2.0 (preferred over OAuth 1.0a for new apps): authorize `https://www.tumblr.com/oauth2/authorize` (`client_id`, `response_type=code`, `scope` space-delimited, `state`, `redirect_uri`); token exchange + refresh `POST /v2/oauth2/token` (form-encoded `grant_type=authorization_code` / `refresh_token` with `client_id` + `client_secret` — NOT Basic auth). Each refresh returns a NEW refresh token — the adapter stores it.
+- Scopes and why: `basic` (reads), `write` (posts), `offline_access` (refresh token).
+- Limits: 250 posts/day per user, 300 calls/minute per IP (per the guides); the docs state no per-post text limit, so the Composer uses 5,000 characters as a guard. No view/reach counts exist — `getMetrics()` reports likes/reblogs from notes and 0 for reach/impressions/comments.
+- Sources: official docs https://www.tumblr.com/docs/en/api/v2 (official source: github.com/tumblr/docs — api.md, fetched 2026-12-02), plus 2026 guides checked against it (copyprogramming.com Tumblr API guides, PyTumblr2/PyTumblr docs).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

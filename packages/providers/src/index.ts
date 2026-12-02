@@ -110,6 +110,16 @@ export {
   TELEGRAM_MEDIA_GROUP_MIN,
   TELEGRAM_MEDIA_GROUP_MAX,
 } from "./telegram";
+export { TumblrProvider, buildTumblrMultipartBody, tumblrMediaType } from "./tumblr";
+export type { TumblrProviderOptions } from "./tumblr";
+export {
+  TUMBLR_API_BASE,
+  TUMBLR_OAUTH_URL,
+  TUMBLR_TOKEN_URL,
+  TUMBLR_SCOPES,
+  TUMBLR_TEXT_LIMIT,
+  TUMBLR_USER_AGENT,
+} from "./tumblr";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

@@ -125,6 +125,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free and open — no developer program, no app review, no OAuth. Create a bot with @BotFather, make it an admin of your channel with Post messages, and store the bot token + channel @username as Worker secrets. Limit: 4,096 characters/message, captions 1,024, albums of 2–10 items.",
   },
+  tumblr: {
+    id: "tumblr",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["basic", "write", "offline_access"],
+    setupPortal: "Tumblr — your own app (tumblr.com/oauth/apps)",
+    gateNote:
+      "Free with your own Tumblr app (consumer key/secret) — register at tumblr.com/oauth/apps, no review. OAuth 2.0 with offline_access gives a refresh token. Limit: 250 posts/day per user; posts go to your first blog (or the configured blog).",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

@@ -125,6 +125,12 @@ export function errorMessageFromBody(body: unknown, fallback: string): string {
     }
     if (typeof b.error_description === "string") return b.error_description;
     if (typeof b.message === "string") return b.message;
+    // Tumblr's error shape: {errors: [{title, code}]}.
+    const errors = b.errors;
+    if (Array.isArray(errors) && errors.length > 0) {
+      const first = errors[0] as Record<string, unknown> | undefined;
+      if (first && typeof first.title === "string") return first.title;
+    }
   }
   return fallback;
 }

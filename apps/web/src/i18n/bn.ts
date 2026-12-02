@@ -686,6 +686,11 @@ export const bn = {
         "বটকে আপনার চ্যানেলের অ্যাডমিন করুন (Post messages অনুমতি সহ)।",
         "বট টোকেন + চ্যানেলের @username Worker secret-এ বসান — কোনো OAuth/অডিট লাগে না।",
       ],
+      tumblr: [
+        "tumblr.com/oauth/apps-এ নিজের অ্যাপ বানান (Consumer Key/Secret পাবেন)।",
+        "OAuth 2.0-এ basic + write + offline_access স্কোপ নিন (offline_access দিলে রিফ্রেশ টোকেন আসে)।",
+        "Client ID/Secret Worker secret-এ বসান — পোস্ট যাবে আপনার প্রথম ব্লগে (বা ঠিক করা ব্লগে)।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

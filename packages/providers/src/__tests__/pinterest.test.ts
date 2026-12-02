@@ -262,6 +262,7 @@ describe("Pinterest registry + access", () => {
       "reddit",
       "google_business",
       "telegram",
+      "tumblr",
     ]);
     const p = registry.get("pinterest") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);
