@@ -169,6 +169,8 @@ describe("ThreadsProvider", () => {
     expect(res.ok).toBe(true);
     const refresh = requests.find((r) => r.url.includes("/refresh_access_token"));
     expect(refresh?.method).toBe("GET");
+    // Token endpoints live on graph.threads.net (the documented host).
+    expect(refresh?.url).toContain("https://graph.threads.net/refresh_access_token");
     expect(refresh?.url).toContain("grant_type=th_refresh_token");
     expect(refresh?.url).toContain("access_token=th-token");
     expect(refresh?.headers.Authorization ?? "").not.toContain("Basic");
@@ -178,6 +180,7 @@ describe("ThreadsProvider", () => {
     const { provider } = live();
     const url = provider.beginOAuth("https://example.invalid/callback", "state_1");
     expect(url).toContain("https://threads.net/oauth/authorize");
+    expect(url).not.toContain("threads.com");
     expect(url).toContain("client_id=th-client-id");
     expect(url).toContain("response_type=code");
     expect(decodeURIComponent(url ?? "")).toContain(
