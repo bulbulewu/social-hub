@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { GEMINI_KEY_URL } from "@social-hub/ai";
+import { BRAND_PRESET_COLORS, MAX_BRAND_NAME_LENGTH, defaultWorkspaceBranding } from "@social-hub/media";
 import { useAi } from "../lib/ai";
+import {
+  clearWorkspaceBranding,
+  loadWorkspaceBranding,
+  readLogoFile,
+  saveWorkspaceBranding,
+  useBranding,
+} from "../lib/branding";
 import {
   PLATFORM_IDS,
   PLATFORM_NAMES,
@@ -83,6 +91,122 @@ export function SettingsPage() {
 
   const { hasKey, loading: aiLoading, saveKey, clearKey, testConnection } = useAi();
   const [geminiKey, setGeminiKey] = useState("");
+
+  // White-label branding (single-instance): the form edits local
+  // state and only writes on Save, so a half-filled form never
+  // changes the header / login screen / PDF brand mid-typing.
+  const { branding, saveBranding, resetBranding, bumpWorkspaceVersion } = useBranding();
+  const [brandName, setBrandName] = useState(branding.appName ?? "");
+  const [brandLogo, setBrandLogo] = useState<string | null>(branding.logoDataUrl);
+  const [brandColor, setBrandColor] = useState(branding.primaryColor);
+  const [brandHide, setBrandHide] = useState(branding.hideSocialHubBranding);
+  const [brandMsg, setBrandMsg] = useState("");
+  const [brandError, setBrandError] = useState("");
+  // Per-workspace client branding for the current workspace.
+  const [wsDisplayName, setWsDisplayName] = useState("");
+  const [wsLogo, setWsLogo] = useState<string | null>(null);
+  const [wsMsg, setWsMsg] = useState("");
+  const [wsError, setWsError] = useState("");
+  useEffect(() => {
+    if (!currentWorkspace) {
+      setWsDisplayName("");
+      setWsLogo(null);
+      return;
+    }
+    const saved = loadWorkspaceBranding(currentWorkspace.id);
+    setWsDisplayName(saved.displayName ?? "");
+    setWsLogo(saved.logoDataUrl);
+  }, [currentWorkspace]);
+
+  const onBrandLogoFile = async (file: File | undefined, forWorkspace: boolean) => {
+    if (!file) return;
+    const res = await readLogoFile(file);
+    if (!res.ok) {
+      if (forWorkspace) {
+        setWsError(
+          res.error === "too-big" ? strings.branding.logoTooBig : strings.branding.logoNotImage,
+        );
+      } else {
+        setBrandError(
+          res.error === "too-big" ? strings.branding.logoTooBig : strings.branding.logoNotImage,
+        );
+      }
+      return;
+    }
+    if (forWorkspace) {
+      setWsLogo(res.dataUrl);
+      setWsError("");
+    } else {
+      setBrandLogo(res.dataUrl);
+      setBrandError("");
+    }
+  };
+
+  const saveBrand = () => {
+    const name = brandName.trim();
+    if (name.length > MAX_BRAND_NAME_LENGTH) {
+      setBrandError(strings.branding.nameTooLong);
+      return;
+    }
+    if (!/^#[0-9a-fA-F]{6}$/.test(brandColor)) {
+      setBrandError(strings.branding.invalidColor);
+      return;
+    }
+    const ok = saveBranding({
+      appName: name || null,
+      logoDataUrl: brandLogo,
+      primaryColor: brandColor,
+      hideSocialHubBranding: brandHide,
+    });
+    if (!ok) {
+      setBrandError(strings.branding.invalidColor);
+      return;
+    }
+    setBrandError("");
+    setBrandMsg(strings.branding.saved);
+  };
+
+  const resetBrand = () => {
+    resetBranding();
+    setBrandName("");
+    setBrandLogo(null);
+    setBrandColor("#2563EB");
+    setBrandHide(false);
+    setBrandError("");
+    setBrandMsg(strings.branding.resetDone);
+  };
+
+  const saveWsBrand = () => {
+    if (!currentWorkspace) return;
+    const name = wsDisplayName.trim();
+    if (name.length > MAX_BRAND_NAME_LENGTH) {
+      setWsError(strings.branding.nameTooLong);
+      return;
+    }
+    try {
+      saveWorkspaceBranding({
+        ...defaultWorkspaceBranding(currentWorkspace.id),
+        displayName: name || null,
+        logoDataUrl: wsLogo,
+      });
+    } catch {
+      setWsError(strings.branding.logoTooBig);
+      return;
+    }
+    bumpWorkspaceVersion();
+    setWsError("");
+    setWsMsg(strings.branding.workspaceSaved);
+  };
+
+  const resetWsBrand = () => {
+    if (!currentWorkspace) return;
+    clearWorkspaceBranding(currentWorkspace.id);
+    setWsDisplayName("");
+    setWsLogo(null);
+    setWsError("");
+    setWsMsg(strings.branding.workspaceReset);
+    bumpWorkspaceVersion();
+  };
   const [geminiMsg, setGeminiMsg] = useState("");
   const [testingGemini, setTestingGemini] = useState(false);
 
@@ -214,6 +338,225 @@ export function SettingsPage() {
             <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
               {inviteMsg}
             </p>
+          )}
+        </div>
+      </Card>
+
+      <Card title={strings.branding.title} subtitle={strings.branding.subtitle}>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          {strings.branding.singleInstanceNote}
+        </p>
+        <div className="mt-3">
+          <label htmlFor="brand-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.branding.appNameLabel}
+          </label>
+          <input
+            id="brand-name"
+            value={brandName}
+            onChange={(e) => setBrandName(e.target.value)}
+            placeholder={strings.branding.appNamePlaceholder}
+            maxLength={MAX_BRAND_NAME_LENGTH}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.branding.appNameHint}</p>
+        </div>
+        <div className="mt-3">
+          <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.branding.logoLabel}
+          </span>
+          {brandLogo && (
+            <img src={brandLogo} alt="" className="mb-2 h-12 w-12 rounded-lg object-contain" />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <label className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+              {strings.branding.logoChoose}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  void onBrandLogoFile(e.target.files?.[0], false);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {brandLogo && (
+              <button
+                type="button"
+                onClick={() => setBrandLogo(null)}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:underline dark:text-red-400"
+              >
+                {strings.branding.logoRemove}
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.branding.logoHint}</p>
+        </div>
+        <div className="mt-3">
+          <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.branding.primaryColorLabel}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {BRAND_PRESET_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setBrandColor(c)}
+                aria-label={c}
+                aria-pressed={brandColor.toLowerCase() === c.toLowerCase()}
+                style={{ backgroundColor: c }}
+                className={`h-8 w-8 rounded-full border-2 ${
+                  brandColor.toLowerCase() === c.toLowerCase()
+                    ? "border-slate-900 dark:border-white"
+                    : "border-transparent"
+                }`}
+              />
+            ))}
+            <input
+              type="color"
+              value={/^#[0-9a-fA-F]{6}$/.test(brandColor) ? brandColor : "#2563EB"}
+              onChange={(e) => setBrandColor(e.target.value)}
+              aria-label={strings.branding.primaryColorLabel}
+              className="h-9 w-12 cursor-pointer rounded-lg border border-slate-300 dark:border-slate-600"
+            />
+            <input
+              value={brandColor}
+              onChange={(e) => setBrandColor(e.target.value)}
+              aria-label={strings.branding.primaryColorLabel}
+              className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 font-mono text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.branding.primaryColorHint}</p>
+        </div>
+        <label className="mt-4 flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+          <input
+            type="checkbox"
+            checked={brandHide}
+            onChange={(e) => setBrandHide(e.target.checked)}
+            className="mt-0.5 h-4 w-4"
+          />
+          <span>
+            <span className="font-medium">{strings.branding.hideLabel}</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              {strings.branding.hideHint}
+            </span>
+          </span>
+        </label>
+        {brandError && (
+          <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+            {brandError}
+          </p>
+        )}
+        {brandMsg && (
+          <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
+            {brandMsg}
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={saveBrand}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {strings.branding.save}
+          </button>
+          <button
+            type="button"
+            onClick={resetBrand}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:underline dark:text-slate-300"
+          >
+            {strings.branding.reset}
+          </button>
+        </div>
+
+        <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.branding.workspaceTitle}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{strings.branding.workspaceSubtitle}</p>
+          {!currentWorkspace ? (
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {strings.branding.workspaceNoWorkspace}
+            </p>
+          ) : (
+            <>
+              <div className="mt-3">
+                <label htmlFor="ws-brand-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {strings.branding.workspaceNameLabel} — {currentWorkspace.name}
+                </label>
+                <input
+                  id="ws-brand-name"
+                  value={wsDisplayName}
+                  onChange={(e) => setWsDisplayName(e.target.value)}
+                  placeholder={strings.branding.workspaceNamePlaceholder}
+                  maxLength={MAX_BRAND_NAME_LENGTH}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {strings.branding.workspaceNameHint}
+                </p>
+              </div>
+              <div className="mt-3">
+                <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {strings.branding.workspaceLogoLabel}
+                </span>
+                {wsLogo && (
+                  <img src={wsLogo} alt="" className="mb-2 h-12 w-12 rounded-lg object-contain" />
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <label className="cursor-pointer rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+                    {strings.branding.logoChoose}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        void onBrandLogoFile(e.target.files?.[0], true);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {wsLogo && (
+                    <button
+                      type="button"
+                      onClick={() => setWsLogo(null)}
+                      className="rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:underline dark:text-red-400"
+                    >
+                      {strings.branding.logoRemove}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {wsError && (
+                <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+                  {wsError}
+                </p>
+              )}
+              {wsMsg && (
+                <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
+                  {wsMsg}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={saveWsBrand}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  {strings.branding.save}
+                </button>
+                <button
+                  type="button"
+                  onClick={resetWsBrand}
+                  className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:underline dark:text-slate-300"
+                >
+                  {strings.branding.reset}
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                {strings.branding.workspaceStoredNote}
+              </p>
+            </>
           )}
         </div>
       </Card>

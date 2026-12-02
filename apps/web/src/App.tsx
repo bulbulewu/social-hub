@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from "./lib/auth";
 import { PostsProvider } from "./lib/posts";
 import { InboxProvider } from "./lib/inbox";
 import { SettingsProvider, useSettings } from "./lib/settings";
+import { BrandingProvider } from "./lib/branding";
 import { UpdateProvider, useUpdates } from "./lib/updates";
 import type { PageId } from "./lib/pages";
 import { Sidebar } from "./components/Sidebar";
@@ -95,6 +96,7 @@ function Shell() {
 export default function App() {
   return (
     <SettingsProvider>
+      <BrandingProvider>
       <AuthProvider>
         <PostsProvider>
           <InboxProvider>
@@ -104,6 +106,7 @@ export default function App() {
           </InboxProvider>
         </PostsProvider>
       </AuthProvider>
+      </BrandingProvider>
     </SettingsProvider>
   );
 }
