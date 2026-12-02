@@ -13,11 +13,12 @@ import {
   demoStockPhotos,
   EncryptedKeyStore,
   getPreset,
-  imagePromptForPreset,
+  IMAGE_ASPECT_RATIOS,
+  imagePromptForRatio,
+  isImageAspectRatio,
   listTemplates,
   loadTemplate,
   newLayerId,
-  presetAspectRatio,
   searchStockPhotos,
   StockError,
   TEMPLATES,
@@ -29,11 +30,12 @@ import {
   type StockPhoto,
   type StockProviderId,
 } from "@social-hub/media";
-import { GeminiError } from "@social-hub/ai";
+import { GeminiError, type ImageAspectRatio } from "@social-hub/ai";
 import { useAuth } from "../lib/auth";
 import { useSettings } from "../lib/settings";
 import { useAi } from "../lib/ai";
 import { newId } from "../lib/demo";
+import { dataUrlByteSize, loadLibraryImages, removeLibraryImage, saveLibraryImage, type LibraryImage } from "../lib/mediaLibrary";
 import { saveStudioExport } from "../lib/studio";
 import { StudioEditor, type StudioExport } from "../components/StudioEditor";
 import type { PageId } from "../lib/pages";
@@ -95,10 +97,19 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
   const [stockBusy, setStockBusy] = useState(false);
   const [imagePrompt, setImagePrompt] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
+  const [imageAspect, setImageAspect] = useState<ImageAspectRatio>("3:4");
+  const [generatedImage, setGeneratedImage] = useState<{
+    dataUrl: string;
+    mimeType: string;
+    prompt: string;
+    aspectRatio: ImageAspectRatio;
+  } | null>(null);
+  const [library, setLibrary] = useState<LibraryImage[]>(() => loadLibraryImages(browserStorage, workspaceId));
 
-  // Reload the Brand Kit when the workspace changes.
+  // Reload the Brand Kit + library when the workspace changes.
   useEffect(() => {
     setBrandKit(brandStore.load(workspaceId));
+    setLibrary(loadLibraryImages(browserStorage, workspaceId));
   }, [brandStore, workspaceId]);
 
   // Check whether a stock key is saved for the chosen provider.
@@ -220,12 +231,18 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     setImageBusy(true);
     setNotice("");
     try {
-      const preset = design?.preset ?? "ig-post";
-      const res = await client.generateImage(imagePromptForPreset(preset, imagePrompt), {
-        aspectRatio: presetAspectRatio(preset),
+      const res = await client.generateImage(imagePromptForRatio(imageAspect, imagePrompt), {
+        aspectRatio: imageAspect,
       });
-      addImageToDesign(res.dataUrl);
-      setNotice(t.imageAddedToDesign);
+      // Preview first — the user chooses what to do with it (design,
+      // library, Composer, download) instead of it silently landing
+      // in a design.
+      setGeneratedImage({
+        dataUrl: res.dataUrl,
+        mimeType: res.mimeType,
+        prompt: imagePrompt.trim(),
+        aspectRatio: imageAspect,
+      });
     } catch (e) {
       if (e instanceof GeminiError) {
         setNotice(
@@ -248,6 +265,52 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
       setImageBusy(false);
     }
   };
+
+  const saveGeneratedToLibrary = () => {
+    if (!generatedImage) return;
+    const next = saveLibraryImage(browserStorage, workspaceId, {
+      name: generatedImage.prompt.slice(0, 60),
+      prompt: generatedImage.prompt,
+      aspectRatio: generatedImage.aspectRatio,
+      mimeType: generatedImage.mimeType,
+      dataUrl: generatedImage.dataUrl,
+    });
+    setLibrary(next);
+    setNotice(t.imageSavedToLibrary);
+  };
+
+  /** Attach an image to the Composer via the Studio handoff. */
+  const attachImageToComposer = (dataUrl: string, name: string) => {
+    const size = dataUrlByteSize(dataUrl);
+    if (size > 2 * 1024 * 1024) {
+      setNotice(t.imageTooBig);
+      return;
+    }
+    saveStudioExport({
+      id: newId("media"),
+      name,
+      kind: "image",
+      size,
+      dataUrl,
+      createdAt: new Date().toISOString(),
+    });
+    setNotice(t.imageAttachedToComposer);
+    onNavigate?.("composer");
+  };
+
+  const deleteLibraryImage = (id: string) => {
+    setLibrary(removeLibraryImage(browserStorage, workspaceId, id));
+    setNotice(t.libraryDeleted);
+  };
+
+  const aspectLabels: Record<ImageAspectRatio, string> = {
+    "1:1": t.imageAspect11,
+    "9:16": t.imageAspect916,
+    "16:9": t.imageAspect169,
+    "4:3": t.imageAspect43,
+    "3:4": t.imageAspect34,
+  };
+  const imageExamples = [t.imageExample1, t.imageExample2, t.imageExample3];
 
   return (
     <div className="space-y-6">
@@ -540,25 +603,146 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
             </button>
           </div>
         ) : (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <input
-              value={imagePrompt}
-              onChange={(e) => setImagePrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void runImageGen();
-              }}
-              placeholder={t.promptPlaceholder}
-              aria-label={t.prompt}
-              className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+          <div className="mt-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-slate-500 dark:text-slate-400">{t.imageExamples}</span>
+              {imageExamples.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => setImagePrompt(example)}
+                  className="rounded-full border border-slate-300 px-3 py-1 text-xs font-medium hover:border-blue-500 dark:border-slate-600"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={imagePrompt}
+                onChange={(e) => setImagePrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void runImageGen();
+                }}
+                placeholder={t.promptPlaceholder}
+                aria-label={t.prompt}
+                className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+              />
+              <select
+                value={imageAspect}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (isImageAspectRatio(v)) setImageAspect(v);
+                }}
+                aria-label={t.imageAspect}
+                className="rounded-lg border border-slate-300 px-2 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+              >
+                {IMAGE_ASPECT_RATIOS.map((r) => (
+                  <option key={r} value={r}>
+                    {aspectLabels[r]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void runImageGen()}
+                disabled={imageBusy || !imagePrompt.trim()}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {imageBusy ? t.generating : t.generate}
+              </button>
+            </div>
+          </div>
+        )}
+        {generatedImage && (
+          <div className="mt-4">
+            <h3 className="mb-2 text-sm font-medium">{t.imageGenerated}</h3>
+            <img
+              src={generatedImage.dataUrl}
+              alt={generatedImage.prompt}
+              className="max-h-96 w-auto max-w-full rounded-xl border border-slate-200 dark:border-slate-700"
             />
-            <button
-              type="button"
-              onClick={() => void runImageGen()}
-              disabled={imageBusy || !imagePrompt.trim()}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {imageBusy ? t.generating : t.generate}
-            </button>
+            <p className="mt-2 text-xs text-slate-500">
+              {generatedImage.prompt} · {generatedImage.aspectRatio}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  addImageToDesign(generatedImage.dataUrl);
+                  setNotice(t.imageAddedToDesign);
+                }}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600"
+              >
+                {t.addToDesign}
+              </button>
+              <button
+                type="button"
+                onClick={saveGeneratedToLibrary}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600"
+              >
+                {t.imageSaveToLibrary}
+              </button>
+              <button
+                type="button"
+                onClick={() => attachImageToComposer(generatedImage.dataUrl, generatedImage.prompt.slice(0, 60))}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600"
+              >
+                {t.imageAttachToComposer}
+              </button>
+              <a
+                href={generatedImage.dataUrl}
+                download={`social-hub-image-${generatedImage.aspectRatio.replace(":", "x")}.${generatedImage.mimeType === "image/jpeg" ? "jpg" : "png"}`}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium dark:border-slate-600"
+              >
+                {t.imageDownload}
+              </a>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.libraryTitle}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.librarySubtitle}</p>
+        {library.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{t.libraryEmpty}</p>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {library.map((item) => (
+              <figure key={item.id} className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                <img src={item.dataUrl} alt={item.prompt} className="h-40 w-full object-cover" loading="lazy" />
+                <figcaption className="px-2 py-1.5 text-xs text-slate-500">
+                  {item.prompt} · {item.aspectRatio}
+                </figcaption>
+                <div className="flex flex-wrap gap-1 px-2 pb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addImageToDesign(item.dataUrl);
+                      setNotice(t.imageAddedToDesign);
+                    }}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium dark:border-slate-600"
+                  >
+                    {t.addToDesign}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => attachImageToComposer(item.dataUrl, item.name)}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium dark:border-slate-600"
+                  >
+                    {t.imageAttachToComposer}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteLibraryImage(item.id)}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-medium text-red-600 dark:border-slate-600"
+                  >
+                    {t.libraryDelete}
+                  </button>
+                </div>
+              </figure>
+            ))}
           </div>
         )}
       </section>

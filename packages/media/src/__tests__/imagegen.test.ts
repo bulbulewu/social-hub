@@ -1,6 +1,6 @@
 // Image-generation preset mapping tests (Phase 6).
 import { describe, expect, it } from "vitest";
-import { IMAGE_ASPECT_RATIOS, imagePromptForPreset, isImageAspectRatio, presetAspectRatio } from "../imagegen";
+import { IMAGE_ASPECT_RATIOS, imagePromptForPreset, imagePromptForRatio, isImageAspectRatio, presetAspectRatio } from "../imagegen";
 
 describe("IMAGE_ASPECT_RATIOS", () => {
   it("lists the five social shapes, all supported by the image model", () => {
@@ -28,6 +28,13 @@ describe("presetAspectRatio", () => {
     expect(presetAspectRatio("yt-thumb")).toBe("16:9");
     expect(presetAspectRatio("x-post")).toBe("16:9");
     expect(presetAspectRatio("square")).toBe("1:1");
+  });
+
+  it("imagePromptForRatio uses the chosen ratio", () => {
+    const prompt = imagePromptForRatio("16:9", "a tea stall");
+    expect(prompt).toContain("16:9");
+    expect(prompt).toContain("no text in the image");
+    expect(prompt).toContain("a tea stall");
   });
 
   it("imagePromptForPreset includes the ratio and asks for no text", () => {

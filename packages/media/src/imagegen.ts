@@ -34,6 +34,10 @@ export function presetAspectRatio(preset: PresetId): ImageAspectRatio {
 
 /** Suggested prompt prefix so generated images match the design size. */
 export function imagePromptForPreset(preset: PresetId, topic: string): string {
-  const ratio = presetAspectRatio(preset);
+  return imagePromptForRatio(presetAspectRatio(preset), topic);
+}
+
+/** Same prefix, for an explicitly chosen aspect ratio (UI select). */
+export function imagePromptForRatio(ratio: ImageAspectRatio, topic: string): string {
   return `${topic.trim()} (aspect ratio ${ratio}, no text in the image)`;
 }
