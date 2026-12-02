@@ -182,6 +182,37 @@ describe("TumblrProvider", () => {
     expect(tokenReq?.body as string).toContain("client_id=tumb-client");
   });
 
+  it("falls back to the documented 42-minute token lifetime when expires_in is missing", async () => {
+    // The official docs' example token response carries expires_in 2520.
+    const { client } = createRecordingClient((req) => {
+      if (req.url.includes("/v2/oauth2/token")) {
+        return cannedResponse(200, {
+          access_token: "tumb_new",
+          token_type: "Bearer",
+          scope: "basic write offline_access",
+          refresh_token: "tumbr_new",
+        });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new TumblrProvider({
+      http: client,
+      credentials: {
+        accessToken: "tumb_token",
+        refreshToken: "tumbr_token",
+        clientId: "tumb-client",
+        clientSecret: "tumb-secret",
+      },
+      sleep: async () => {},
+    });
+    const before = Date.now();
+    const res = await provider.refreshToken();
+    expect(res.ok).toBe(true);
+    const expiresMs = new Date(res.expiresAt ?? 0).getTime() - before;
+    expect(expiresMs).toBeGreaterThanOrEqual(2520 * 1000 - 1000);
+    expect(expiresMs).toBeLessThanOrEqual(2520 * 1000 + 1000);
+  });
+
   it("beginOAuth returns the Tumblr authorize URL with basic + write + offline_access", async () => {
     const { provider } = live();
     const url = provider.beginOAuth("https://example.invalid/callback", "state_1");
