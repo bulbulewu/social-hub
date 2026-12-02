@@ -2265,6 +2265,27 @@ token-scraping or third-party wrapper integration.
   uses tag `v0.2.0` (existing draft release) on `workflow_dispatch`
   instead of `main`. `cargo check` still passes. Re-dispatched —
   run ID and per-OS outcomes in the workstream report.
+- **Run 46932048646 FAILED on all 3 OSes at the SAME final step
+  (head bc9037a) — the builds themselves are now GREEN:** Windows
+  built MSI + NSIS .exe (signed, `.sig` present), Linux built .deb
+  + .AppImage (signed), macOS built .dmg + .app + .tar.gz (signed)
+  — the `.ico`/`.icns` fix worked. All three then failed in
+  tauri-action's release upload: `Couldn't find release with tag
+  v0.2.0. Creating one.` → `##[error]Resource not accessible by
+  integration` (403 on release creation). **Root cause:**
+  `release-desktop.yml` has NO `permissions:` block, so its
+  `GITHUB_TOKEN` gets the repo default (read-only): a read-only
+  token cannot SEE a draft release via the API (hence "couldn't
+  find") and cannot create one (hence 403). Proof by contrast:
+  `release-android.yml`, `api-watch.yml`, `api-canary.yml` all
+  declare `permissions: contents: write`, and release-android
+  created the v0.2.0 draft + uploaded `app-release.apk` fine.
+  **Fix (NOT applied — 2 CI cycles used up, STOP per workstream
+  cap):** add `permissions:\n  contents: write` to the top of
+  `.github/workflows/release-desktop.yml` (same pattern as the
+  other three workflows), commit, re-dispatch. No code changes
+  needed — the next dispatch should upload all three platforms'
+  signed artifacts to the v0.2.0 draft release.
 
 ## Next
 
