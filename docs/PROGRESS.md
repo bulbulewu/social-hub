@@ -1541,6 +1541,66 @@ fixed in one commit (no version bump):
       build` passes after every platform; Vercel auto-deployed
       each push (Settings now shows 17 platforms).
 
+## PDF analytics export (2026-12-02)
+
+- [x] **PDF analytics export done (2026-12-02, commit 8e3898f).**
+      One-click branded PDF report on the Analytics page, next to
+      the CSV export button: report title + workspace name +
+      period (first–last post date), totals, per-platform stats
+      table (same data the page shows), top posts, best-time
+      summary, page numbers. File name
+      `social-hub-analytics-<workspace-slug>-<YYYYMMDD>.pdf`.
+      **Library — jsPDF 4.2.1** (not pdf-lib): pdf-lib's last
+      release is v1.17.1 (Nov 2021, unmaintained, ~279 open
+      issues); jsPDF is actively maintained (4.0.0 Jan 2026 fixed
+      CVE-2025-68428) and has the simpler imperative text/table
+      API for a report. **Bundle impact:** jsPDF is lazy-loaded
+      (`await import("jspdf")` inside `exportPdfReport`, only on
+      click) — it ships as its own chunk
+      `jspdf.es.min-*.js` **399 kB min / 130 kB gzip**, and the
+      main `index-*.js` chunk contains only the one dynamic-import
+      reference, so the initial load is unchanged. (Raw size is
+      comparable to pdf-lib's ~360 kB; maintenance decided it.)
+      `pnpm-workspace.yaml` gains `allowBuilds: { core-js: false }`
+      — jsPDF 4.x pulls core-js (polyfills only, no native code),
+      and its install script is not needed, same pattern as the
+      existing `canvas: false`.
+      **Code:** `packages/core/src/pdfReport.ts`
+      (`buildPdfReportData`, `latinSafe`, `pdfReportFilename` —
+      pure, no PDF dependency, exported from `@social-hub/core`)
+      + `apps/web/src/lib/pdfExport.ts` (`renderPdfReport` draws
+      the sections with pagination; `exportPdfReport` lazy-loads
+      jsPDF and saves the file; the loader is injectable so tests
+      use a fake). `Analytics.tsx` wires the button next to CSV
+      export (generating state, done/error notes via i18n) and
+      reuses the same `topPosts` memo for the page list and the
+      PDF. All new strings in `i18n/bn.ts` + `en.ts` together
+      (`exportPdf*`, `pdfReportTitle`, `pdfWorkspace`,
+      `pdfPeriod`, `pdfGenerated`, `pdfTotals`, `pdfPostTitle`,
+      `pdfDate`, `pdfBestTimeNone`, `pdfPage`); the old `pdfNote`
+      ("No PDF export yet") is removed. While analytics data is
+      empty the page shows a disabled PDF button with the
+      `exportPdfEmpty` note next to it.
+      **Honest limit:** jsPDF's built-in Helvetica covers Latin-1
+      only, so Bengali workspace/post names render as "?" in the
+      PDF (`latinSafe()`, unit-tested) — the numbers are always
+      exact. Embedding a Bengali font would add ~100+ KB to the
+      lazy chunk for a report whose data is numeric; recorded as
+      a follow-up, not done. No live browser click-through was
+      possible from this VM — verified instead: real jsPDF 4.2.1
+      run in Node produces a valid `%PDF-1.3` file using the same
+      API calls the renderer uses (`text`, `splitTextToSize`,
+      `getNumberOfPages`, `setPage`, `save`), plus the fake-doc
+      render tests.
+- Verification (all run 2026-12-02): full suite **492 passed,
+      1 skipped** (was 481; +7 core pdfReport tests, +4 web
+      pdfExport tests; the skip is the pre-existing Phase 7
+      headless FFmpeg export test); `pnpm typecheck` passes for
+      core + web (run per-package); web production build passes
+      (jsPDF chunk separate, see above); Vercel auto-deploys the
+      push. Remote head was still c39d988 at push time — no
+      rebase needed; tag v0.2.0 untouched, no Worker touched.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
