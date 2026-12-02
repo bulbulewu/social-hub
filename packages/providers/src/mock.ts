@@ -42,6 +42,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   bluesky: { text: true, image: true, video: true, carousel: false, schedulingNative: false },
   reddit: { text: true, image: true, video: true, carousel: false, schedulingNative: false },
   google_business: { text: true, image: true, video: false, carousel: false, schedulingNative: true },
+  telegram: { text: true, image: true, video: true, carousel: true, schedulingNative: false },
 };
 
 export type MockBehavior =

@@ -213,6 +213,7 @@ describe("Google Business registry + access", () => {
       "bluesky",
       "reddit",
       "google_business",
+      "telegram",
     ]);
     const p = registry.get("google_business") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

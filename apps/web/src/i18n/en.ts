@@ -683,6 +683,11 @@ export const en: Strings = {
         "Create an OAuth Client ID with the business.manage scope on the consent screen.",
         "Put the Client ID/Secret in Worker secrets — posts go to your business's first location (or the configured location); photos must be at public URLs.",
       ],
+      telegram: [
+        "In Telegram, send /newbot to @BotFather to create a bot — it answers with the token (never share it).",
+        "Make the bot an admin of your channel (with the Post messages right).",
+        "Put the bot token + the channel's @username in Worker secrets — no OAuth or audit needed.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

@@ -681,6 +681,11 @@ export const bn = {
         "OAuth consent screen-এ business.manage স্কোপ দিয়ে Client ID বানান।",
         "Client ID/Secret Worker secret-এ বসান — পোস্ট যাবে আপনার ব্যবসার প্রথম লোকেশনে (বা ঠিক করা লোকেশনে); ছবি পাবলিক URL হতে হবে।",
       ],
+      telegram: [
+        "Telegram-এ @BotFather-কে /newbot পাঠিয়ে বট বানান — টোকেনটি পাবেন (কাউকে দেবেন না)।",
+        "বটকে আপনার চ্যানেলের অ্যাডমিন করুন (Post messages অনুমতি সহ)।",
+        "বট টোকেন + চ্যানেলের @username Worker secret-এ বসান — কোনো OAuth/অডিট লাগে না।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

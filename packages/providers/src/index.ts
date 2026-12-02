@@ -101,6 +101,15 @@ export {
   GBP_SCOPES,
   GBP_TEXT_LIMIT,
 } from "./googleBusiness";
+export { TelegramProvider } from "./telegram";
+export type { TelegramProviderOptions } from "./telegram";
+export {
+  TELEGRAM_API_BASE,
+  TELEGRAM_TEXT_LIMIT,
+  TELEGRAM_CAPTION_LIMIT,
+  TELEGRAM_MEDIA_GROUP_MIN,
+  TELEGRAM_MEDIA_GROUP_MAX,
+} from "./telegram";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

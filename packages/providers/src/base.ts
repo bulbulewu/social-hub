@@ -64,6 +64,12 @@ export interface ProviderCredentials {
    *  to, e.g. "accounts/123/locations/456". When unset, the adapter
    *  discovers the first account + first location at connect time. */
   locationName?: string;
+  /** Telegram only: the bot token from @BotFather. It goes in the Bot
+   *  API URL path (never an Authorization header), server-side only. */
+  botToken?: string;
+  /** Telegram only: the target chat — "@channelusername" or a numeric
+   *  chat id (private channels are negative, usually starting -100). */
+  chatId?: string;
 }
 
 export interface BaseProviderOptions {

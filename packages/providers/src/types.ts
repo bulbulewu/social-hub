@@ -16,7 +16,8 @@ export type PlatformId =
   | "threads"
   | "bluesky"
   | "reddit"
-  | "google_business";
+  | "google_business"
+  | "telegram";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -30,6 +31,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "bluesky",
   "reddit",
   "google_business",
+  "telegram",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -44,6 +46,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   bluesky: "Bluesky",
   reddit: "Reddit",
   google_business: "Google Business",
+  telegram: "Telegram",
 };
 
 /**
@@ -66,6 +69,7 @@ export const PLATFORM_LIMITS: Record<
   bluesky: { text: 300, note: "post" },
   reddit: { text: 40000, note: "selftext" },
   google_business: { text: 1500, note: "post" },
+  telegram: { text: 4096, note: "message" },
 };
 
 export interface ProviderCapabilities {

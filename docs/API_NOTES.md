@@ -30,6 +30,7 @@
 | Bluesky | Own Bluesky account + app password (no developer app) | Free; no review, no OAuth registration for your own account |
 | Reddit | Reddit app client id/secret (ONLY if already approved) | NEW public Data API access closed 31 Oct 2026; ends March 2027 |
 | Google Business | Google Cloud project + OAuth Client ID/Secret, `business.manage` scope | Free, but Google must approve the project's API access request first (Basic API Access); no per-post metrics endpoint |
+| Telegram | Bot token from @BotFather + channel/chat id (no OAuth, no developer app) | Free; no review — bot must be admin of the channel with Post messages; no post-metrics endpoint |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -163,6 +164,16 @@
 - Access: FREE ("available to registered users at no charge") but Google only shows the Google My Business API in the Cloud console AFTER approving the project's API access request (Basic API Access) — flagged `audit-required` for that approval step. The adapter posts to the first location by default (or the configured `locationName`).
 - Metrics: NO per-post metrics endpoint exists (the Business Profile Performance API is location-level only) — `getMetrics()` returns zeros, never invented numbers.
 - Sources: official docs https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts and https://developers.google.com/my-business/content/posts-data (fetched 2026-12-02), plus 2026 guides checked against them (breakreach.com, upload-post.com, outstand.so, easycoexistence.com).
+
+## Telegram — Telegram Bot API (current: Bot API 10.5, Nov 2026)
+
+- Host: `https://api.telegram.org`. Every call is `https://api.telegram.org/bot<token>/METHOD_NAME` — the bot token goes in the URL path, NOT in an Authorization header. GET and POST both work; parameters go as JSON (except file uploads).
+- Endpoints: `getMe` (bot identity → `{result: {id, is_bot, first_name, username}}`; Bot API 10.5 returns BotFullInfo with the same fields), `sendMessage {chat_id, text}` (text 1–4096 chars after entities parsing), `sendPhoto {chat_id, photo, caption?}` (photo = file_id, HTTP URL Telegram fetches, or multipart upload; ≤10 MB; caption 0–1024 chars), `sendVideo {chat_id, video, caption?}` (same URL rule), `sendMediaGroup {chat_id, media: [{type: "photo"|"video", media, caption?}]}` (album of 2–10 items; caption on the first item only). Each returns the sent Message (`{message_id, chat}`); sendMediaGroup returns an array of Messages.
+- Response envelope: every answer is `{ok: true, result: …}` — and a failure can arrive as HTTP 200 with `{ok: false, error_code, description}`. The adapter checks the envelope, not just the HTTP status, and surfaces the `description` (e.g. "Forbidden: bot was blocked by the user").
+- Auth: NO OAuth, NO developer app, NO review. Create a bot with @BotFather (`/newbot`, username must end in `bot`) → token. Make the bot an admin of the channel with the "Post messages" right (`can_post_messages`). `chat_id` is the channel's `@username` (public) or its numeric id (private, negative, usually starting `-100`). The token does NOT expire; `/token` in @BotFather replaces it. Anyone with the token controls the bot — Worker secret only.
+- Limits: ~1 message/second per chat, ~30/second across chats; captions truncate at 1,024 chars (the adapter sends any overflow text as a follow-up message). No native scheduling — the Social Hub scheduler publishes at the due time.
+- Metrics: the Bot API has NO method to read a channel post's views/likes — `getMetrics()` returns zeros, never invented numbers.
+- Sources: official docs https://core.telegram.org/bots/api (Bot API 10.5, fetched 2026-12-02), plus 2026 guides checked against it (breakreach.com, posteverywhere.ai, upload-post.com).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

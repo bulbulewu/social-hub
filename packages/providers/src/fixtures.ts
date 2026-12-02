@@ -484,6 +484,66 @@ function googleBusinessRules(): FixtureRule[] {
   ];
 }
 
+function telegramRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/getMe"),
+      () =>
+        cannedResponse(200, {
+          ok: true,
+          result: { id: 123456789, is_bot: true, first_name: "Demo Bot", username: "demo_bot" },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/sendMessage"),
+      () =>
+        cannedResponse(200, {
+          ok: true,
+          result: {
+            message_id: 101,
+            chat: { id: -1001234567890, title: "Demo Channel", type: "channel" },
+            text: "demo",
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/sendPhoto"),
+      () =>
+        cannedResponse(200, {
+          ok: true,
+          result: {
+            message_id: 102,
+            chat: { id: -1001234567890, title: "Demo Channel", type: "channel" },
+            caption: "demo",
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/sendVideo"),
+      () =>
+        cannedResponse(200, {
+          ok: true,
+          result: {
+            message_id: 103,
+            chat: { id: -1001234567890, title: "Demo Channel", type: "channel" },
+            caption: "demo",
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/sendMediaGroup"),
+      () =>
+        cannedResponse(200, {
+          ok: true,
+          result: [
+            { message_id: 104, chat: { id: -1001234567890, title: "Demo Channel", type: "channel" } },
+            { message_id: 105, chat: { id: -1001234567890, title: "Demo Channel", type: "channel" } },
+          ],
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -496,6 +556,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   bluesky: blueskyRules(),
   reddit: redditRules(),
   google_business: googleBusinessRules(),
+  telegram: telegramRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

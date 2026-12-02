@@ -116,6 +116,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free, but Google only shows the Google My Business API in the Cloud console after approving the project's API access request (Basic API Access) — request access first, then connect with business.manage. Posts go to one business location (the first found, or the location you configure); photos must be at public URLs.",
   },
+  telegram: {
+    id: "telegram",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["bot-token (no OAuth scopes)"],
+    setupPortal: "Telegram — your own bot from @BotFather (t.me/BotFather)",
+    gateNote:
+      "Free and open — no developer program, no app review, no OAuth. Create a bot with @BotFather, make it an admin of your channel with Post messages, and store the bot token + channel @username as Worker secrets. Limit: 4,096 characters/message, captions 1,024, albums of 2–10 items.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {
