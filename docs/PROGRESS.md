@@ -2287,6 +2287,22 @@ token-scraping or third-party wrapper integration.
   needed — the next dispatch should upload all three platforms'
   signed artifacts to the v0.2.0 draft release.
 
+## Phase 10 finish-up — Drive zip (2026-12-02)
+
+- **Phase 10 Drive zip DONE 2026-12-02 23:29 +06:** clean archive of
+  remote main head `98d4d7d0ba534acb87613abccd42489590f188cb`
+  (`git archive`, tracked files only — verified: no `.env`, no
+  `node_modules`, no keystore/credential files inside; the only
+  "keystore" hits are source files `packages/ai/src/keystore.ts` and
+  `packages/media/src/keystore.ts`, which contain no keys).
+  `~/workspace/social-hub-phase10.zip` — 1,322,627 bytes, 537 files.
+  Uploaded to Drive folder "Viral SM Dashboard automation"
+  (vo3bulbul03@gmail.com), file ID
+  `1FYM-fqmMKrwqQWJheFHdSXu8ZMA1XTNh`, verified by listing:
+  name + size (1,322,627, matches local) + parent
+  `15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ` all confirmed. Tag v0.2.0
+  was NOT moved (still at f922762).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
