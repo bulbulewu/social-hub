@@ -1592,6 +1592,30 @@ fixed in one commit (no version bump):
       API calls the renderer uses (`text`, `splitTextToSize`,
       `getNumberOfPages`, `setPage`, `save`), plus the fake-doc
       render tests.
+- [x] **PDF fully English (2026-12-02, this commit).** The "?"
+      limit above is now fixed — no font embed needed. (1) The
+      filename is always ASCII English: `pdfReportFilename`
+      transliterates the workspace name first ("মজার ধামাকা" →
+      `mojar-dhamaka`), falling back to `social-hub` when the
+      name has no usable characters, so the file is e.g.
+      `social-hub-analytics-mojar-dhamaka-20261202.pdf`. (2) All
+      PDF labels come from the English i18n strings
+      (`Analytics.tsx` passes `en.analytics.*` for the report
+      regardless of the UI language). (3) All drawn text goes
+      through new `toPdfText()` (`packages/core/src/pdfReport.ts`):
+      Bengali is transliterated to Latin
+      (`transliterateBengali` — inherent vowel, virama, vowel
+      signs, anusvara/visarga, Bengali digits; word-final
+      inherent vowel dropped, so "মজার" → "majar" and "টেস্ট" →
+      "test"), common punctuation is normalised to ASCII (en/em
+      dash → `-`, curly quotes → straight), and `latinSafe`
+      remains as the final guard. The on-screen UI is unchanged
+      (still Bengali when that language is selected); only the
+      exported PDF is English. Tests: new `transliterateBengali`
+      / `toPdfText` / filename cases in core, plus web render
+      tests asserting a Bengali workspace + post title draw as
+      "majar dhamaka" / "charjar yuddh" with no "?" and exact
+      numbers.
 - Verification (all run 2026-12-02): full suite **492 passed,
       1 skipped** (was 481; +7 core pdfReport tests, +4 web
       pdfExport tests; the skip is the pre-existing Phase 7
@@ -1983,23 +2007,107 @@ stays as the second, honestly-labelled paid option.
     `WOOCOMMERCE_CONSUMER_KEY`/`WOOCOMMERCE_CONSUMER_SECRET`,
     optional `WOOCOMMERCE_PRODUCT_ID`. Publishes product
     announcements, not social posts; no metrics.
-- **Cross-cutting — going live for POSTING is still a follow-up
-  build (not done here):** no Settings connect flow and no Worker
-  OAuth callback route exists for any of the 11 (only YouTube has
-  `/auth/youtube/callback`); the scheduler's `buildRegistry`
-  still wires YouTube only. Needed before any of these can
-  publish from the app: per-platform callback pages + Worker
+- **Cross-cutting — the connect path is BUILT and MERGED
+  (2026-12-02; was a follow-up, now done in code):** Settings
+  connect flows + per-platform callback pages + Worker OAuth
   exchange endpoints (mirroring `youtubeOAuth.ts`, tokens stored
-  server-side), `buildRegistry` wiring, and a scheduler Worker
-  redeploy. Manual interim path: copy `?code=` from the redirect
-  URL and exchange it once server-side (works for Mastodon/VK/
-  Tumblr/Pinterest; Vimeo PAT and Telegram/Bluesky need no OAuth
-  at all). Proposed callback URLs follow the YouTube pattern:
+  server-side) + `buildRegistry` wiring now exist for all 10
+  platforms (see the two entries below + the merge note after
+  them). What is still NOT done, and needs the parent/user: apply
+  migration 0009 in the Supabase dashboard SQL editor, redeploy
+  the scheduler Worker with the new Worker secrets, and create
+  each platform's developer app / credentials per the playbooks
+  above. No live connect has happened yet — every flow is covered
+  only by mocked tests. Callback URLs follow the YouTube pattern:
   `https://social-hub-murex-psi.vercel.app/auth/<platform>/callback`.
+- **Web-side connect flow for the 10 Phase 10 platforms done
+      (2026-12-02, branch `connect-web-10-platforms`, merged to
+      main 2026-12-02).** `apps/web/src/lib/platformConnect.ts`
+      (authorize-URL builders via each adapter's `beginOAuth`,
+      code-exchange + credential-verify POSTers to the scheduler
+      Worker, contract `POST /oauth/<platform>/callback|verify` +
+      Supabase JWT → `{ok:true, accountName|displayName}` or
+      `{ok:false, error, code}`), generic callback page
+      `apps/web/src/pages/OAuthCallback.tsx` (Tumblr, Pinterest, VK,
+      Vimeo, Google Business, Threads — mirrors YouTubeCallback) with
+      routes in `App.tsx`, Settings cards for all 10 (OAuth Connect
+      buttons; token forms for Telegram/Bluesky/Mastodon/WooCommerce
+      + Vimeo PAT — credentials go only to the Worker, never stored
+      in the browser), i18n in `bn.ts` + `en.ts`, `.env.example`
+      gains the six `VITE_*_CLIENT_ID` names, `docs/API_NOTES.md`
+      gains the connect-flow contract. Reddit deliberately has no
+      connect flow. **Not live-verified:** no real client id or
+      credential exists yet — authorize URLs, exchanges and verifies
+      are covered only by mocked tests (web 57 passed, 18 new);
+      the Worker side of the contract is built in parallel by Worker
+      B. `pnpm -r typecheck` passes; web `build` passes.
 - Verification (2026-12-02): providers **225 passed / 11
   skipped** (11 = live-connect tests, skipped without
   credentials); `pnpm typecheck` passes for providers; remote
   main head f65c850 (harness commits 50076a7, f65c850).
+
+- **Worker side — 10-platform live connect (2026-12-02, branch
+  `connect-worker-10-platforms`, merged to main 2026-12-02; Worker
+  redeploy still pending — see the merge note below).**
+  `backend/workers/scheduler/src/platformOAuth.ts` mirrors
+  `youtubeOAuth.ts`: `POST /oauth/:platform/callback` for the 6 OAuth
+  platforms (Tumblr, Pinterest, VK, Vimeo, Google Business, Threads
+  — code exchange at each platform's CURRENT official token endpoint,
+  verified 2026-12-02, account verified via the profile endpoint,
+  tokens stored server-side) and `POST /oauth/:platform/verify` for
+  the 5 token platforms (Telegram `getMe`, Bluesky `createSession`,
+  Mastodon `verify_credentials`, Vimeo `/me` with a personal access
+  token, WooCommerce `system_status`). New migration
+  `0009_platform_oauth_tokens.sql` (one generic table, RLS on, NO
+  policies — service role only; apply in the Supabase dashboard SQL
+  editor, never from this VM). `buildRegistry` now wires all 10
+  platforms (due-peek first, per-platform connect only when due, a
+  platform that cannot connect stays unregistered so its targets stay
+  pending); YouTube wiring unchanged. Bluesky always refreshes its
+  short-lived JWT before connect; a failed refresh means "reconnect
+  needed", never failed. Rotated refresh tokens (Tumblr, Pinterest,
+  Bluesky) are persisted back to storage (new `currentCredentials`
+  getter on `BaseProvider`). Reddit: NO flow built (no new Data API
+  keys since 2026-10-31). **All tests mocked — no live platform or
+  Supabase call was ever made; no Worker was redeployed.** Scheduler
+  tests 94/94, typecheck passes. Worker secrets are listed in
+  `backend/workers/scheduler/README.md` (names only).
+
+- **Connect flows MERGED to main (2026-12-02).** Branches merged:
+  `connect-web-10-platforms` (`eb5ee59`), `connect-worker-10-platforms`
+  (`be2de21`), `connect-docs-fixes` (`869dffe`, merged as `6b6865f`),
+  plus coordinator commits `75eb782` + `e5d2dc7` + `5234608`.
+  Docs re-check fixes from `connect-docs-fixes` (all verified against
+  current official docs 2026-12-02, recorded in `docs/API_NOTES.md`):
+  Bluesky access JWT lasts "a few minutes", not ~2h — the adapter
+  now trusts no fixed lifetime (2-minute trust window, refresh
+  before connect/publish, refresh-once + retry on 401; the two
+  official sources disagree, so no lifetime is assumed); Tumblr
+  missing-`expires_in` fallback is now 2520s (42 min, per the docs'
+  example); Pinterest/VK/Vimeo/Google Business/Mastodon/Telegram/
+  WooCommerce match their current docs (no change). **Threads host
+  adjudication:** the adapter first used `threads.net`, Worker C
+  switched it to `threads.com` from Meta's "Get Access Tokens" page,
+  a coordinator fix (`75eb782`) reverted it to `threads.net`, and a
+  direct re-fetch of that official page (updated 2026-08-12, crawled
+  2026-11-05) settled it — the page shows ONLY
+  `threads.com/oauth/authorize` and `graph.threads.com/oauth/access_token`
+  (zero occurrences of `threads.net`), so `e5d2dc7` restored the
+  `.com` hosts and fixed the web test expectation instead; the Worker
+  token URLs followed in `5234608` (profile call stays on
+  `graph.threads.net/v1.0`, the adapter's API base — both hosts work
+  per the official overview). **Final verification on the merged
+  tree: full suite 658 passed / 12 skipped (11 = live-connect tests
+  without credentials, 1 = media headless-export skip), typecheck
+  16/16, web build passes.** Tag `v0.2.0` untouched; the scheduled
+  private YouTube test post untouched. **Remaining before any live
+  connect (needs the parent's go-ahead):** (1) apply migration 0009
+  in the Supabase dashboard SQL editor; (2) redeploy the scheduler
+  Worker with the new secrets (`README.md` lists names only — the
+  values come from each platform's developer app, none exists yet);
+  (3) create the developer apps / credentials per the playbooks and
+  connect each platform from Settings. Vercel auto-deploys the web
+  side from main; the Worker does NOT auto-deploy.
 
 ## Next
 

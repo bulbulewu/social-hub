@@ -154,6 +154,15 @@ export abstract class BaseProvider implements SocialProvider {
     return new Date(this.credentials.expiresAt).getTime() <= Date.now();
   }
 
+  /** Current credentials (a copy) — the scheduler Worker reads this
+   *  after a successful refreshToken() so rotated refresh tokens
+   *  (Tumblr, Pinterest, Bluesky) are persisted back to server-side
+   *  storage instead of living only in memory. Never sent to the
+   *  browser; the Worker stores it service-role-only. */
+  get currentCredentials(): ProviderCredentials {
+    return { ...this.credentials };
+  }
+
   /** OAuth authorize URL for the user's own app, or null in demo mode
    *  (the UI then shows the setup steps instead of a Connect button). */
   beginOAuth(_redirectUri: string, _state?: string): string | null {

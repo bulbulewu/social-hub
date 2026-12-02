@@ -14,6 +14,15 @@
 //     OAuth client (YouTube publishing): the callback endpoint exchanges
 //     the authorization code, and runOnce registers a real
 //     YouTubeProvider per connected channel (see youtubeOAuth.ts).
+//   10-platform connect (platformOAuth.ts): TUMBLR_CLIENT_ID /
+//     TUMBLR_CLIENT_SECRET, PINTEREST_CLIENT_SECRET (+ optional
+//     PINTEREST_CLIENT_ID), VK_CLIENT_SECRET (+ optional VK_CLIENT_ID),
+//     VIMEO_CLIENT_ID / VIMEO_CLIENT_SECRET, GOOGLE_BUSINESS_CLIENT_ID /
+//     GOOGLE_BUSINESS_CLIENT_SECRET, THREADS_CLIENT_ID /
+//     THREADS_APP_SECRET. POST /oauth/:platform/callback exchanges the
+//     code and POST /oauth/:platform/verify checks typed credentials;
+//     both store server-side in platform_oauth_tokens (migration 0009)
+//     and runOnce registers a real provider per connected account.
 //
 // Minimal Worker types are declared locally so this package needs no
 // @cloudflare/workers-types dependency.
@@ -25,6 +34,16 @@ import {
   handleYouTubeOAuthCallback,
   loadYouTubeTokens,
 } from "./youtubeOAuth";
+import {
+  CONNECT_PLATFORMS,
+  connectPlatformProvider,
+  handlePlatformOAuthCallback,
+  handlePlatformVerify,
+  isOAuthPlatform,
+  isVerifyPlatform,
+  loadPlatformTokens,
+  type ConnectPlatformId,
+} from "./platformOAuth";
 
 export interface Env {
   SUPABASE_URL?: string;
@@ -34,6 +53,21 @@ export interface Env {
   DRY_RUN?: string;
   YOUTUBE_CLIENT_ID?: string;
   YOUTUBE_CLIENT_SECRET?: string;
+  // 10-platform connect (platformOAuth.ts). Client ids are public
+  // (VITE_ vars in the web app); the Worker takes them as secrets
+  // when set, and otherwise the callback body may carry `clientId`.
+  TUMBLR_CLIENT_ID?: string;
+  TUMBLR_CLIENT_SECRET?: string;
+  PINTEREST_CLIENT_ID?: string;
+  PINTEREST_CLIENT_SECRET?: string;
+  VK_CLIENT_ID?: string;
+  VK_CLIENT_SECRET?: string;
+  VIMEO_CLIENT_ID?: string;
+  VIMEO_CLIENT_SECRET?: string;
+  GOOGLE_BUSINESS_CLIENT_ID?: string;
+  GOOGLE_BUSINESS_CLIENT_SECRET?: string;
+  THREADS_CLIENT_ID?: string;
+  THREADS_APP_SECRET?: string;
 }
 
 interface ScheduledEvent {
@@ -104,11 +138,13 @@ export async function runOnce(env: Env, dryRun: boolean): Promise<SchedulerRepor
  * Registry for one run.
  *
  * Mock providers only when ALLOW_MOCK_PUBLISH is set (local testing).
- * Otherwise a real YouTubeProvider is registered per connected channel —
- * but only when a YouTube target is actually due: connect() costs 1
- * YouTube unit per run, so empty minutes must not burn quota. A channel
- * whose token cannot be refreshed simply stays unregistered, so its
- * targets stay pending (never failed for our own token problem).
+ * Otherwise a real provider is registered per connected account — but
+ * only when a target for that platform is actually due: connecting
+ * costs a platform call per run, so empty minutes must not burn
+ * quota / rate limits (the YouTube pattern). A platform whose tokens
+ * cannot load or connect simply stays unregistered, so its targets
+ * stay pending (never failed for our own token problem). One
+ * platform's failure never blocks the others.
  */
 export async function buildRegistry(
   env: Env,
@@ -133,28 +169,63 @@ export async function buildRegistry(
     );
     return registry;
   }
-  if (!due.some((t) => t.platform === "youtube")) return registry;
+  const duePlatforms = new Set(due.map((t) => t.platform));
+  // YouTube — unchanged (see youtubeOAuth.ts).
+  if (duePlatforms.has("youtube")) {
+    try {
+      const tokens = await loadYouTubeTokens(env);
+      for (const token of tokens.values()) {
+        const provider = await connectYouTubeProvider(env, token).catch(() => null);
+        if (provider) {
+          registry.register(provider);
+        } else {
+          console.error(
+            `scheduler: YouTube channel ${token.channelId} could not connect — its targets stay pending`,
+          );
+        }
+      }
+    } catch (err) {
+      console.error(
+        "scheduler: could not load YouTube tokens:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+  // The 10 Phase 10 platforms — same pattern, one platform at a time.
+  for (const platform of CONNECT_PLATFORMS) {
+    if (!duePlatforms.has(platform)) continue;
+    await registerPlatform(env, registry, platform);
+  }
+  return registry;
+}
+
+async function registerPlatform(
+  env: Env,
+  registry: ProviderRegistry,
+  platform: ConnectPlatformId,
+): Promise<void> {
   let tokens;
   try {
-    tokens = await loadYouTubeTokens(env);
+    tokens = await loadPlatformTokens(env, platform);
   } catch (err) {
     console.error(
-      "scheduler: could not load YouTube tokens:",
+      `scheduler: could not load ${platform} tokens:`,
       err instanceof Error ? err.message : err,
     );
-    return registry;
+    return;
   }
   for (const token of tokens.values()) {
-    const provider = await connectYouTubeProvider(env, token).catch(() => null);
+    const provider = await connectPlatformProvider(env, platform, token).catch(
+      () => null,
+    );
     if (provider) {
       registry.register(provider);
     } else {
       console.error(
-        `scheduler: YouTube channel ${token.channelId} could not connect — its targets stay pending`,
+        `scheduler: ${platform} account ${token.accountId} could not connect — its targets stay pending`,
       );
     }
   }
-  return registry;
 }
 
 export default {
@@ -206,6 +277,84 @@ export default {
         authHeader: request.headers.get("Authorization"),
       });
       return json(result.body, result.status, cors);
+    }
+    // 10-platform OAuth callback + token verify (platformOAuth.ts).
+    // POST /oauth/:platform/callback — {code, workspaceId} (+ optional
+    // public `clientId` for Pinterest/VK) + Bearer JWT ->
+    // {ok:true, accountName, displayName, accountId} or {error, code}.
+    // POST /oauth/:platform/verify — {workspaceId, credentials} +
+    // Bearer JWT -> {ok:true, displayName, accountName, accountId} or
+    // {error, code}. Unknown platform -> 400. Tokens/credentials are
+    // stored server-side and never appear in a response.
+    if (request.method === "POST" && url.pathname.startsWith("/oauth/")) {
+      const parts = url.pathname.split("/");
+      const platform = parts[2] ?? "";
+      const action = parts[3] ?? "";
+      if (action === "callback" && isOAuthPlatform(platform)) {
+        let body: unknown;
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "invalid JSON body" }, 400, cors);
+        }
+        const { code, workspaceId, clientId } = (body ?? {}) as {
+          code?: unknown;
+          workspaceId?: unknown;
+          clientId?: unknown;
+        };
+        if (
+          typeof code !== "string" ||
+          !code ||
+          typeof workspaceId !== "string" ||
+          !workspaceId
+        ) {
+          return json({ error: "code and workspaceId are required" }, 400, cors);
+        }
+        const result = await handlePlatformOAuthCallback(env, platform, {
+          code,
+          workspaceId,
+          authHeader: request.headers.get("Authorization"),
+          ...(typeof clientId === "string" && clientId
+            ? { clientId }
+            : {}),
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "verify" && isVerifyPlatform(platform)) {
+        let body: unknown;
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "invalid JSON body" }, 400, cors);
+        }
+        const { workspaceId, credentials } = (body ?? {}) as {
+          workspaceId?: unknown;
+          credentials?: unknown;
+        };
+        if (
+          typeof workspaceId !== "string" ||
+          !workspaceId ||
+          !credentials ||
+          typeof credentials !== "object"
+        ) {
+          return json(
+            { error: "workspaceId and credentials are required" },
+            400,
+            cors,
+          );
+        }
+        const result = await handlePlatformVerify(env, platform, {
+          workspaceId,
+          credentials: credentials as Record<string, unknown>,
+          authHeader: request.headers.get("Authorization"),
+        });
+        return json(result.body, result.status, cors);
+      }
+      return json(
+        { error: `unknown platform or action: ${platform}/${action}`, code: "unknown_platform" },
+        400,
+        cors,
+      );
     }
     if (request.method !== "POST" || url.pathname !== "/run") {
       return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404, cors);

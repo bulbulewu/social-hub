@@ -6,13 +6,16 @@
 // jsPDF (lazy-loaded on click), so the core package stays free of
 // any PDF dependency and this builder is unit-testable headlessly.
 //
-// Honest limit: jsPDF's built-in fonts (Helvetica) only cover the
-// Latin-1 range, so Bengali workspace/post names cannot be drawn
-// as-is. `latinSafe()` replaces characters outside that range with
-// "?" at render time — the numbers (the actual report) are always
-// exact; only non-Latin display text is degraded, and the code says
-// so where it happens. Embedding a Bengali font would add ~100+ KB
-// to the lazy chunk for a report whose data is numeric.
+// jsPDF's built-in fonts (Helvetica) only cover the Latin-1 range,
+// so Bengali text cannot be drawn as-is. Instead of replacing it
+// with "?" (the old `latinSafe` behaviour), Bengali is
+// transliterated to Latin first (`transliterateBengali`) and the
+// result is passed through `toPdfText`, which also normalises
+// common punctuation (en/em dashes, curly quotes) that Latin-1
+// cannot draw. The PDF is therefore fully English: labels always
+// come from the English i18n strings, and Bengali workspace/post
+// names render as readable romanisation. The numbers (the actual
+// report) are always exact.
 
 import type { MetricsSummary } from "./metrics";
 
@@ -112,7 +115,9 @@ export function buildPdfReportData(input: BuildPdfReportInput): PdfReportData {
 /**
  * Replace every character jsPDF's built-in Latin-1 fonts cannot draw
  * with "?". ASCII + Latin-1 printable characters pass through
- * unchanged, so English text is never altered.
+ * unchanged, so English text is never altered. Kept for callers
+ * that want a strict replacement; PDF rendering now prefers
+ * `toPdfText`, which transliterates Bengali instead of blanking it.
  */
 export function latinSafe(text: string): string {
   return [...text]
@@ -127,18 +132,134 @@ export function latinSafe(text: string): string {
     .join("");
 }
 
+// ---------------------------------------------------------------------------
+// Bengali → Latin transliteration (for PDF text + filenames).
+// ---------------------------------------------------------------------------
+// Simplified romanisation, no dependencies: consonants carry the
+// inherent vowel "a" unless a vowel sign or virama (্) follows;
+// vowel signs, anusvara/visarga/chandrabindu and Bengali digits are
+// mapped too. Latin text passes through unchanged, so this is safe
+// to run on any string. It is approximate by design (অ → "a", so
+// "মজার" becomes "majar") — good enough for a readable filename or
+// report line, never for display in the app UI.
+
+const BENGALI_CONSONANTS: Record<string, string> = {
+  "ক": "k", "খ": "kh", "গ": "g", "ঘ": "gh", "ঙ": "ng",
+  "চ": "ch", "ছ": "chh", "জ": "j", "ঝ": "jh", "ঞ": "n",
+  "ট": "t", "ঠ": "th", "ড": "d", "ঢ": "dh", "ণ": "n",
+  "ত": "t", "থ": "th", "দ": "d", "ধ": "dh", "ন": "n",
+  "প": "p", "ফ": "ph", "ব": "b", "ভ": "bh", "ম": "m",
+  "য": "y", "র": "r", "ল": "l", "শ": "sh", "ষ": "sh",
+  "স": "s", "হ": "h", "ড়": "r", "ঢ়": "rh", "য়": "y", "ৎ": "t",
+};
+
+const BENGALI_VOWELS: Record<string, string> = {
+  "অ": "a", "আ": "a", "ই": "i", "ঈ": "i", "উ": "u", "ঊ": "u",
+  "ঋ": "ri", "এ": "e", "ঐ": "oi", "ও": "o", "ঔ": "ou",
+};
+
+const BENGALI_VOWEL_SIGNS: Record<string, string> = {
+  "া": "a", "ি": "i", "ী": "i", "ু": "u", "ূ": "u",
+  "ৃ": "ri", "ে": "e", "ৈ": "oi", "ো": "o", "ৌ": "ou",
+};
+
+const BENGALI_MARKS: Record<string, string> = {
+  "ং": "ng", // anusvara
+  "ঃ": "h", // visarga
+  "ঁ": "n", // chandrabindu (nasalisation)
+};
+
+const BENGALI_DIGITS: Record<string, string> = {
+  "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4",
+  "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9",
+};
+
+const BENGALI_VIRAMA = "্";
+
+/** Romanise Bengali script to Latin; all other characters pass through unchanged. */
+export function transliterateBengali(text: string): string {
+  let out = "";
+  let pending = ""; // consonant waiting for its vowel decision
+  const flush = (withVowel: boolean) => {
+    if (pending) out += withVowel ? `${pending}a` : pending;
+    pending = "";
+  };
+  for (const ch of text) {
+    if (ch in BENGALI_CONSONANTS) {
+      // Mid-word: the pending consonant keeps its inherent vowel.
+      flush(true);
+      pending = BENGALI_CONSONANTS[ch] as string;
+    } else if (ch in BENGALI_VOWEL_SIGNS) {
+      if (pending) {
+        out += pending + (BENGALI_VOWEL_SIGNS[ch] as string);
+        pending = "";
+      } else {
+        out += BENGALI_VOWEL_SIGNS[ch] as string;
+      }
+    } else if (ch === BENGALI_VIRAMA) {
+      flush(false); // suppress the inherent vowel of the pending consonant
+    } else if (ch in BENGALI_VOWELS) {
+      flush(true);
+      out += BENGALI_VOWELS[ch] as string;
+    } else if (ch in BENGALI_MARKS) {
+      flush(true);
+      out += BENGALI_MARKS[ch] as string;
+    } else if (ch in BENGALI_DIGITS) {
+      flush(true);
+      out += BENGALI_DIGITS[ch] as string;
+    } else {
+      // Word boundary (space, punctuation, Latin text): Bengali
+      // drops the inherent vowel at the end of a word, so the
+      // pending consonant is flushed bare ("মজার" → "majar",
+      // "টেস্ট" → "test").
+      flush(false);
+      out += ch;
+    }
+  }
+  // End of string is also a word boundary.
+  flush(false);
+  return out;
+}
+
+/** Punctuation Latin-1 cannot draw, normalised to ASCII equivalents. */
+const PDF_PUNCTUATION: [RegExp, string][] = [
+  [/[–—]/g, "-"], // en/em dash
+  [/[“”]/g, '"'], // curly double quotes
+  [/[‘’]/g, "'"], // curly single quotes
+  [/…/g, "..."], // ellipsis
+  [/•/g, "-"], // bullet
+  [/\u00a0/g, " "], // non-breaking space
+];
+
+/**
+ * Make any string safe to draw with jsPDF's built-in fonts:
+ * Bengali is transliterated to Latin, common punctuation is
+ * normalised to ASCII, and anything still outside Latin-1 becomes
+ * "?". The result is always fully English/Latin — never "?" for a
+ * Bengali name. Numbers are untouched.
+ */
+export function toPdfText(text: string): string {
+  let out = transliterateBengali(text);
+  for (const [pattern, replacement] of PDF_PUNCTUATION) {
+    out = out.replace(pattern, replacement);
+  }
+  return latinSafe(out);
+}
+
 /** File name for the downloaded report, e.g. `social-hub-analytics-test-workspace-20261202.pdf`. */
 export function pdfReportFilename(
   workspaceName: string,
   generatedAt = new Date(),
 ): string {
-  const slug = workspaceName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
+  // Transliterate first so a Bengali workspace keeps a readable
+  // English slug ("মজার ধামাকা" → "mojar-dhamaka"); a name with no
+  // usable characters at all falls back to "social-hub".
+  const slug =
+    transliterateBengali(workspaceName)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "social-hub";
   const stamp = generatedAt.toISOString().slice(0, 10).replace(/-/g, "");
-  return slug
-    ? `social-hub-analytics-${slug}-${stamp}.pdf`
-    : `social-hub-analytics-${stamp}.pdf`;
+  return `social-hub-analytics-${slug}-${stamp}.pdf`;
 }

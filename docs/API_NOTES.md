@@ -14,6 +14,28 @@
 > writing each adapter (AGENTS.md rule 5). API versions change; the
 > api-watch job (Phase 9) tracks them. Sources consulted are listed
 > per platform below.
+>
+> ## Doc re-check — live-connect build (2026-12-02)
+>
+> Every Phase 10 adapter's authorize + token + profile endpoints were
+> re-checked against the CURRENT official docs before the connect
+> flows go live (branch `connect-docs-fixes`). "Matches" means the
+> adapter already used exactly what the current docs say — no code
+> changed. No live calls were made; all verification is mocked tests.
+>
+> | Platform | Official doc checked | Verdict |
+> | --- | --- | --- |
+> | Telegram | https://core.telegram.org/bots/api (Bot API 10.5, 22 Nov 2026) | Matches — `api.telegram.org/bot<token>/METHOD`, `getMe`/`sendMessage`/`sendPhoto`/`sendVideo`/`sendMediaGroup`, envelope `{ok, result}`. No change. |
+> | Bluesky | https://atproto.com/blog/create-post + https://atproto.blue/guides/authentication/ | **FIXED** — adapter assumed a ~2h access-JWT life; the official guide says it "expires after a few minutes". Adapter now trusts a token ≤2 min after issue, refreshes a stale session before connect/publish, and refreshes once + retries once on a 401. (The SDK docs say "about two hours" — the two official sources disagree, so no fixed lifetime is trusted.) |
+> | Tumblr | https://raw.githubusercontent.com/tumblr/docs/master/api.md (official docs source: github.com/tumblr/docs) | Matches — authorize `www.tumblr.com/oauth2/authorize`, token `api.tumblr.com/v2/oauth2/token`, `expires_in` 2520 (42 min) in the docs' example, refresh rotation. One alignment: the missing-`expires_in` fallback is now 2520s (was 3600s). |
+> | Pinterest | https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/ | Matches — authorize `www.pinterest.com/oauth/`, token `POST api.pinterest.com/v5/oauth/token` (Basic auth), access 30 days, continuous refresh 60 days (refreshable indefinitely). Trial vs Standard unchanged. No change. |
+> | Mastodon | https://docs.joinmastodon.org/client/authorized/ | Matches — `POST /api/v1/apps`, `GET /oauth/authorize`, `POST /oauth/token`, `GET /api/v1/accounts/verify_credentials`, `POST /api/v1/statuses`, `POST /api/v2/media`; tokens do not expire. No change. |
+> | VK | https://vk.com/dev + https://dev.vk.com (methods reference; vk.com/dev was not directly fetchable from this VM, verified via VK's own SDK docs) | Matches — authorize `oauth.vk.com/authorize`, token `oauth.vk.com/access_token`, `api.vk.com/method/{method}` with `v=5.199`, `wall.post`, 50 posts/day, `offline` scope = non-expiring token. No change. |
+> | Vimeo | https://developer.vimeo.com/api/authentication + https://help.vimeo.com/hc/en-us/articles/12427803706001-How-to-request-API-upload-access | Matches — authorize `api.vimeo.com/oauth/authorize`, token `POST api.vimeo.com/oauth/access_token` (Basic auth), Accept `application/vnd.vimeo.*+json;version=3.4`, tus upload, tokens do not expire, upload-access approval up to 5 business days. No change. |
+> | Google Business | https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts (official URLs in the GBP section below; re-checked via current 2026 guides against them) | Matches — v4 `localPosts`, Account Management v1 `accounts`, Business Information v1 `locations` (`readMask` required), scope `business.manage`, verified listing 60+ days + Basic API Access approval, 300 QPM. No change. |
+> | Threads | https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions (updated 2026-08-12) | **FIXED** — authorize host was `threads.net`, current docs use `threads.com/oauth/authorize`; token endpoints moved to `graph.threads.com` (`/oauth/access_token`, `/access_token`, `/refresh_access_token`). API host `graph.threads.net/v1.0` kept — the official overview says both hosts work. |
+> | WooCommerce | https://developer.woocommerce.com/docs/apis/rest-api/v3/products/ | Matches — `{store}/wp-json/wc/v3/products` (GET list / POST create / PUT update), HTTP Basic with consumer key/secret, no OAuth. No change. |
+> | Reddit | — | SKIPPED entirely (no new public Data API access since 2026-10-31; see the Reddit section below). |
 
 ## What the user must supply (per provider)
 
@@ -36,6 +58,43 @@
 | Mastodon | App registered on YOUR instance (client id/secret) + instance domain | Free; no review, no fee — every instance is its own API host; tokens do not expire; 500 chars/status, 4 attachments |
 | Vimeo | Vimeo app client id/secret (OAuth 2.0) | Free to call, but upload access needs Vimeo's approval first; video-only, tus resumable upload |
 | WooCommerce | Store URL + Read/Write REST API key (consumer key/secret) | Free; no review — keys from the store admin; NOT a social network, publishes product announcements; no social metrics |
+
+## Settings connect flow — web side (2026-12-02)
+
+The 10 Phase 10 platforms now have a Settings connect flow (Reddit
+deliberately has none — no new Data API keys are possible). Web side
+only: the Worker exchange/verify endpoints are built separately, to
+this contract.
+
+- **OAuth** (Tumblr, Pinterest, VK, Vimeo, Google Business, Threads):
+  Settings shows a Connect button (same tab) when the public client id
+  is configured as a `VITE_` env var
+  (`VITE_TUMBLR_CLIENT_ID`, `VITE_PINTEREST_CLIENT_ID`,
+  `VITE_VK_CLIENT_ID`, `VITE_VIMEO_CLIENT_ID`,
+  `VITE_GOOGLE_BUSINESS_CLIENT_ID`, `VITE_THREADS_CLIENT_ID`; the
+  secret stays a Worker secret under the plain name). The authorize URL
+  comes from each adapter's `beginOAuth(redirectUri, workspaceId)`;
+  redirect URI `https://social-hub-murex-psi.vercel.app/auth/<platform>/callback`
+  (generic callback page `apps/web/src/pages/OAuthCallback.tsx`, routes
+  in `App.tsx`; the Vercel catch-all rewrite already serves it).
+  The page POSTs `{code, workspaceId}` + the Supabase JWT to
+  `POST {SCHEDULER_WORKER_URL}/oauth/<platform>/callback`; the Worker
+  answers `{ok:true, accountName}` or `{ok:false, error, code}`.
+- **Token verify** (Telegram, Bluesky, Mastodon, WooCommerce, Vimeo
+  via a personal access token): Settings shows a credential form
+  (`apps/web/src/components/TokenConnectForm.tsx`); the typed values
+  are POSTed as `{workspaceId, credentials:{...}}` + JWT to
+  `POST {SCHEDULER_WORKER_URL}/oauth/<platform>/verify` and are never
+  stored in the browser. Field names: telegram
+  `{botToken, chatId}`; bluesky `{handle, appPassword}`; mastodon
+  `{instance, accessToken}`; woocommerce
+  `{storeUrl, consumerKey, consumerSecret, productId?}`; vimeo
+  `{personalAccessToken}`. The Worker answers
+  `{ok:true, displayName}` or `{ok:false, error}`.
+- **Not live-verified:** no real client id or credential exists yet,
+  so every authorize URL / exchange / verify is covered only by mocked
+  tests (`apps/web/src/lib/platformConnect.test.ts`); the Worker side
+  of the contract is still being built.
 
 ## Facebook — Meta Graph API v26.0
 
@@ -118,27 +177,27 @@
 - Scopes and why: `boards:read` (list boards), `boards:write` (create Pins needs it), `pins:read` (read/analytics), `pins:write` (create Pins), `user_accounts:read` (resolve the account). Creating a Pin needs all four board/pin scopes, not just `pins:write`.
 - Limits: Trial access — Pins visible only to the app owner, 1,000 requests/day, 300 Pin/board creates/day. Standard access — public Pins, 100 writes/min/user; granted after a video review of the OAuth flow + live integration (required even for a personal tool).
 - **No native scheduling:** the OpenAPI spec (v5.28.0) has NO `publish_at` field on Create Pin — a Pin publishes the moment it is created. Some third-party guides claim `publish_at` exists; the spec and the majority of 2026 guides say it does not, so the adapter never sends one — the Social Hub scheduler publishes at the due time instead.
-- Sources: official docs https://developer.pinterest.com/docs/work-with-organic-content-and-users/create-boards-and-pins/ and https://developers.pinterest.com/docs/api/v5/pins-analytics (fetched 2026-12-02), plus OpenAPI-verified 2026 guides (socialhelper.app, socialync.io, bundle.social, postzen.dev — all checked against the v5 OpenAPI spec).
+- Sources: official docs https://developer.pinterest.com/docs/work-with-organic-content-and-users/create-boards-and-pins/ and https://developers.pinterest.com/docs/api/v5/pins-analytics (fetched 2026-12-02), plus auth https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/ (fetched 2026-12-02 — authorize host, Basic-auth token endpoint, 30-day access / 60-day continuous refresh all match the adapter), plus OpenAPI-verified 2026 guides (socialhelper.app, socialync.io, bundle.social, postzen.dev — all checked against the v5 OpenAPI spec).
 
 ## Threads — Threads API v1.0
 
-- Host: `https://graph.threads.net/v1.0` (also `graph.threads.com`). Same Meta app family as Facebook/Instagram, but the app needs the "Access the Threads API" use case and its own Threads app secret (not the app's main secret). Since Sept 2025 no Instagram account link is required.
+- Host: `https://graph.threads.net/v1.0` (also `graph.threads.com` — the official overview says both work; the current docs' examples use `graph.threads.com`). Same Meta app family as Facebook/Instagram, but the app needs the "Access the Threads API" use case and its own Threads app secret (not the app's main secret). Since Sept 2025 no Instagram account link is required.
 - Publishing is always container → poll → publish (like Instagram):
   1. `POST /v1.0/me/threads` — create a container (`media_type` TEXT | IMAGE | VIDEO | CAROUSEL, `text`, `image_url` | `video_url`; carousel children first with `is_carousel_item=true`, then a parent CAROUSEL container with `children=[…]`).
   2. `GET /v1.0/{container-id}?fields=status` — poll until `FINISHED` (media needs ~30s processing; TEXT posts publish without waiting).
   3. `POST /v1.0/me/threads_publish` with `creation_id` — publish. Returns the media id.
 - Account: `GET /v1.0/me?fields=id,username`. Quota: `GET /v1.0/{threads-user-id}/threads_publishing_limit` (250 API-published posts per profile per 24h).
 - Metrics: `GET /v1.0/{media-id}/insights?metric=views,likes,replies,reposts,quotes,shares` → `{data: [{name, values: [{value}]}]}`. Views are total impressions (not unique reach); reposts are reported as shares; quotes have no field.
-- OAuth: authorize at `https://threads.net/oauth/authorize` (`client_id`, `redirect_uri`, `scope`, `response_type=code`); code exchange `POST /oauth/access_token` (form-encoded, `client_secret` = Threads app secret) → short-lived token (1h); long-lived exchange `GET /access_token?grant_type=th_exchange_token&client_secret&access_token` (60 days); refresh `GET /refresh_access_token?grant_type=th_refresh_token&access_token` — no secret, token must be ≥24h old and not expired; a refreshed token is good for another 60 days. **An expired token cannot be refreshed — only the OAuth flow again.**
+- OAuth (**verified 2026-12-02** against Meta's "Get Access Tokens" guide, https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions, updated 2026-08-12): authorize at `https://threads.com/oauth/authorize` (`client_id`, `redirect_uri`, `scope`, `response_type=code`) — **NOT** `threads.net`; Meta moved Threads from `threads.net` to `threads.com` (the adapter used the old host until 2026-12-02). Code exchange `POST https://graph.threads.com/oauth/access_token` (form-encoded, `client_secret` = Threads app secret) → short-lived token (1h); long-lived exchange `GET https://graph.threads.com/access_token?grant_type=th_exchange_token&client_secret&access_token` (60 days); refresh `GET https://graph.threads.com/refresh_access_token?grant_type=th_refresh_token&access_token` — no secret, token must be ≥24h old and not expired; a refreshed token is good for another 60 days. **An expired token cannot be refreshed — only the OAuth flow again.**
 - Scopes and why: `threads_basic` (required for everything), `threads_content_publish` (publish), `threads_manage_insights` (metrics — needs App Review for public users; in Development mode it works for the app owner + added testers).
 - Limits: text ≤500 characters; image JPEG/PNG via public URL; video MP4/MOV up to 5 minutes; carousel up to 10 items; 250 posts/day/profile. No native scheduling — the Social Hub scheduler publishes at the due time.
-- Sources: Meta Threads API docs (developers.facebook.com/docs/threads) via 2026 guides (replia.net, getcastforge.com, outstand.so "Threads API: posting, replies, rate limits and failure modes", dev.to token guide, tredi-sdk) — all checked against the official docs 2026-12-02.
+- Sources: Meta Threads API docs — "Get Access Tokens" https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions (updated 2026-08-12, fetched 2026-12-02; authorize host `threads.com`, token endpoints on `graph.threads.com`) — plus 2026 guides (replia.net, getcastforge.com, outstand.so "Threads API: posting, replies, rate limits and failure modes", dev.to token guide, tredi-sdk) — all checked against the official docs 2026-12-02.
 
 ## Bluesky — AT Protocol
 
 - Everything is XRPC: `POST https://<host>/xrpc/<nsid>`. Default host `https://bsky.social` (the Entryway — it forwards to the account's own PDS; a self-hosted account uses its own PDS host instead).
 - Auth is an **app password**, not OAuth: create one in Bluesky Settings → Privacy and Security → App Passwords (`xxxx-xxxx-xxxx-xxxx`, revocable, cannot change the account) — NEVER the main account password. No developer program, no app review, no OAuth client registration for your own account. (OAuth with DPoP + PKCE exists for apps where OTHER people sign in — out of scope; this adapter acts as the owner's account.)
-- Session: `POST /xrpc/com.atproto.server.createSession {identifier, password}` → `{accessJwt (~2h), refreshJwt, did, handle}`. Refresh: `POST /xrpc/com.atproto.server.refreshSession` with the REFRESH token as Bearer → a new pair; the refresh token is single-use and rotates — store the returned one every time. `createSession` is rate-limited (30/5 min, 300/day) — refresh instead of logging in again.
+- Session: `POST /xrpc/com.atproto.server.createSession {identifier, password}` → `{accessJwt, refreshJwt, did, handle}`. **Verified lifetime (2026-12-02):** the official docs ("Posting via the Bluesky API", https://atproto.com/blog/create-post) say the access token "expires after a few minutes" — the session response carries NO expiry, so the adapter NEVER assumes a lifetime: it trusts a token for at most 2 minutes after issue (`BLUESKY_ACCESS_JWT_MAX_AGE_MS`), refreshes a stale/unknown-age session before connect/publish, and refreshes once + retries once on a 401. (The AT Protocol Python SDK docs, https://atproto.blue/guides/authentication/, say "about two hours" instead — the two official sources disagree, which is why no fixed lifetime is trusted.) Refresh: `POST /xrpc/com.atproto.server.refreshSession` with the REFRESH token as Bearer → a new pair; the refresh token is single-use and rotates — store the returned one every time. `createSession` is rate-limited (30/5 min, 300/day) — refresh instead of logging in again. A failed refresh surfaces `needsReconnect` — never a silent demo success.
 - Post: `POST /xrpc/com.atproto.repo.createRecord {repo: did, collection: "app.bsky.feed.post", record: {$type: "app.bsky.feed.post", text, createdAt, embed?}}` → `{uri: "at://did:plc:…/app.bsky.feed.post/<rkey>", cid}`.
 - Images: upload each first — `POST /xrpc/com.atproto.repo.uploadBlob` (raw bytes, `Content-Type` = the image MIME type) → `{blob: {$type: "blob", ref: {$link}, mimeType, size}}` — then embed `{$type: "app.bsky.embed.images", images: [{image: blob, alt}]}`. Max 4 images/post, each ≤1,000,000 bytes (lexicon limit; blobs are deleted if unreferenced).
 - Video: same `uploadBlob`, then embed `{$type: "app.bsky.embed.video", video: blob, alt?}`. One embed per post: either a video OR up to 4 images, not both.
@@ -146,7 +205,7 @@
 - Metrics: `GET /xrpc/app.bsky.feed.getPosts?uris=<at-uri>` → `{posts: [{likeCount, repostCount, replyCount, quoteCount}]}`. Bluesky exposes NO view counts — reach/impressions are 0, never invented.
 - Text limit: 300 graphemes, 3000 bytes (lexicon). Facets (tappable links/mentions) need UTF-8 byte offsets — this adapter does NOT build them, so URLs in the text stay plain text.
 - Rate limits (PDS, per account): `createRecord` costs 3 points against 5,000/hour and 35,000/day. No native scheduling — the Social Hub scheduler publishes at the due time.
-- Sources: AT Protocol / Bluesky docs (docs.bsky.app, atproto.com) via 2026 guides (skopx.com, postzen.dev, upload-post.com, social-sdk.dev, bluesky-social/cookbook) — checked against the official docs and lexicons 2026-12-02.
+- Sources: AT Protocol / Bluesky docs — official "Posting via the Bluesky API" https://atproto.com/blog/create-post ("expires after a few minutes", fetched 2026-12-02) and the AT Protocol SDK auth guide https://atproto.blue/guides/authentication/ ("about two hours", fetched 2026-12-02; conflicts with the blog — see the lifetime note above) — plus docs.bsky.app, atproto.com, and 2026 guides (skopx.com, postzen.dev, upload-post.com, social-sdk.dev, bluesky-social/cookbook) — checked against the official docs and lexicons 2026-12-02.
 
 ## Reddit — Reddit Data API
 
@@ -186,10 +245,10 @@
 - Endpoints: `GET /v2/user/info` (user + their blogs `[{name, url, title}]` — the adapter posts to the first blog by default, or the configured blog; blog identifiers are interchangeable: name, hostname, or UUID), `POST /v2/blog/{blog-identifier}/posts` (NPF create — 201 → `{response: {id}}`, the id is intentionally a STRING), `GET /v2/blog/{blog-identifier}/notes?id={postId}&mode=conversation` (metrics: `total_likes` + `total_reblogs`).
 - Create body (NPF): `{content: [blocks], state, publish_on?, tags?}`. Blocks: `{type: "text", text}`, `{type: "image", media: [{type, identifier}]}`, `{type: "video", media: {type, identifier}}`. States: `published` (default), `queue`, `draft`, `private`, `unapproved`. Native scheduling: `state: "queue"` + `publish_on` (ISO 8601, future) — `publish_on` is ignored unless state is `queue`.
 - Media: the create route accepts multipart/form-data whose FIRST part is the JSON body (`name="json"`, `Content-Type: application/json`) and later parts are the media bytes keyed by the block `identifier`. The adapter fetches the media bytes from the post's media URL server-side and uploads them this way (Tumblr fetches no remote URL for NPF media). The legacy `/post` endpoint (type=photo + `source` URL, type=video + `embed` URL) still exists, but the docs encourage NPF, so the adapter uses NPF.
-- OAuth 2.0 (preferred over OAuth 1.0a for new apps): authorize `https://www.tumblr.com/oauth2/authorize` (`client_id`, `response_type=code`, `scope` space-delimited, `state`, `redirect_uri`); token exchange + refresh `POST /v2/oauth2/token` (form-encoded `grant_type=authorization_code` / `refresh_token` with `client_id` + `client_secret` — NOT Basic auth). Each refresh returns a NEW refresh token — the adapter stores it.
+- OAuth 2.0 (preferred over OAuth 1.0a for new apps): authorize `https://www.tumblr.com/oauth2/authorize` (`client_id`, `response_type=code`, `scope` space-delimited, `state`, `redirect_uri`); token exchange + refresh `POST /v2/oauth2/token` (form-encoded `grant_type=authorization_code` / `refresh_token` with `client_id` + `client_secret` — NOT Basic auth). Each refresh returns a NEW refresh token — the adapter stores it. Access tokens last 42 min (`expires_in` 2520 in the official docs' example token response, verified 2026-12-02); the adapter uses the server's `expires_in` and falls back to 2520s when it is absent.
 - Scopes and why: `basic` (reads), `write` (posts), `offline_access` (refresh token).
 - Limits: 250 posts/day per user, 300 calls/minute per IP (per the guides); the docs state no per-post text limit, so the Composer uses 5,000 characters as a guard. No view/reach counts exist — `getMetrics()` reports likes/reblogs from notes and 0 for reach/impressions/comments.
-- Sources: official docs https://www.tumblr.com/docs/en/api/v2 (official source: github.com/tumblr/docs — api.md, fetched 2026-12-02), plus 2026 guides checked against it (copyprogramming.com Tumblr API guides, PyTumblr2/PyTumblr docs).
+- Sources: official docs https://www.tumblr.com/docs/en/api/v2 (official source: github.com/tumblr/docs — api.md, fetched 2026-12-02; re-checked 2026-12-02 — authorize/token endpoints, `expires_in` 2520 example, refresh rotation all match the adapter), plus 2026 guides checked against it (copyprogramming.com Tumblr API guides, PyTumblr2/PyTumblr docs).
 
 ## VK (VKontakte) — VK API v5.199
 
@@ -209,7 +268,7 @@
 - Scopes and why: `read:accounts` (resolve the account), `write:statuses` (post), `write:media` (upload attachments).
 - Limits: text 500 characters by default (each instance sets its own in `GET /api/v2/instance` — the adapter uses 500 as the guard); 4 attachments per status (4 images, or 1 video/gif/audio — never mixed); 300 requests/5 min per account. No view counts exist — `getMetrics()` reports favourites/reblogs/replies and 0 for reach/impressions.
 - Tokens: user tokens do not expire and Mastodon has no refresh endpoint — `refreshToken()` is a no-op; a revoked token needs OAuth again.
-- Sources: official docs https://docs.joinmastodon.org/methods/statuses/ and https://docs.joinmastodon.org/methods/media/ (fetched 2026-12-02), plus 2026 guides checked against them (blog.lots.social, skopx.com, publora.com).
+- Sources: official docs https://docs.joinmastodon.org/methods/statuses/ and https://docs.joinmastodon.org/methods/media/ (fetched 2026-12-02), plus the auth guide https://docs.joinmastodon.org/client/authorized/ (fetched 2026-12-02 — `/api/v1/apps`, `/oauth/authorize`, `/oauth/token`, `verify_credentials` all match the adapter), plus 2026 guides checked against them (blog.lots.social, skopx.com, publora.com).
 
 ## Vimeo — Vimeo API 3.4
 
@@ -221,7 +280,7 @@
 - Gate: the API is free to call, but a new app must request upload access in its settings before the API accepts uploads (Vimeo approves it — can take a few days). Flagged `audit-required` for that approval step.
 - Limits: video-only — one video per post; text-only/image-only posts are rejected with a validation error. Description is guarded at 5,000 characters in the Composer (same guard as YouTube's documented description limit — not a Vimeo API limit). No native scheduling — the Social Hub scheduler publishes at the due time.
 - Metrics: `stats.plays` (reported as both reach and impressions, like YouTube views), likes/comments from `metadata.connections`; shares are 0 (no endpoint).
-- Sources: official docs https://developer.vimeo.com (API 3.4 reference, upload guide "Working with Video Uploads") via the endpoint table at https://www.bollardai.com/resources/vimeo + https://help.vimeo.com/hc/en-us/articles/12427702539665-How-to-upload-videos-from-a-server (checked 2026-12-02).
+- Sources: official docs https://developer.vimeo.com (API 3.4 reference, upload guide "Working with Video Uploads") — auth flow verified 2026-12-02 at https://developer.vimeo.com/api/authentication (authorize + access_token endpoints, 3.4 Accept header, scopes) and upload-access approval at https://help.vimeo.com/hc/en-us/articles/12427803706001-How-to-request-API-upload-access (up to 5 business days) — via the endpoint table at https://www.bollardai.com/resources/vimeo + https://help.vimeo.com/hc/en-us/articles/12427702539665-How-to-upload-videos-from-a-server (checked 2026-12-02).
 
 ## WooCommerce — WooCommerce REST API v3 (a store, NOT a social network)
 

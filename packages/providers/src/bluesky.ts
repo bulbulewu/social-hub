@@ -12,7 +12,15 @@
 //   DPoP + PKCE exists for apps where OTHER people sign in —
 //   out of scope here; the adapter acts as the owner's account.)
 //   POST /xrpc/com.atproto.server.createSession {identifier, password}
-//     -> {accessJwt (~2h), refreshJwt, did, handle}.
+//     -> {accessJwt, refreshJwt, did, handle}. The official docs
+//     ("Posting via the Bluesky API", atproto.com/blog/create-post,
+//     checked 2026-12-02) say the access token "expires after a few
+//     minutes" — the session response carries NO expiry, so the
+//     adapter NEVER assumes a lifetime: it trusts a token for at most
+//     BLUESKY_ACCESS_JWT_MAX_AGE_MS after issue and refreshes +
+//     retries once on a 401. (The AT Protocol Python SDK docs say
+//     "about two hours" instead — the two official sources disagree,
+//     which is exactly why no fixed lifetime is trusted here.)
 //   POST /xrpc/com.atproto.server.refreshSession (Bearer = the
 //     REFRESH token) -> a new pair; the refresh token is single-use
 //     and rotates — store the returned one every time. createSession
@@ -61,6 +69,15 @@ export const BLUESKY_TEXT_LIMIT = 300;
 export const BLUESKY_IMAGE_MAX = 4;
 /** Max bytes per image in an embed (lexicon limit). */
 export const BLUESKY_IMAGE_MAX_BYTES = 1_000_000;
+/**
+ * Longest the adapter trusts an access JWT after it was issued
+ * (2 minutes — a conservative reading of the official docs' "a few
+ * minutes"; the session response carries no expiry). Anything older
+ * is refreshed before use, and a 401 refreshes + retries once, so a
+ * lifetime even shorter than this is still handled. Never assume a
+ * 2h lifetime: the official docs say "a few minutes".
+ */
+export const BLUESKY_ACCESS_JWT_MAX_AGE_MS = 2 * 60 * 1000;
 
 export interface BlueskyProviderOptions extends BaseProviderOptions {
   /** PDS host for a self-hosted account (default bsky.social). */
@@ -105,9 +122,14 @@ export class BlueskyProvider extends BaseProvider {
 
   /**
    * Live-mode connect: open a session with the handle + app password
-   * first (createSession), then resolve the profile. The session is
-   * only opened here — never per publish (createSession is
-   * rate-limited: 30/5 min, 300/day). Demo mode uses the base path.
+   * first (createSession), then resolve the profile. A resumed
+   * session (stored access token) is refreshed first when its token
+   * may be stale, and a 401 from the profile call refreshes once
+   * and retries — the access JWT lives only "a few minutes" per the
+   * official docs, so a token that looks fresh can already be dead.
+   * The session is only opened here — never per publish
+   * (createSession is rate-limited: 30/5 min, 300/day; refresh
+   * instead). Demo mode uses the base path.
    */
   override async connect(): Promise<ConnectResult> {
     if (this.demoMode) return super.connect();
@@ -143,15 +165,52 @@ export class BlueskyProvider extends BaseProvider {
           accessToken: session.accessJwt,
           refreshToken: session.refreshJwt,
           accountId: session.did,
-          // The accessJwt lasts ~2h; the session response carries no
-          // expiry, so assume 2h and refresh before it lapses.
-          expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          // The accessJwt lasts only "a few minutes" (official docs,
+          // see header) and the session response carries no expiry,
+          // so trust it for at most BLUESKY_ACCESS_JWT_MAX_AGE_MS
+          // after issue — never a 2h assumption.
+          expiresAt: new Date(Date.now() + BLUESKY_ACCESS_JWT_MAX_AGE_MS).toISOString(),
         };
       } catch (err) {
         return { ok: false, error: this.toProviderError(err) };
       }
+    } else if (this.credentials.refreshToken && this.sessionMayBeStale()) {
+      // Resumed session whose token may already have lapsed — refresh
+      // before the profile call instead of failing it with a 401.
+      const refreshed = await this.refreshToken();
+      if (!refreshed.ok) {
+        return {
+          ok: false,
+          error: refreshed.error ?? {
+            kind: "auth",
+            message: "bluesky: token expired — reconnect needed",
+            permanent: true,
+          },
+        };
+      }
     }
+    const first = await super.connect();
+    if (first.ok) return first;
+    // The PDS rejected the stored token even though it looked fresh
+    // (its real lifetime is only "a few minutes") — refresh once and
+    // retry the profile call instead of failing the connect.
+    if (first.error?.kind !== "auth" || !this.credentials.refreshToken) return first;
+    const refreshed = await this.refreshToken();
+    if (!refreshed.ok) return first;
     return super.connect();
+  }
+
+  /**
+   * True when the stored access JWT can no longer be trusted: its
+   * age is unknown (no expiresAt — e.g. a session restored from
+   * storage) or it is past the short window the adapter trusts it
+   * for. The 401 retry in connect()/publish() covers lifetimes even
+   * shorter than that window.
+   */
+  private sessionMayBeStale(): boolean {
+    const expiresAt = this.credentials.expiresAt;
+    if (!expiresAt) return true;
+    return new Date(expiresAt).getTime() <= Date.now();
   }
 
   /**
@@ -180,7 +239,29 @@ export class BlueskyProvider extends BaseProvider {
       accessToken: session.accessJwt,
       ...(session.refreshJwt ? { refreshToken: session.refreshJwt } : {}),
     };
-    return new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    // Same short trust window as createSession (see header): the
+    // access JWT lives only "a few minutes" — never assume 2h.
+    return new Date(Date.now() + BLUESKY_ACCESS_JWT_MAX_AGE_MS).toISOString();
+  }
+
+  /**
+   * Live-mode publish with a 401 retry: the access JWT lives only
+   * "a few minutes" (official docs, see header), so a token that
+   * looked fresh can still be rejected by the PDS mid-publish. On
+   * an auth failure, refresh the session once and retry the publish
+   * once; if the refresh fails, the auth error stands with
+   * needsReconnect set — never a silent demo success. (The base
+   * class already refreshed once when the token was KNOWN expired,
+   * so a second refresh is skipped in that case.)
+   */
+  override async publish(post: PostInput): Promise<PublishResult> {
+    if (this.demoMode || !this.connected) return super.publish(post);
+    const first = await super.publish(post);
+    if (first.ok || first.error?.kind !== "auth") return first;
+    if (this.tokenExpired || !this.credentials.refreshToken) return first;
+    const refreshed = await this.refreshToken();
+    if (!refreshed.ok) return first;
+    return super.publish(post);
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {

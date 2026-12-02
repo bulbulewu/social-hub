@@ -212,7 +212,9 @@ export class TumblrProvider extends BaseProvider {
       accessToken: token.access_token,
       ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
     };
-    return new Date(Date.now() + (token.expires_in ?? 3600) * 1000).toISOString();
+    // Fallback 2520s (42 min) is the value in the official docs'
+    // example token response (github.com/tumblr/docs api.md).
+    return new Date(Date.now() + (token.expires_in ?? 2520) * 1000).toISOString();
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {

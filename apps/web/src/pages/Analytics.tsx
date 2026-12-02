@@ -45,6 +45,7 @@ import {
 } from "../lib/competitors";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { useBranding } from "../lib/branding";
+import { en as enStrings } from "../i18n";
 import { Card, EmptyState } from "../components/ui";
 
 interface ChatMsg {
@@ -441,24 +442,29 @@ export function AnalyticsPage() {
     setPdfError("");
     setPdfNote("");
     try {
+      // PDF labels are ALWAYS English: jsPDF's built-in font is
+      // Latin-only, so Bengali labels would render as "?" in the
+      // report. The on-screen UI keeps the user's language; only
+      // the exported PDF is English.
+      const pdf = enStrings.analytics;
       const labels: PdfLabels = {
-        reportTitle: strings.analytics.pdfReportTitle,
-        workspace: strings.analytics.pdfWorkspace,
-        period: strings.analytics.pdfPeriod,
-        generated: strings.analytics.pdfGenerated,
-        totals: strings.analytics.pdfTotals,
-        perPlatform: strings.analytics.perPlatform,
-        platform: strings.analytics.platform,
-        posts: strings.analytics.posts,
-        reach: strings.analytics.reach,
-        engagement: strings.analytics.engagement,
-        avgEngagementRate: strings.analytics.avgEngagementRate,
-        topPosts: strings.analytics.topPosts,
-        postTitle: strings.analytics.pdfPostTitle,
-        date: strings.analytics.pdfDate,
-        bestTime: strings.analytics.bestTime,
-        bestTimeNone: strings.analytics.pdfBestTimeNone,
-        page: strings.analytics.pdfPage,
+        reportTitle: pdf.pdfReportTitle,
+        workspace: pdf.pdfWorkspace,
+        period: pdf.pdfPeriod,
+        generated: pdf.pdfGenerated,
+        totals: pdf.pdfTotals,
+        perPlatform: pdf.perPlatform,
+        platform: pdf.platform,
+        posts: pdf.posts,
+        reach: pdf.reach,
+        engagement: pdf.engagement,
+        avgEngagementRate: pdf.avgEngagementRate,
+        topPosts: pdf.topPosts,
+        postTitle: pdf.pdfPostTitle,
+        date: pdf.pdfDate,
+        bestTime: pdf.bestTime,
+        bestTimeNone: pdf.pdfBestTimeNone,
+        page: pdf.pdfPage,
       };
       await exportPdfReport(
         {

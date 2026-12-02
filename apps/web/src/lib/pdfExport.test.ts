@@ -234,23 +234,51 @@ describe("exportPdfReport", () => {
     expect((captured[0] as FakeJsPdf).colors[0]).toEqual([5, 150, 105]);
   });
 
-  it("lazy-loads jsPDF via the injected loader and saves the report", async () => {
+  it("saves a transliterated English filename for a Bengali workspace name", async () => {
     const summary = aggregateMetrics([snap()]);
-    let loaderCalled = false;
     const filename = await exportPdfReport(
       {
         summary,
-        topPosts: [{ title: "Winter sale is live", platform: "facebook", date: "2026-11-27", reach: 1000, engagement: 130 }],
-        workspaceName: "Test Workspace",
-        periodLabel: "2026-11-27",
+        topPosts: [],
+        workspaceName: "মজার ধামাকা",
+        periodLabel: "2026-12-02",
       },
       LABELS,
       async () => {
-        loaderCalled = true;
         return { jsPDF: FakeJsPdf as unknown as new (options?: Record<string, unknown>) => import("jspdf").jsPDF };
       },
     );
-    expect(loaderCalled).toBe(true);
-    expect(filename).toMatch(/^social-hub-analytics-test-workspace-\d{8}\.pdf$/);
+    expect(filename).toMatch(/^social-hub-analytics-majar-dhamaka-\d{8}\.pdf$/);
+    expect(filename).not.toMatch(/[^\x00-\x7F]/);
+  });
+});
+
+describe("renderPdfReport with Bengali names", () => {
+  it("transliterates Bengali workspace and post titles — no ? in the drawn text", () => {
+    const summary = aggregateMetrics([
+      snap({ postId: "p1", platform: "youtube", reach: 1000, likes: 100, comments: 20, shares: 10, hour: 20 }),
+    ]);
+    const data: PdfReportData = {
+      brand: "Social Hub",
+      workspaceName: "মজার ধামাকা",
+      periodLabel: "2026-12-02",
+      generatedAt: "2026-12-02T07:00:00Z",
+      totals: { posts: 1, reach: 1000, engagement: 130, avgEngagementRate: 0.13 },
+      perPlatform: summary.perPlatform.map((p) => ({ ...p })),
+      topPosts: [
+        { title: "চার্জার যুদ্ধ", platform: "youtube", date: "2026-12-02", reach: 1000, engagement: 130 },
+      ],
+      bestHour: 20,
+    };
+    const doc = new FakeJsPdf() as unknown as import("jspdf").jsPDF;
+    renderPdfReport(doc, data, LABELS);
+    const text = drawnText(doc as unknown as FakeJsPdf);
+    expect(text).toContain("majar dhamaka");
+    expect(text).toContain("charjar yuddh");
+    expect(text).not.toContain("?");
+    expect(text).not.toMatch(/[^\x00-\x7F\n]/);
+    // Numbers stay exact.
+    expect(text).toContain("Posts: 1");
+    expect(text).toContain("1,000");
   });
 });

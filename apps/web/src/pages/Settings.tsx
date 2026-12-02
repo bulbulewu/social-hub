@@ -19,6 +19,15 @@ import { useAuth } from "../lib/auth";
 import { useSettings } from "../lib/settings";
 import { appMode, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
+import {
+  OAUTH_PLATFORMS,
+  TOKEN_PLATFORMS,
+  platformAuthorizeUrl,
+  platformClientId,
+  type OAuthPlatformId,
+  type TokenPlatformId,
+} from "../lib/platformConnect";
+import { TokenConnectForm } from "../components/TokenConnectForm";
 import { Card } from "../components/ui";
 import {
   generateMcpToken,
@@ -39,25 +48,29 @@ export function SettingsPage() {
   // Live, this reads the project's real YouTube quota use (Phase 3.2).
   const [youtubeQuota] = useState(() => new YouTubeQuotaTracker());
 
-  // YouTube connect state (live mode only): the connected channel name
-  // from social_accounts, if this workspace connected YouTube. The
-  // refresh token itself is never readable here (migration 0006).
-  const [ytChannel, setYtChannel] = useState<string | null>(null);
+  // Connected-account display names (live mode only): from
+  // social_accounts, if this workspace connected the platform. The
+  // tokens themselves are never readable here (migration 0006).
+  const [connectedNames, setConnectedNames] = useState<Record<string, string>>({});
+  const ytChannel = connectedNames["youtube"] ?? null;
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
-      setYtChannel(null);
+      setConnectedNames({});
       return;
     }
     let cancelled = false;
     void supabase
       .from("social_accounts")
-      .select("display_name")
+      .select("provider, display_name")
       .eq("workspace_id", currentWorkspace.id)
-      .eq("provider", "youtube")
       .eq("status", "active")
-      .maybeSingle()
       .then(({ data }) => {
-        if (!cancelled) setYtChannel(data?.display_name ?? null);
+        if (cancelled) return;
+        const names: Record<string, string> = {};
+        for (const row of data ?? []) {
+          if (row.provider && row.display_name) names[row.provider] = row.display_name;
+        }
+        setConnectedNames(names);
       });
     return () => {
       cancelled = true;
@@ -68,6 +81,19 @@ export function SettingsPage() {
     if (!currentWorkspace) return;
     const url = youtubeAuthorizeUrl(currentWorkspace.id);
     if (url) window.location.href = url;
+  };
+
+  // Same pattern for the Phase 10 OAuth platforms: open the platform's
+  // authorize URL in this tab; the platform redirects back to
+  // /auth/<platform>/callback with ?code= + ?state= (workspace id).
+  const connectPlatform = (platform: OAuthPlatformId) => {
+    if (!currentWorkspace) return;
+    const url = platformAuthorizeUrl(platform, currentWorkspace.id);
+    if (url) window.location.href = url;
+  };
+
+  const onTokenConnected = (platform: TokenPlatformId, displayName: string) => {
+    setConnectedNames((prev) => ({ ...prev, [platform]: displayName }));
   };
 
   const accessLabel = (level: string) =>
@@ -699,6 +725,11 @@ export function SettingsPage() {
           {PLATFORM_IDS.map((id) => {
             const access = PROVIDER_ACCESS[id];
             const gated = access.requiresPaidOrAudit;
+            const isOAuth = (OAUTH_PLATFORMS as readonly string[]).includes(id);
+            const isToken = (TOKEN_PLATFORMS as readonly string[]).includes(id);
+            const oauthPlatform = id as OAuthPlatformId;
+            const tokenPlatform = id as TokenPlatformId;
+            const oauthClientId = isOAuth ? platformClientId(oauthPlatform) : undefined;
             return (
               <li key={id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -756,6 +787,52 @@ export function SettingsPage() {
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {strings.providers.connect} — {strings.providers.needsKey}
                       </p>
+                    )}
+                  </div>
+                ) : isOAuth || isToken ? (
+                  <div className="mt-2 space-y-2">
+                    {connectedNames[id] && (
+                      <p className="text-xs font-medium text-green-700 dark:text-green-300">
+                        {PLATFORM_NAMES[id]} {strings.providers.connected}: {connectedNames[id]}
+                      </p>
+                    )}
+                    {isOAuth && (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => connectPlatform(oauthPlatform)}
+                          disabled={!oauthClientId || !currentWorkspace}
+                          title={
+                            !oauthClientId
+                              ? strings.providers.connectDisabled
+                              : !currentWorkspace
+                                ? strings.providers.youtubeNeedsWorkspace
+                                : undefined
+                          }
+                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+                        >
+                          {connectedNames[id]
+                            ? strings.providers.reconnect
+                            : `${strings.providers.connect} — ${PLATFORM_NAMES[id]}`}
+                        </button>
+                        {!oauthClientId && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {strings.providers.connect} — {strings.providers.needsKey}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {isOAuth && isToken && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {strings.providers.tokenConnect.or}
+                      </p>
+                    )}
+                    {isToken && (
+                      <TokenConnectForm
+                        platform={tokenPlatform}
+                        workspaceId={currentWorkspace?.id ?? null}
+                        onConnected={(name) => onTokenConnected(tokenPlatform, name)}
+                      />
                     )}
                   </div>
                 ) : (

@@ -6,16 +6,16 @@
 // The data the PDF is built from comes from @social-hub/core
 // (`buildPdfReportData`) — this file only draws it.
 //
-// jsPDF's built-in Helvetica covers Latin-1 only, so Bengali
-// workspace/post names are passed through `latinSafe()` before
-// drawing (non-Latin characters become "?"); the numbers are always
-// exact. All visible labels come from the caller's i18n strings,
-// never hardcoded here.
+// The PDF is fully English by design: labels always come from the
+// English i18n strings (the Analytics page passes them), and all
+// drawn text goes through `toPdfText`, which transliterates Bengali
+// names to Latin instead of rendering them as "?" (jsPDF's
+// built-in Helvetica covers Latin-1 only). Numbers are always exact.
 import type { jsPDF } from "jspdf";
 import {
   buildPdfReportData,
-  latinSafe,
   pdfReportFilename,
+  toPdfText,
   type MetricsSummary,
   type PdfReportData,
   type PdfTopPost,
@@ -69,7 +69,9 @@ const CONTENT_BOTTOM = 282;
 
 /** Draw the report into an already-created jsPDF document. Exported for tests (pass a fake doc). */
 export function renderPdfReport(doc: jsPDF, data: PdfReportData, labels: PdfLabels): void {
-  const safe = (s: string) => latinSafe(s);
+  // Every drawn string goes through toPdfText: Bengali names are
+  // transliterated to Latin, so no "?" ever appears in the report.
+  const safe = (s: string) => toPdfText(s);
   let y = 20;
 
   const ensureSpace = (needed: number) => {

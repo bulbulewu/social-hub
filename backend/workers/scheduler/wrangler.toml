@@ -24,6 +24,17 @@ crons = ["* * * * *"]
 #     The client ID is also needed in the web app as
 #     VITE_YOUTUBE_CLIENT_ID (it is public — it appears in the Google
 #     authorize URL); the secret stays here only.
+#   10-platform connect (platformOAuth.ts, migration 0009):
+#     TUMBLR_CLIENT_ID / TUMBLR_CLIENT_SECRET, PINTEREST_CLIENT_SECRET
+#     (+ optional PINTEREST_CLIENT_ID), VK_CLIENT_SECRET (+ optional
+#     VK_CLIENT_ID), VIMEO_CLIENT_ID / VIMEO_CLIENT_SECRET,
+#     GOOGLE_BUSINESS_CLIENT_ID / GOOGLE_BUSINESS_CLIENT_SECRET,
+#     THREADS_CLIENT_ID / THREADS_APP_SECRET. POST
+#     /oauth/:platform/callback exchanges the code and POST
+#     /oauth/:platform/verify checks typed credentials; both store
+#     server-side in platform_oauth_tokens and runOnce registers a
+#     real provider per connected account. Reddit has no connect flow
+#     (no new public Data API keys since 2026-10-31).
 #   DRY_RUN=true                optional: log only, change nothing.
 #
 # Deploy (needs a Cloudflare account — none exists yet):
