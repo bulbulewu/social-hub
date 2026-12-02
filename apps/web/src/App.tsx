@@ -20,7 +20,9 @@ import { InboxPage } from "./pages/Inbox";
 import { SettingsPage } from "./pages/Settings";
 import { UpdatesPage, UpdateScreen } from "./pages/Updates";
 import { YouTubeCallbackPage } from "./pages/YouTubeCallback";
+import { OAuthCallbackPage } from "./pages/OAuthCallback";
 import { YOUTUBE_CALLBACK_PATH } from "./lib/youtubeConnect";
+import { OAUTH_PLATFORMS, platformCallbackPath } from "./lib/platformConnect";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -51,6 +53,18 @@ function Shell() {
     window.location.pathname === YOUTUBE_CALLBACK_PATH
   ) {
     return <YouTubeCallbackPage onNavigate={setPage} />;
+  }
+
+  // Same pattern for the Phase 10 OAuth platforms (Tumblr, Pinterest,
+  // VK, Vimeo, Google Business, Threads) — one generic callback page
+  // parameterized by platform.
+  if (typeof window !== "undefined") {
+    const callbackPlatform = OAUTH_PLATFORMS.find(
+      (p) => window.location.pathname === platformCallbackPath(p),
+    );
+    if (callbackPlatform) {
+      return <OAuthCallbackPage platform={callbackPlatform} onNavigate={setPage} />;
+    }
   }
 
   if (!user) return <AuthPage />;

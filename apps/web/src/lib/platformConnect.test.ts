@@ -1,0 +1,250 @@
+// Tests for the Phase 10 web-side connect helpers
+// (apps/web/src/lib/platformConnect.ts). All Worker calls are mocked
+// fetch — no real credential or live platform is ever used here.
+// The Worker endpoints (/oauth/<platform>/callback + /verify) are
+// covered only as a contract: request shape + response parsing.
+// Live verification needs a real client id / credential per platform.
+import { describe, expect, it, vi, afterEach } from "vitest";
+import {
+  OAUTH_PLATFORMS,
+  exchangePlatformCode,
+  platformAuthorizeUrl,
+  platformCallbackPath,
+  platformCallbackUrl,
+  platformClientId,
+  verifyPlatformCredentials,
+  type OAuthPlatformId,
+} from "./platformConnect";
+import { SCHEDULER_WORKER_URL } from "./youtubeConnect";
+
+const FAKE_ENV: Record<string, string> = {
+  VITE_TUMBLR_CLIENT_ID: "tumblr-test-id",
+  VITE_PINTEREST_CLIENT_ID: "pinterest-test-id",
+  VITE_VK_CLIENT_ID: "vk-test-id",
+  VITE_VIMEO_CLIENT_ID: "vimeo-test-id",
+  VITE_GOOGLE_BUSINESS_CLIENT_ID: "gbp-test-id",
+  VITE_THREADS_CLIENT_ID: "threads-test-id",
+};
+
+const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
+  tumblr: "https://www.tumblr.com/oauth2/authorize",
+  pinterest: "https://www.pinterest.com/oauth/",
+  vk: "https://oauth.vk.com/authorize",
+  vimeo: "https://api.vimeo.com/oauth/authorize",
+  google_business: "https://accounts.google.com/o/oauth2/v2/auth",
+  threads: "https://threads.net/oauth/authorize",
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function jsonResponse(status: number, body: unknown) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+describe("platformClientId / platformAuthorizeUrl", () => {
+  it("returns the fake client id per platform", () => {
+    for (const platform of OAUTH_PLATFORMS) {
+      expect(platformClientId(platform, FAKE_ENV)).toContain("test-id");
+    }
+  });
+
+  it("returns undefined (and a null authorize URL) without a client id", () => {
+    for (const platform of OAUTH_PLATFORMS) {
+      expect(platformClientId(platform, {})).toBeUndefined();
+      expect(platformAuthorizeUrl(platform, "ws_1", {})).toBeNull();
+    }
+  });
+
+  it.each(OAUTH_PLATFORMS)(
+    "builds the %s authorize URL with client id, callback and workspace state",
+    (platform) => {
+      const url = platformAuthorizeUrl(platform, "ws_1", FAKE_ENV);
+      expect(url).not.toBeNull();
+      const parsed = new URL(url as string);
+      expect(`${parsed.origin}${parsed.pathname}`).toBe(AUTHORIZE_HOSTS[platform]);
+      expect(parsed.searchParams.get("client_id")).toContain("test-id");
+      expect(parsed.searchParams.get("redirect_uri")).toBe(
+        platformCallbackUrl(platform),
+      );
+      expect(parsed.searchParams.get("state")).toBe("ws_1");
+      expect(parsed.searchParams.get("response_type")).toBe("code");
+    },
+  );
+
+  it("requests offline access for Google Business (refresh token)", () => {
+    const url = platformAuthorizeUrl("google_business", "ws_1", FAKE_ENV);
+    const parsed = new URL(url as string);
+    expect(parsed.searchParams.get("access_type")).toBe("offline");
+  });
+});
+
+describe("platformCallbackUrl / platformCallbackPath", () => {
+  it("follows the YouTube pattern for every OAuth platform", () => {
+    for (const platform of OAUTH_PLATFORMS) {
+      expect(platformCallbackUrl(platform)).toBe(
+        `https://social-hub-murex-psi.vercel.app/auth/${platform}/callback`,
+      );
+      expect(platformCallbackPath(platform)).toBe(`/auth/${platform}/callback`);
+    }
+  });
+});
+
+describe("exchangePlatformCode", () => {
+  it("POSTs code + workspaceId with the JWT and reads accountName", async () => {
+    let seenUrl = "";
+    let seenInit: RequestInit | undefined;
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init: RequestInit) => {
+        seenUrl = url;
+        seenInit = init;
+        return jsonResponse(200, { ok: true, accountName: "My Blog" });
+      },
+    );
+    const res = await exchangePlatformCode("tumblr", {
+      code: "good-code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+    });
+    expect(res).toEqual({ ok: true, displayName: "My Blog" });
+    expect(seenUrl).toBe(`${SCHEDULER_WORKER_URL}/oauth/tumblr/callback`);
+    expect(seenInit?.method).toBe("POST");
+    expect(
+      (seenInit?.headers as Record<string, string>)["Authorization"],
+    ).toBe("Bearer jwt");
+    expect(JSON.parse(seenInit?.body as string)).toEqual({
+      code: "good-code",
+      workspaceId: "ws_1",
+    });
+  });
+
+  it("passes the Worker's error code through on failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        jsonResponse(400, { error: "code expired", code: "invalid_grant" }),
+    );
+    const res = await exchangePlatformCode("pinterest", {
+      code: "stale-code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errorCode).toBe("invalid_grant");
+    expect(res.error).toBe("code expired");
+  });
+
+  it("returns network when the fetch itself fails", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("boom");
+    });
+    const res = await exchangePlatformCode("vk", {
+      code: "code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+    });
+    expect(res).toEqual({ ok: false, error: "network" });
+  });
+
+  it("falls back to http-<status> when the error body is not JSON", async () => {
+    vi.stubGlobal("fetch", async () => ({
+      ok: false,
+      status: 500,
+      json: async () => {
+        throw new Error("not json");
+      },
+    }));
+    const res = await exchangePlatformCode("threads", {
+      code: "code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+    });
+    expect(res).toEqual({ ok: false, error: "http-500", errorCode: undefined });
+  });
+});
+
+describe("verifyPlatformCredentials", () => {
+  it("POSTs Telegram credentials to /oauth/telegram/verify and reads displayName", async () => {
+    let seenUrl = "";
+    let seenBody = "";
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init: RequestInit) => {
+        seenUrl = url;
+        seenBody = init.body as string;
+        return jsonResponse(200, { ok: true, displayName: "@mychannel" });
+      },
+    );
+    const res = await verifyPlatformCredentials("telegram", {
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      credentials: { botToken: "bot-token", chatId: "@mychannel" },
+    });
+    expect(res).toEqual({ ok: true, displayName: "@mychannel" });
+    expect(seenUrl).toBe(`${SCHEDULER_WORKER_URL}/oauth/telegram/verify`);
+    expect(JSON.parse(seenBody)).toEqual({
+      workspaceId: "ws_1",
+      credentials: { botToken: "bot-token", chatId: "@mychannel" },
+    });
+  });
+
+  it("POSTs WooCommerce credentials including the optional product id", async () => {
+    let seenBody = "";
+    vi.stubGlobal(
+      "fetch",
+      async (_url: string, init: RequestInit) => {
+        seenBody = init.body as string;
+        return jsonResponse(200, { ok: true, accountName: "myshop.com" });
+      },
+    );
+    const res = await verifyPlatformCredentials("woocommerce", {
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      credentials: {
+        storeUrl: "https://myshop.com",
+        consumerKey: "ck_test",
+        consumerSecret: "cs_test",
+        productId: "42",
+      },
+    });
+    expect(res).toEqual({ ok: true, displayName: "myshop.com" });
+    expect(JSON.parse(seenBody).credentials.productId).toBe("42");
+  });
+
+  it("passes the Worker's error through for bad Bluesky credentials", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        jsonResponse(401, {
+          error: "invalid handle or app password",
+          code: "invalid_credentials",
+        }),
+    );
+    const res = await verifyPlatformCredentials("bluesky", {
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      credentials: { handle: "bad.bsky.social", appPassword: "wrong" },
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errorCode).toBe("invalid_credentials");
+    expect(res.error).toContain("invalid handle");
+  });
+
+  it("returns network when the fetch itself fails", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("boom");
+    });
+    const res = await verifyPlatformCredentials("mastodon", {
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      credentials: { instance: "mastodon.social", accessToken: "token" },
+    });
+    expect(res).toEqual({ ok: false, error: "network" });
+  });
+});

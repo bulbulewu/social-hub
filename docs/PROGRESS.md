@@ -2020,6 +2020,27 @@ stays as the second, honestly-labelled paid option.
   Tumblr/Pinterest; Vimeo PAT and Telegram/Bluesky need no OAuth
   at all). Proposed callback URLs follow the YouTube pattern:
   `https://social-hub-murex-psi.vercel.app/auth/<platform>/callback`.
+- **Web-side connect flow for the 10 Phase 10 platforms done
+      (2026-12-02, branch `connect-web-10-platforms`, NOT merged to
+      main, NOT deployed).** `apps/web/src/lib/platformConnect.ts`
+      (authorize-URL builders via each adapter's `beginOAuth`,
+      code-exchange + credential-verify POSTers to the scheduler
+      Worker, contract `POST /oauth/<platform>/callback|verify` +
+      Supabase JWT → `{ok:true, accountName|displayName}` or
+      `{ok:false, error, code}`), generic callback page
+      `apps/web/src/pages/OAuthCallback.tsx` (Tumblr, Pinterest, VK,
+      Vimeo, Google Business, Threads — mirrors YouTubeCallback) with
+      routes in `App.tsx`, Settings cards for all 10 (OAuth Connect
+      buttons; token forms for Telegram/Bluesky/Mastodon/WooCommerce
+      + Vimeo PAT — credentials go only to the Worker, never stored
+      in the browser), i18n in `bn.ts` + `en.ts`, `.env.example`
+      gains the six `VITE_*_CLIENT_ID` names, `docs/API_NOTES.md`
+      gains the connect-flow contract. Reddit deliberately has no
+      connect flow. **Not live-verified:** no real client id or
+      credential exists yet — authorize URLs, exchanges and verifies
+      are covered only by mocked tests (web 57 passed, 18 new);
+      the Worker side of the contract is built in parallel by Worker
+      B. `pnpm -r typecheck` passes; web `build` passes.
 - Verification (2026-12-02): providers **225 passed / 11
   skipped** (11 = live-connect tests, skipped without
   credentials); `pnpm typecheck` passes for providers; remote
