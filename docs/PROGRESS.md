@@ -1896,6 +1896,45 @@ stays as the second, honestly-labelled paid option.
   `gen.pollinations.ai` and require a key (the 401 above proves the
   new host is not anonymous).
 
+## Phase 10 follow-up #5 — Google Flow shortcut (2026-12-02)
+
+Google Flow (flow.google.com) is Google's AI filmmaking studio and
+another genuinely free image/video route: every Google account gets
+50 free Flow credits a day, no subscription, no card — about five
+4–8 second Veo 3.1 Lite clips at 720p per day, plus Nano Banana
+images inside Flow at 0 credits. **There is no Flow API, key, or
+SDK** — Google publishes none — so this is a guided handoff only,
+never an integration: the Creative Studio links out to Flow, the
+user creates clips/images there for free, downloads them, and
+uploads them into Social Hub. Do NOT build any unofficial
+token-scraping or third-party wrapper integration.
+
+- UI (`apps/web/src/pages/Media.tsx`, image panel): a "Google Flow
+  — free AI video" card explaining the free tier in plain language
+  (50 credits/day, ~5 short clips/day, no card, images free inside
+  Flow, and that Social Hub cannot make Flow videos itself because
+  there is no Flow API). Buttons: "Open Google Flow ↗" (opens
+  https://flow.google.com in a new tab) and "Copy prompt" (copies
+  the current prompt field's text; disabled while the prompt is
+  empty; shows a copied / could-not-copy notice). Hint: "Download
+  your clip or image from Flow, then upload it here (Media library
+  / Attach to Composer)."
+- Helpers: `apps/web/src/lib/flow.ts` (`GOOGLE_FLOW_URL`,
+  `GOOGLE_FLOW_FREE_CREDITS_PER_DAY = 50`) and
+  `apps/web/src/lib/clipboard.ts` (`copyTextToClipboard` — async
+  Clipboard API first, hidden-textarea + `execCommand("copy")`
+  fallback, returns false on failure so the UI can say "copy it
+  manually").
+- i18n (`bn.ts`/`en.ts`): `flowTitle`, `flowBody`, `flowOpen`,
+  `flowCopyPrompt`, `flowCopied`, `flowCopyFailed`, `flowHint`.
+- Tests: 4 clipboard tests (Clipboard API path, execCommand
+  fallback, rejected-API + failed-fallback, no-API-no-document)
+  + 4 Flow tests (URL is flow.google.com, 50 credits/day, all 7
+  Flow keys present and non-empty in both locales, body states
+  the free tier in both languages). Full suite 666 passed, 12
+  skipped (11 live-connect, 1 FFmpeg), 0 failed; typecheck 16/16;
+  web build passes.
+
 ## Live setup — 11 Phase 10 platforms (2026-12-02)
 
 - [x] **Live-setup research + verification harness done

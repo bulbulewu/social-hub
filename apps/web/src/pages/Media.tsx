@@ -43,6 +43,8 @@ import { useSettings } from "../lib/settings";
 import { useAi } from "../lib/ai";
 import { newId } from "../lib/demo";
 import { dataUrlByteSize, loadLibraryImages, removeLibraryImage, saveLibraryImage, type LibraryImage } from "../lib/mediaLibrary";
+import { copyTextToClipboard } from "../lib/clipboard";
+import { GOOGLE_FLOW_URL } from "../lib/flow";
 import { DEFAULT_IMAGE_PROVIDER, imageProviderNeedsKey } from "../lib/imageProvider";
 import { saveStudioExport } from "../lib/studio";
 import { StudioEditor, type StudioExport } from "../components/StudioEditor";
@@ -302,6 +304,13 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     } finally {
       setImageBusy(false);
     }
+  };
+
+  /** Copy the current prompt so the user can paste it into Google Flow. */
+  const onCopyFlowPrompt = async () => {
+    if (!imagePrompt.trim()) return;
+    const ok = await copyTextToClipboard(imagePrompt.trim());
+    setNotice(ok ? t.flowCopied : t.flowCopyFailed);
   };
 
   const saveGeneratedToLibrary = () => {
@@ -779,6 +788,29 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
             </div>
           </div>
         )}
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t.flowTitle}</h3>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t.flowBody}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a
+              href={GOOGLE_FLOW_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {t.flowOpen}
+            </a>
+            <button
+              type="button"
+              onClick={() => void onCopyFlowPrompt()}
+              disabled={!imagePrompt.trim()}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600"
+            >
+              {t.flowCopyPrompt}
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t.flowHint}</p>
+        </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">

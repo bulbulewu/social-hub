@@ -338,6 +338,15 @@ export const en: Strings = {
     imageProviderGemini: "Gemini — paid API ($0.039/image)",
     imageProviderGeminiNote: "Uses your own Gemini key — image output is paid, $0.039 per image.",
     imageRateLimited: "Too many requests — wait a few seconds and try again.",
+    flowTitle: "Google Flow — free AI video",
+    flowBody:
+      "Google Flow is Google's AI filmmaking studio. Every Google account gets 50 free credits a day — about five 4–8 second video clips a day at 720p, no subscription and no card needed. Images inside Flow are free. Social Hub cannot make Flow videos itself (Google publishes no Flow API) — you create them in Flow, download them, and upload them here.",
+    flowOpen: "Open Google Flow ↗",
+    flowCopyPrompt: "Copy prompt",
+    flowCopied: "Prompt copied — paste it into Google Flow.",
+    flowCopyFailed: "Could not copy — select the prompt text and copy it manually.",
+    flowHint:
+      "Download your clip or image from Flow, then upload it here (Media library / Attach to Composer).",
     prompt: "Image description",
     promptPlaceholder: "e.g. A tea stall in Dhaka, morning light",
     generate: "Generate image",
