@@ -25,6 +25,7 @@
 | X | X Developer app Client ID (OAuth 2.0 PKCE) | Free tier 1,500 posts/month; reads + volume need a paid plan |
 | LinkedIn | LinkedIn app Client ID/Secret | Free as a member (`w_member_social`); company Pages need vetted Community Management API |
 | TikTok | TikTok app client key/secret | Direct Post needs a Content Posting API audit; inbox drafts need no audit |
+| Pinterest | Pinterest business account + own app (app id/secret) | Trial access: Pins visible only to you; Standard access (public Pins) needs a video review |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -95,6 +96,19 @@
   - **Direct Post:** scope `video.publish` **and a passed audit**. Until audited, TikTok forces every Direct Post to `SELF_ONLY` (private), requires the account itself to be private, and caps the app at 5 distinct creators per 24h. The adapter refuses Direct Post while `audited: false` — it never publishes a private surprise post.
 - Metrics: the Content Posting API has no post-metrics endpoint — `getMetrics()` returns zeros.
 - Sources: TikTok Content Posting API / Content Sharing Guidelines via 2026 guides (outstand.so "TikTok API Audit" + "TikTok Direct Post Audit Guide"; rizamo.com "TikTok API without your own app audit"; reelspan.com "TikTok Content Posting API audit").
+
+## Pinterest — Pinterest API v5
+
+- Host: `https://api.pinterest.com/v5`. OAuth authorize: `https://www.pinterest.com/oauth/` (`client_id`, `redirect_uri`, `response_type=code`, `scope`, `state`).
+- Token exchange + refresh: `POST /v5/oauth/token`, form-encoded, HTTP Basic auth (`app_id:app_secret`) — `grant_type=authorization_code` / `refresh_token`. Access token 30 days; refresh token 60 days, continuous (each refresh rotates it — store the new one).
+- Endpoints: `GET /v5/user_account` (who am I), `GET /v5/boards?page_size=25` (list boards — every Pin needs a `board_id`; the adapter uses the first board by default, or the configured board), `POST /v5/pins` (`board_id`, `title` ≤100, `description` ≤800, `link` ≤2048, `alt_text` ≤500, `media_source`).
+- `media_source` shapes: `image_url` `{url}` (one image), `multiple_image_urls` `{items: [{url}, …]}` (carousel, 2–5 images, same aspect ratio), `video_id` `{media_id, cover_image_url | cover_image_key_frame_time}` (video).
+- Video Pins (4 steps): `POST /v5/media {media_type: "video"}` → `{media_id, upload_url, upload_parameters}` → multipart POST of the file + all `upload_parameters` to `upload_url` → poll `GET /v5/media/{media_id}` until `status: "succeeded"` → `POST /v5/pins` with `source_type: "video_id"`.
+- Metrics: `GET /v5/pins/{pin_id}/analytics?start_date&end_date&metric_types=IMPRESSION,SAVE,PIN_CLICK,OUTBOUND_CLICK` (window ≤90 days; `all.summary_metrics` / `daily_metrics`). Pinterest has no "likes" — saves are reported as likes; comments/shares are 0 (no endpoint).
+- Scopes and why: `boards:read` (list boards), `boards:write` (create Pins needs it), `pins:read` (read/analytics), `pins:write` (create Pins), `user_accounts:read` (resolve the account). Creating a Pin needs all four board/pin scopes, not just `pins:write`.
+- Limits: Trial access — Pins visible only to the app owner, 1,000 requests/day, 300 Pin/board creates/day. Standard access — public Pins, 100 writes/min/user; granted after a video review of the OAuth flow + live integration (required even for a personal tool).
+- **No native scheduling:** the OpenAPI spec (v5.28.0) has NO `publish_at` field on Create Pin — a Pin publishes the moment it is created. Some third-party guides claim `publish_at` exists; the spec and the majority of 2026 guides say it does not, so the adapter never sends one — the Social Hub scheduler publishes at the due time instead.
+- Sources: official docs https://developer.pinterest.com/docs/work-with-organic-content-and-users/create-boards-and-pins/ and https://developers.pinterest.com/docs/api/v5/pins-analytics (fetched 2026-12-02), plus OpenAPI-verified 2026 guides (socialhelper.app, socialync.io, bundle.social, postzen.dev — all checked against the v5 OpenAPI spec).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

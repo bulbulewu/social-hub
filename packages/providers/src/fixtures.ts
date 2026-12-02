@@ -204,6 +204,67 @@ function tiktokRules(): FixtureRule[] {
   ];
 }
 
+function pinterestRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/v5/user_account") && !u.includes("/analytics"),
+      () => cannedResponse(200, { username: "demo_pinterest_user", account_type: "BUSINESS" }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/v5/boards"),
+      () =>
+        cannedResponse(200, {
+          items: [{ id: "demo_board_1", name: "Demo Board", privacy: "PUBLIC" }],
+          bookmark: null,
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/v5/oauth/token"),
+      () =>
+        cannedResponse(200, {
+          access_token: "demo-token",
+          token_type: "bearer",
+          expires_in: 2592000,
+          refresh_token: "demo-refresh-token",
+          refresh_token_expires_in: 5184000,
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/v5/media"),
+      () =>
+        cannedResponse(201, {
+          media_id: demoId("pinterest", "media_1"),
+          media_type: "video",
+          status: "processing",
+          upload_url: "https://pinterest-media-upload.s3-accelerate.amazonaws.com/demo",
+          upload_parameters: { key: "demo-key", AWSAccessKeyId: "demo", policy: "demo", signature: "demo" },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("pinterest-media-upload.s3-accelerate.amazonaws.com"),
+      () => cannedResponse(204, ""),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/v5/media/"),
+      () => cannedResponse(200, { media_id: demoId("pinterest", "media_1"), status: "succeeded" }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/v5/pins"),
+      () => cannedResponse(201, { id: demoId("pinterest", "pin_1"), title: "Demo Pin" }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/v5/pins/") && u.includes("/analytics"),
+      () =>
+        cannedResponse(200, {
+          all: {
+            summary_metrics: { IMPRESSION: 45, SAVE: 6, PIN_CLICK: 4, OUTBOUND_CLICK: 2 },
+            daily_metrics: [],
+          },
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -211,6 +272,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   tiktok: tiktokRules(),
   x: xRules(),
   linkedin: linkedinRules(),
+  pinterest: pinterestRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

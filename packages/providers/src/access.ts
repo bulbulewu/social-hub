@@ -71,6 +71,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Direct posting needs a Content Posting API audit. Until then, Social Hub sends videos to your TikTok inbox as a draft you finish in the TikTok app — no audit needed.",
   },
+  pinterest: {
+    id: "pinterest",
+    accessLevel: "audit-required",
+    requiresPaidOrAudit: true,
+    scopes: ["boards:read", "boards:write", "pins:read", "pins:write", "user_accounts:read"],
+    setupPortal: "Pinterest Developers — your own app (developers.pinterest.com)",
+    gateNote:
+      "Free with your own Pinterest business account + app. Trial access: Pins are visible only to you (300 creates/day). Standard access — public Pins — needs a video review of your OAuth flow.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

@@ -107,6 +107,7 @@ export const DEMO_PLATFORMS = [
   "tiktok",
   "x",
   "linkedin",
+  "pinterest",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -118,6 +119,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   tiktok: "TikTok",
   x: "X",
   linkedin: "LinkedIn",
+  pinterest: "Pinterest",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

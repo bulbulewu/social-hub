@@ -656,6 +656,11 @@ export const bn = {
         "video.upload স্কোপ নিন — ড্রাফট (ইনবক্স) মোডে অডিট লাগে না।",
         "সরাসরি পোস্ট চাইলে Content Posting API অডিট পাস করুন (video.publish)।",
       ],
+      pinterest: [
+        "Pinterest-এ Business অ্যাকাউন্ট বানিয়ে developers.pinterest.com-এ নিজের অ্যাপ বানান।",
+        "boards:read, boards:write, pins:read, pins:write ও user_accounts:read স্কোপ নিন।",
+        "Trial access-এ Pin শুধু আপনিই দেখবেন; সবার দেখার মতো Pin চাইলে OAuth ফ্লোর ভিডিও দিয়ে Standard access নিন।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

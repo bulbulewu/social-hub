@@ -658,6 +658,11 @@ export const en: Strings = {
         "Request the video.upload scope — draft (inbox) mode needs no audit.",
         "For direct posting, pass the Content Posting API audit (video.publish).",
       ],
+      pinterest: [
+        "Create a Pinterest Business account, then your own app at developers.pinterest.com.",
+        "Request the boards:read, boards:write, pins:read, pins:write and user_accounts:read scopes.",
+        "Trial access: Pins are visible only to you. For public Pins, get Standard access with a video of your OAuth flow.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

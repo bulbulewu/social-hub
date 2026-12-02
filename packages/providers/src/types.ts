@@ -11,7 +11,8 @@ export type PlatformId =
   | "youtube"
   | "tiktok"
   | "x"
-  | "linkedin";
+  | "linkedin"
+  | "pinterest";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -20,6 +21,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "tiktok",
   "x",
   "linkedin",
+  "pinterest",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -29,6 +31,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   tiktok: "TikTok",
   x: "X",
   linkedin: "LinkedIn",
+  pinterest: "Pinterest",
 };
 
 /**
@@ -46,6 +49,7 @@ export const PLATFORM_LIMITS: Record<
   tiktok: { text: 2200, note: "caption" },
   x: { text: 280, note: "post" },
   linkedin: { text: 3000, note: "post" },
+  pinterest: { text: 800, note: "description" },
 };
 
 export interface ProviderCapabilities {

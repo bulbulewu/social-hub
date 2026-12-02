@@ -52,6 +52,17 @@ export { XProvider } from "./x";
 export { LinkedInProvider } from "./linkedin";
 export { TikTokProvider } from "./tiktok";
 export type { TikTokProviderOptions } from "./tiktok";
+export { PinterestProvider, buildMultipartBody, sumPinAnalytics } from "./pinterest";
+export type { PinterestProviderOptions } from "./pinterest";
+export {
+  PINTEREST_API_BASE,
+  PINTEREST_OAUTH_URL,
+  PINTEREST_SCOPES,
+  PINTEREST_TITLE_LIMIT,
+  PINTEREST_DESCRIPTION_LIMIT,
+  PINTEREST_CAROUSEL_MIN,
+  PINTEREST_CAROUSEL_MAX,
+} from "./pinterest";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

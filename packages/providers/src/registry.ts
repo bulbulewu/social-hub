@@ -4,8 +4,8 @@
 // Two registries:
 //  - createDefaultRegistry() — MockProvider for every platform (tests,
 //    scheduler dry-runs). No real API is ever called.
-//  - createRealRegistry() — the six REAL adapters (Facebook, Instagram,
-//    YouTube, X, LinkedIn, TikTok). With no credentials they run in
+//  - createRealRegistry() — the seven REAL adapters (Facebook, Instagram,
+//    YouTube, X, LinkedIn, TikTok, Pinterest). With no credentials they run in
 //    DEMO mode: recorded fixtures only, labelled "ডেমো মোড" in the UI.
 //    Pass credentials (server-side only) to go live per platform.
 
@@ -18,6 +18,7 @@ import { YouTubeProvider } from "./youtube";
 import { XProvider } from "./x";
 import { LinkedInProvider } from "./linkedin";
 import { TikTokProvider } from "./tiktok";
+import { PinterestProvider } from "./pinterest";
 import type { BaseProviderOptions } from "./base";
 
 export class ProviderRegistry {
@@ -71,7 +72,7 @@ export interface RealRegistryOptions {
   tiktokAudited?: boolean;
 }
 
-/** A registry with the six REAL adapters. Demo mode by default (no
+/** A registry with the seven REAL adapters. Demo mode by default (no
  *  credentials): fixtures only, never a live platform call. */
 export function createRealRegistry(
   options: RealRegistryOptions = {},
@@ -90,5 +91,6 @@ export function createRealRegistry(
       audited: options.tiktokAudited ?? false,
     }),
   );
+  registry.register(new PinterestProvider(per.pinterest ?? {}));
   return registry;
 }

@@ -37,6 +37,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   tiktok: { text: false, image: false, video: true, carousel: false, schedulingNative: false },
   x: { text: true, image: true, video: true, carousel: false, schedulingNative: true },
   linkedin: { text: true, image: true, video: true, carousel: false, schedulingNative: true },
+  pinterest: { text: false, image: true, video: true, carousel: true, schedulingNative: false },
 };
 
 export type MockBehavior =
