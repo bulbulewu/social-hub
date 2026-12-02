@@ -1872,6 +1872,135 @@ stays as the second, honestly-labelled paid option.
   `gen.pollinations.ai` and require a key (the 401 above proves the
   new host is not anonymous).
 
+## Live setup — 11 Phase 10 platforms (2026-12-02)
+
+- [x] **Live-setup research + verification harness done
+      (2026-12-02, commits 50076a7, f65c850).** Four research
+      workers verified each platform's CURRENT official setup docs
+      (fetched 2026-12-02) and produced exact browser playbooks for
+      the parent agent (which owns the device browser — subagents
+      cannot browse). No account was created, no credential obtained
+      or written, no Worker was redeployed, tag v0.2.0 untouched,
+      the scheduled private YouTube test post untouched.
+- [x] **Read-only live-connect harness**
+      (`packages/providers/src/__tests__/live-connect.test.ts`):
+      each platform's `connect()` (profile fetch only — never
+      publishes) runs only when its credentials are in the
+      environment, otherwise skipped, so CI stays green. Run:
+      `set -a; source .env; pnpm --filter @social-hub/providers
+      test -- live-connect`. Env names are the canonical ones
+      (`TELEGRAM_BOT_TOKEN`, `BSKY_HANDLE`/`BSKY_APP_PASSWORD`,
+      `TUMBLR_*`, `PINTEREST_*`, `MASTODON_INSTANCE`/
+      `MASTODON_ACCESS_TOKEN`, `VK_*`, `VIMEO_*`,
+      `GOOGLE_BUSINESS_*`, `THREADS_*`, `REDDIT_*`,
+      `WOOCOMMERCE_*`). Providers tests 225 passed / 11 skipped;
+      typecheck passes.
+- **Per-platform verdicts (2026-12-02):**
+  - **Telegram — SETUP-POSSIBLE.** User creates a Telegram
+    account (phone + SMS), a channel, a bot via @BotFather, makes
+    the bot a channel admin. Keys: `TELEGRAM_BOT_TOKEN`,
+    `TELEGRAM_CHAT_ID`. Free, no review. Verify: `getMe`.
+  - **Bluesky — SETUP-POSSIBLE.** Account at bsky.app (email +
+    phone SMS), then an app password (Settings → App Passwords;
+    leave DM access unchecked). Keys: `BSKY_HANDLE`,
+    `BSKY_APP_PASSWORD` (name already used in `bluesky.ts`).
+    Free, no review. Note: adapter assumes ~2h access-JWT life;
+    official docs say "a few minutes" — re-check at wiring time.
+  - **Tumblr — SETUP-POSSIBLE (app now; OAuth needs code
+    first).** Account (email only), app at tumblr.com/oauth/apps.
+    Keys: `TUMBLR_CLIENT_ID`, `TUMBLR_CLIENT_SECRET` (+
+    server-stored tokens). Free, no review. **Code gap:** no
+    Tumblr callback route exists yet — either build
+    `/auth/tumblr/callback` (page + Worker endpoint, mirroring
+    YouTube) or do a manual code exchange (copy `?code=` from the
+    redirect URL). Access tokens last 42 min; refresh tokens
+    rotate on every refresh.
+  - **Pinterest — SETUP-POSSIBLE (Trial/sandbox only).**
+    Business account + app (developers.pinterest.com) + Trial
+    approval; a public privacy-policy URL is required in the app
+    form (Social Hub has none yet — must publish one, e.g. on
+    the Vercel site). Trial Pins are visible only to the owner;
+    **public Pins need Standard access via a video review** of
+    the OAuth flow + a live Pin. Keys: `VITE_PINTEREST_CLIENT_ID`,
+    `PINTEREST_CLIENT_SECRET`, `PINTEREST_ACCESS_TOKEN`,
+    `PINTEREST_REFRESH_TOKEN`, optional `PINTEREST_BOARD_ID`.
+  - **Mastodon — SETUP-POSSIBLE (easiest).** Account on any
+    instance (email only; suggested default mastodon.social).
+    Fastest path: Preferences → Development → New application →
+    copy "Your access token" (no client id/secret needed).
+    Keys: `MASTODON_INSTANCE`, `MASTODON_ACCESS_TOKEN`. Free,
+    no review. Tokens never expire.
+  - **VK — BLOCKED.** User must create a VK account with their
+    own phone number + SMS OTP (official VK mobile app for
+    foreign numbers; desktop signup is aimed at local +7
+    numbers). vk.com reachability from this VM unverified —
+    confirm in the device browser. Keys: `VITE_VK_CLIENT_ID`,
+    `VK_CLIENT_SECRET`, `VK_ACCESS_TOKEN`, optional
+    `VK_OWNER_ID`.
+  - **Vimeo — SETUP-POSSIBLE.** Account (email) + app
+    (developer.vimeo.com). Free to call, but uploads need
+    **upload-access approval (up to 5 business days)** — request
+    it on the app page AND submit a support ticket (approval
+    sometimes only lands after the ticket). Personal access
+    token path skips OAuth entirely. Keys: `VIMEO_CLIENT_ID`,
+    `VIMEO_CLIENT_SECRET`, `VIMEO_ACCESS_TOKEN`,
+    `VITE_VIMEO_CLIENT_ID`.
+  - **Google Business — BLOCKED.** Needs a Business Profile
+    listing **verified and active 60+ days** + a business
+    website + Basic API Access approval (0→300 QPM). User has
+    no listing and no business website; earliest eligibility
+    ~65+ days. Caveat: the brand (মজার ধামাকা) is a content
+    brand with no physical business — a listing may not qualify
+    at all. The GCP project "Social Hub" can be reused (its
+    Project Number, not ID, goes on the form). Keys:
+    `GOOGLE_BUSINESS_CLIENT_ID`, `GOOGLE_BUSINESS_CLIENT_SECRET`,
+    `VITE_GOOGLE_BUSINESS_CLIENT_ID`, optional
+    `GOOGLE_BUSINESS_LOCATION_NAME`.
+  - **Threads — BLOCKED (on the Apon account; workaround
+    exists).** Meta developer registration needs a reachable
+    phone/email code; the Apon account cannot receive one
+    (temp-mail + pending phone, no credit card). Workaround: a
+    different, user-controlled Facebook account (own phone
+    +8801617086747 / banglaforce71@gmail.com) + a public Threads
+    profile (likely via Instagram in Bangladesh — no Instagram
+    account known). Keys: `THREADS_CLIENT_ID` (Threads App ID,
+    NOT the main App ID), `THREADS_APP_SECRET`, `THREADS_ACCESS_TOKEN`,
+    `THREADS_USER_ID`, `VITE_THREADS_CLIENT_ID`. Doc
+    discrepancy: adapter uses `threads.net/oauth/authorize`,
+    current guides use `threads.com/oauth/authorize` — verify at
+    wiring time.
+  - **Reddit — IMPOSSIBLE.** New public Data API requests
+    closed **2026-10-31** (announced 2026-09-30, r/redditdev);
+    access removal starts 2027-01-12; remaining public access
+    ends **March 2027**. No new app can get a key. Devvit is a
+    separate rebuild (per-subreddit app, only subreddits the
+    user moderates) — not a Settings connect flow. Do NOT build
+    a Reddit connect flow.
+  - **WooCommerce — BLOCKED (needs a store; none exists).**
+    Needs a WordPress site + WooCommerce plugin (plugin free;
+    hosting ~$3–15/mo + domain ~$10–20/yr) → Read/Write REST
+    API key from the store admin. Keys: store URL +
+    `WOOCOMMERCE_CONSUMER_KEY`/`WOOCOMMERCE_CONSUMER_SECRET`,
+    optional `WOOCOMMERCE_PRODUCT_ID`. Publishes product
+    announcements, not social posts; no metrics.
+- **Cross-cutting — going live for POSTING is still a follow-up
+  build (not done here):** no Settings connect flow and no Worker
+  OAuth callback route exists for any of the 11 (only YouTube has
+  `/auth/youtube/callback`); the scheduler's `buildRegistry`
+  still wires YouTube only. Needed before any of these can
+  publish from the app: per-platform callback pages + Worker
+  exchange endpoints (mirroring `youtubeOAuth.ts`, tokens stored
+  server-side), `buildRegistry` wiring, and a scheduler Worker
+  redeploy. Manual interim path: copy `?code=` from the redirect
+  URL and exchange it once server-side (works for Mastodon/VK/
+  Tumblr/Pinterest; Vimeo PAT and Telegram/Bluesky need no OAuth
+  at all). Proposed callback URLs follow the YouTube pattern:
+  `https://social-hub-murex-psi.vercel.app/auth/<platform>/callback`.
+- Verification (2026-12-02): providers **225 passed / 11
+  skipped** (11 = live-connect tests, skipped without
+  credentials); `pnpm typecheck` passes for providers; remote
+  main head f65c850 (harness commits 50076a7, f65c850).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
