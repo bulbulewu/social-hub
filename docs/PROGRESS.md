@@ -1320,6 +1320,123 @@ fixed in one commit (no version bump):
       build` passes after every platform; Vercel auto-deployed
       each push (Settings now shows 10 platforms).
 
+## Phase 10 follow-up — Google Business, Telegram, Tumblr, VK adapters (2026-12-02)
+
+- [x] **10f. Four more real providers done (2026-12-02).**
+      Fourteen real adapters now (was ten). Same Phase 3/10
+      pattern as the first four: `packages/providers/src/<platform>.ts`
+      on `BaseProvider`, demo fixtures in `fixtures.ts`,
+      `PROVIDER_ACCESS` metadata, registry +
+      `PLATFORM_IDS`/`PLATFORM_NAMES`/`PLATFORM_LIMITS`,
+      Settings/Composer wiring (`DEMO_PLATFORMS`), i18n steps in
+      `bn.ts` + `en.ts`, mocked-API tests, `docs/API_NOTES.md`
+      entry with the official doc URL + exact endpoints/scopes.
+      One commit per platform, each pushed to main (remote head
+      verified before every push: 8bac679 → d01d538 →
+      914b2cd → ad977ed → 85587c7; no rebase was needed — the
+      Release Android run on tag v0.2.0 was untouched).
+      - **Google Business Profile** (d01d538, 13 tests): Local
+        Posts API v4 — `POST
+        /v4/accounts/{accountId}/locations/{locationId}/localPosts`
+        (`languageCode`, `topicType: STANDARD`, `summary` ≤1500,
+        `media: [{mediaFormat: PHOTO, sourceUrl}]` — media takes a
+        public URL only, no upload endpoint; `scheduledTime` for
+        native scheduling), discovery via the federated hosts
+        (`mybusinessaccountmanagement` accounts list,
+        `mybusinessbusinessinformation` locations list — `readMask`
+        REQUIRED), OAuth scope `business.manage` (token/refresh
+        `POST https://oauth2.googleapis.com/token`, same as
+        YouTube). **No per-post metrics endpoint** (Performance
+        API is location-level only) — `getMetrics()` returns
+        zeros. AccessLevel `audit-required`: Google only shows
+        the API in Cloud Console after approving the project's
+        API access request (Basic API Access). `ProviderCredentials`
+        gained `locationName` (GBP only).
+      - **Telegram** (914b2cd, 12 tests): Bot API 10.5
+        (`core.telegram.org`) — every call
+        `https://api.telegram.org/bot<token>/METHOD_NAME` (token
+        in the URL path, NOT an Authorization header): `getMe`,
+        `sendMessage` (1–4096 chars), `sendPhoto`/`sendVideo`
+        (HTTP URL Telegram fetches, ≤10 MB, caption 0–1024),
+        `sendMediaGroup` (2–10 items, caption on the first item
+        only). A failure can arrive as HTTP 200 with
+        `{ok: false, error_code, description}` — the adapter
+        checks the envelope and surfaces `description`. **No
+        OAuth, no developer app, no review** — bot from @BotFather
+        (`/newbot`), made admin of the channel with Post
+        messages; token never expires; `chat_id` is `@username`
+        or a numeric id. No post-metrics endpoint — zeros. Free.
+        `ProviderCredentials` gained `botToken` + `chatId`.
+      - **Tumblr** (ad977ed, 15 tests): API v2 — `POST
+        /v2/blog/{blog-identifier}/posts` (Neue Post Format:
+        `content` blocks `text`/`image`/`video`, `state`
+        `published|queue|draft|private|unapproved`, `publish_on`
+        only honoured with `state: queue` — native scheduling),
+        media uploaded as multipart/form-data (first part is the
+        JSON body `name="json"`, later parts are media bytes
+        keyed by the block `identifier`; the adapter fetches the
+        bytes from the post's media URL server-side), `GET
+        /v2/user/info` (first blog is the default, or the
+        configured blog), metrics from `/notes?mode=conversation`
+        (`total_likes` + `total_reblogs`; no view/reach counts
+        exist). OAuth 2.0 (`basic` + `write` +
+        `offline_access`, refresh rotates the refresh token —
+        store it; token exchange is form-encoded, NOT Basic
+        auth). A consistent `User-Agent` header is REQUIRED
+        (the docs say varying values may be suspended). Limit
+        250 posts/day/user. Free, no review. `ProviderCredentials`
+        gained `blogId`; `errorMessageFromBody` now also surfaces
+        Tumblr's `{errors: [{title, code}]}` shape.
+      - **VK (VKontakte)** (85587c7, 13 tests): API v5.199 —
+        every call `POST https://api.vk.com/method/{method}`,
+        form-encoded, always with `access_token` (param, not
+        header) + `v=5.199`: `wall.post` (`owner_id` negative
+        for a community, `from_group=1` posts on its behalf,
+        `message` ≤16384, `attachments`, `publish_date` Unix
+        seconds for native scheduling, `guid` = post id against
+        duplicates), photo upload `photos.getWallUploadServer` →
+        multipart upload (field `"photo"`) →
+        `photos.saveWallPhoto` → `photo{owner_id}_{id}`,
+        video upload `video.save` → multipart upload (field
+        `"video_file"`) → `video{owner_id}_{video_id}`,
+        `users.get` for the account, `wall.getById` for metrics
+        (likes/comments/reposts **and views** — VK wall posts DO
+        expose views). OAuth 2.0 (`wall` + `photos` + `video` +
+        `groups` + `offline` — offline = non-expiring token,
+        there is NO refresh endpoint). Limit 50 wall posts/day.
+        Free, no review. `ProviderCredentials` gained `ownerId`;
+        `errorMessageFromBody` now also surfaces VK's
+        `{error: {error_code, error_msg}}` shape.
+- **Honest status, Phase 10 follow-up:** all four adapters are
+      DEMO/MOCK until the user supplies their own credentials
+      (what to supply is in `docs/API_NOTES.md` and the Settings
+      setup cards). No live publish has ever happened on any of
+      them. No Worker was redeployed, no scheduler code was
+      touched, no migration was added — the scheduler still only
+      wires YouTube, so the new platforms' due targets stay
+      pending until Worker wiring lands (follow-up: extend
+      `backend/workers/scheduler/src/index.ts` `buildRegistry`
+      per platform, like YouTube; the scheduler's `DueTarget`
+      has no `locationName`/`chatId`/`blogId`/`ownerId` field
+      yet — GBP location, Telegram chat, Tumblr blog and VK
+      wall selection per account is also follow-up, the
+      adapters default to first location / configured chat /
+      first blog / token owner's wall). Metrics/listening
+      (`packages/core`), MCP tools, the extension popup and the
+      api-watch config still list only the original six
+      platforms — same follow-up. All four platforms are free
+      with the user's own developer app/bot — none needs a paid
+      tier or an audit; GBP is the only one that needs Google
+      to approve the project's API access request first.
+- Verification (all run 2026-12-02): providers **184/184**
+      (was 131 — 53 new tests across the four adapters);
+      `pnpm typecheck` passes for providers (run per-package;
+      the parallel `-r typecheck` run SIGTERMs some packages
+      on this VM — resource pressure, not code, each passes
+      alone); `pnpm --filter @social-hub/web build` passes
+      after every platform; Vercel auto-deployed each push
+      (Settings now shows 14 platforms).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
