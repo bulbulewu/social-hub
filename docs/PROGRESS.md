@@ -2200,7 +2200,24 @@ token-scraping or third-party wrapper integration.
   `apps/apps/web/dist` (does not exist). Fixed to
   `../../../apps/web/dist` (verified: resolves to
   `apps/web/dist/index.html`). Retry dispatched after this fix —
-  run ID + outcomes in the workstream report.
+  run 46925754724.
+- **Run 46925754724 FAILED on all 3 OSes (same error):** the
+  frontendDist fix WORKED — the Rust build now compiles
+  `social-hub v0.2.0` — but the build script fails with
+  `Permission single-instance:default not found` (tauri-build
+  validates `capabilities/default.json` against the plugins'
+  permission sets; every other plugin's `:default` is listed,
+  single-instance is not). `tauri-plugin-single-instance = "2"`
+  IS in Cargo.toml and main.rs does call
+  `.plugin(tauri_plugin_single_instance::init(...))`, so the
+  plugin is wired — only the capability entry is wrong. The
+  single-instance plugin exposes no commands, so it has no
+  permission set. **Likely fix (NOT applied — retry round used
+  up): delete `"single-instance:default"` from
+  `apps/desktop/src-tauri/capabilities/default.json`, commit,
+  re-dispatch. Signing keys + secrets were never reached — the
+  build fails before signing, so the new secrets are still
+  untested.**
 
 ## Next
 
