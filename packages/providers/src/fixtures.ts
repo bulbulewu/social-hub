@@ -311,6 +311,75 @@ function threadsRules(): FixtureRule[] {
   ];
 }
 
+function blueskyRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/xrpc/com.atproto.server.createSession"),
+      () =>
+        cannedResponse(200, {
+          did: "did:plc:demo123",
+          handle: "demo.bsky.social",
+          accessJwt: "demo-token",
+          refreshJwt: "demo-refresh-token",
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/xrpc/com.atproto.server.refreshSession"),
+      () =>
+        cannedResponse(200, {
+          did: "did:plc:demo123",
+          handle: "demo.bsky.social",
+          accessJwt: "demo-token",
+          refreshJwt: "demo-refresh-token",
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/xrpc/app.bsky.actor.getProfile"),
+      () =>
+        cannedResponse(200, {
+          did: "did:plc:demo123",
+          handle: "demo.bsky.social",
+          displayName: "Demo User",
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/xrpc/com.atproto.repo.uploadBlob"),
+      () =>
+        cannedResponse(200, {
+          blob: {
+            $type: "blob",
+            ref: { $link: "demo_blob_link" },
+            mimeType: "image/jpeg",
+            size: 1234,
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/xrpc/com.atproto.repo.createRecord"),
+      () =>
+        cannedResponse(200, {
+          uri: "at://did:plc:demo123/app.bsky.feed.post/demo_rkey_1",
+          cid: "demo_cid_1",
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/xrpc/app.bsky.feed.getPosts"),
+      () =>
+        cannedResponse(200, {
+          posts: [
+            {
+              uri: "at://did:plc:demo123/app.bsky.feed.post/demo_rkey_1",
+              likeCount: 12,
+              repostCount: 3,
+              replyCount: 2,
+              quoteCount: 0,
+            },
+          ],
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -320,6 +389,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   linkedin: linkedinRules(),
   pinterest: pinterestRules(),
   threads: threadsRules(),
+  bluesky: blueskyRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

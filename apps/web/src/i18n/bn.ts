@@ -666,6 +666,11 @@ export const bn = {
         "threads_basic + threads_content_publish স্কোপ নিন (মেট্রিকের জন্য threads_manage_insights)।",
         "Threads app secret দিয়ে টোকেন নিন — লং-লিভড টোকেন ৬০ দিনের, মেয়াদ শেষের আগে রিফ্রেশ করুন।",
       ],
+      bluesky: [
+        "Bluesky অ্যাপে Settings → Privacy and Security → App Passwords থেকে একটি অ্যাপ পাসওয়ার্ড বানান (মূল পাসওয়ার্ড নয়)।",
+        "হ্যান্ডল + অ্যাপ পাসওয়ার্ড Worker secret-এ বসান (BSKY_APP_PASSWORD)।",
+        "কোনো ডেভেলপার অ্যাপ/অডিট লাগে না — পোস্ট ৩০০ অক্ষর, ছবি সর্বোচ্চ ৪টি (১ MB করে)।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

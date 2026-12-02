@@ -109,6 +109,7 @@ export const DEMO_PLATFORMS = [
   "linkedin",
   "pinterest",
   "threads",
+  "bluesky",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -122,6 +123,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   linkedin: "LinkedIn",
   pinterest: "Pinterest",
   threads: "Threads",
+  bluesky: "Bluesky",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

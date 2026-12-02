@@ -39,6 +39,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   linkedin: { text: true, image: true, video: true, carousel: false, schedulingNative: true },
   pinterest: { text: false, image: true, video: true, carousel: true, schedulingNative: false },
   threads: { text: true, image: true, video: true, carousel: true, schedulingNative: false },
+  bluesky: { text: true, image: true, video: true, carousel: false, schedulingNative: false },
 };
 
 export type MockBehavior =

@@ -27,6 +27,7 @@
 | TikTok | TikTok app client key/secret | Direct Post needs a Content Posting API audit; inbox drafts need no audit |
 | Pinterest | Pinterest business account + own app (app id/secret) | Trial access: Pins visible only to you; Standard access (public Pins) needs a video review |
 | Threads | Meta app with the "Access the Threads API" use case | Free; App Review for public users, Development mode works for testers |
+| Bluesky | Own Bluesky account + app password (no developer app) | Free; no review, no OAuth registration for your own account |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -124,6 +125,20 @@
 - Scopes and why: `threads_basic` (required for everything), `threads_content_publish` (publish), `threads_manage_insights` (metrics — needs App Review for public users; in Development mode it works for the app owner + added testers).
 - Limits: text ≤500 characters; image JPEG/PNG via public URL; video MP4/MOV up to 5 minutes; carousel up to 10 items; 250 posts/day/profile. No native scheduling — the Social Hub scheduler publishes at the due time.
 - Sources: Meta Threads API docs (developers.facebook.com/docs/threads) via 2026 guides (replia.net, getcastforge.com, outstand.so "Threads API: posting, replies, rate limits and failure modes", dev.to token guide, tredi-sdk) — all checked against the official docs 2026-12-02.
+
+## Bluesky — AT Protocol
+
+- Everything is XRPC: `POST https://<host>/xrpc/<nsid>`. Default host `https://bsky.social` (the Entryway — it forwards to the account's own PDS; a self-hosted account uses its own PDS host instead).
+- Auth is an **app password**, not OAuth: create one in Bluesky Settings → Privacy and Security → App Passwords (`xxxx-xxxx-xxxx-xxxx`, revocable, cannot change the account) — NEVER the main account password. No developer program, no app review, no OAuth client registration for your own account. (OAuth with DPoP + PKCE exists for apps where OTHER people sign in — out of scope; this adapter acts as the owner's account.)
+- Session: `POST /xrpc/com.atproto.server.createSession {identifier, password}` → `{accessJwt (~2h), refreshJwt, did, handle}`. Refresh: `POST /xrpc/com.atproto.server.refreshSession` with the REFRESH token as Bearer → a new pair; the refresh token is single-use and rotates — store the returned one every time. `createSession` is rate-limited (30/5 min, 300/day) — refresh instead of logging in again.
+- Post: `POST /xrpc/com.atproto.repo.createRecord {repo: did, collection: "app.bsky.feed.post", record: {$type: "app.bsky.feed.post", text, createdAt, embed?}}` → `{uri: "at://did:plc:…/app.bsky.feed.post/<rkey>", cid}`.
+- Images: upload each first — `POST /xrpc/com.atproto.repo.uploadBlob` (raw bytes, `Content-Type` = the image MIME type) → `{blob: {$type: "blob", ref: {$link}, mimeType, size}}` — then embed `{$type: "app.bsky.embed.images", images: [{image: blob, alt}]}`. Max 4 images/post, each ≤1,000,000 bytes (lexicon limit; blobs are deleted if unreferenced).
+- Video: same `uploadBlob`, then embed `{$type: "app.bsky.embed.video", video: blob, alt?}`. One embed per post: either a video OR up to 4 images, not both.
+- Account: `GET /xrpc/app.bsky.actor.getProfile?actor=<did>`.
+- Metrics: `GET /xrpc/app.bsky.feed.getPosts?uris=<at-uri>` → `{posts: [{likeCount, repostCount, replyCount, quoteCount}]}`. Bluesky exposes NO view counts — reach/impressions are 0, never invented.
+- Text limit: 300 graphemes, 3000 bytes (lexicon). Facets (tappable links/mentions) need UTF-8 byte offsets — this adapter does NOT build them, so URLs in the text stay plain text.
+- Rate limits (PDS, per account): `createRecord` costs 3 points against 5,000/hour and 35,000/day. No native scheduling — the Social Hub scheduler publishes at the due time.
+- Sources: AT Protocol / Bluesky docs (docs.bsky.app, atproto.com) via 2026 guides (skopx.com, postzen.dev, upload-post.com, social-sdk.dev, bluesky-social/cookbook) — checked against the official docs and lexicons 2026-12-02.
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

@@ -53,6 +53,13 @@ export interface ProviderCredentials {
   /** OAuth client secret — server-side only, never in the client.
    *  Needed for the refresh_token grant (YouTube) and the code exchange. */
   clientSecret?: string;
+  /** AT Protocol (Bluesky) only: the account handle (identifier) for
+   *  the createSession call. The app password lives in `appPassword`. */
+  handle?: string;
+  /** AT Protocol (Bluesky) only: the account's APP password (Settings
+   *  → Privacy and Security → App Passwords) — never the main account
+   *  password, server-side only, never in the client. */
+  appPassword?: string;
 }
 
 export interface BaseProviderOptions {

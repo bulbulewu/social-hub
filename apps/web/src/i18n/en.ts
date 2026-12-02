@@ -668,6 +668,11 @@ export const en: Strings = {
         "Request the threads_basic + threads_content_publish scopes (threads_manage_insights for metrics).",
         "Use the Threads app secret for tokens — the long-lived token lasts 60 days, refresh it before it expires.",
       ],
+      bluesky: [
+        "In the Bluesky app, create an app password at Settings → Privacy and Security → App Passwords (not your main password).",
+        "Put the handle + app password in a Worker secret (BSKY_APP_PASSWORD).",
+        "No developer app or audit needed — posts are 300 characters, up to 4 images (1 MB each).",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

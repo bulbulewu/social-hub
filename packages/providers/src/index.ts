@@ -71,6 +71,14 @@ export {
   THREADS_TEXT_LIMIT,
   THREADS_CAROUSEL_MAX,
 } from "./threads";
+export { BlueskyProvider } from "./bluesky";
+export type { BlueskyProviderOptions } from "./bluesky";
+export {
+  BLUESKY_DEFAULT_HOST,
+  BLUESKY_TEXT_LIMIT,
+  BLUESKY_IMAGE_MAX,
+  BLUESKY_IMAGE_MAX_BYTES,
+} from "./bluesky";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

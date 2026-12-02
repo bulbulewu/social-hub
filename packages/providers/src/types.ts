@@ -13,7 +13,8 @@ export type PlatformId =
   | "x"
   | "linkedin"
   | "pinterest"
-  | "threads";
+  | "threads"
+  | "bluesky";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -24,6 +25,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "linkedin",
   "pinterest",
   "threads",
+  "bluesky",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -35,6 +37,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   linkedin: "LinkedIn",
   pinterest: "Pinterest",
   threads: "Threads",
+  bluesky: "Bluesky",
 };
 
 /**
@@ -54,6 +57,7 @@ export const PLATFORM_LIMITS: Record<
   linkedin: { text: 3000, note: "post" },
   pinterest: { text: 800, note: "description" },
   threads: { text: 500, note: "post" },
+  bluesky: { text: 300, note: "post" },
 };
 
 export interface ProviderCapabilities {

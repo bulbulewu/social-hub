@@ -89,6 +89,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free, same Meta app family as Facebook/Instagram — add the 'Access the Threads API' use case and use the Threads app secret (not the app's main secret). Works in Development mode for testers you add; public use needs App Review. Limit: 250 posts/day, 500 characters/post.",
   },
+  bluesky: {
+    id: "bluesky",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["app-password (no OAuth scopes)"],
+    setupPortal: "Bluesky app — your own account, no developer app (bsky.app)",
+    gateNote:
+      "Free and open — no developer program, no app review, no OAuth registration. Create an app password in Bluesky Settings (never your main password) and store it as a Worker secret. Limit: 300 characters/post, 4 images/post.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {
