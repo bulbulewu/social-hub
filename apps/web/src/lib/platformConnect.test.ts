@@ -32,7 +32,7 @@ const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
   vk: "https://oauth.vk.com/authorize",
   vimeo: "https://api.vimeo.com/oauth/authorize",
   google_business: "https://accounts.google.com/o/oauth2/v2/auth",
-  threads: "https://threads.net/oauth/authorize",
+  threads: "https://threads.com/oauth/authorize",
 };
 
 afterEach(() => {

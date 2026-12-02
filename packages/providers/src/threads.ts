@@ -2,8 +2,8 @@
 //
 // Official docs consulted 2026-12-02 (see docs/API_NOTES.md):
 //   Host: https://graph.threads.net/v1.0 (also graph.threads.com —
-//     the official overview says both hosts work; this adapter uses
-//     the .net host throughout).
+//     the official overview says both work; the current docs'
+//     examples use graph.threads.com).
 //   Publishing is ALWAYS container -> poll -> publish, like Instagram:
 //     1. POST /v1.0/me/threads — create a container
 //        (media_type TEXT | IMAGE | VIDEO | CAROUSEL, text,
@@ -22,22 +22,22 @@
 //     (250 API-published posts per profile per 24h).
 //   OAuth (Meta Threads API docs, "Get Access Tokens", updated
 //     2026-08-12, checked 2026-12-02): the Authorization Window is
-//     https://threads.net/oauth/authorize ?client_id&redirect_uri&
-//     scope&response_type=code; code exchange POST
-//     https://graph.threads.net/oauth/access_token (form-encoded,
+//     https://threads.com/oauth/authorize ?client_id&redirect_uri&
+//     scope&response_type=code (NOT threads.net — Meta moved Threads
+//     from threads.net to threads.com); code exchange POST
+//     https://graph.threads.com/oauth/access_token (form-encoded,
 //     client_secret = the THREADS app secret, not the app's main
 //     secret) -> short-lived token (1h); long-lived exchange GET
-//     https://graph.threads.net/access_token?
+//     https://graph.threads.com/access_token?
 //     grant_type=th_exchange_token&client_secret&access_token
-//     (60 days); refresh GET https://graph.threads.net/
+//     (60 days); refresh GET https://graph.threads.com/
 //     refresh_access_token?grant_type=th_refresh_token&access_token
 //     (no secret; token must be at least 24h old and not expired;
 //     new token good for another 60 days — an expired token can ONLY
 //     be replaced by doing the OAuth flow again).
-//     NOTE: some current Meta guides show the .com variants
-//     (threads.com/oauth/authorize, graph.threads.com/…) and both
-//     hosts answer, but the documented authorize endpoint is
-//     threads.net — the adapter uses the .net hosts throughout.
+//     The API host graph.threads.net is still supported per the
+//     official overview, so the v1.0 calls keep it; only the OAuth
+//     URLs use the .com host the current docs show.
 //   Scopes: threads_basic (required for everything),
 //     threads_content_publish (publish), threads_manage_insights
 //     (metrics). threads_manage_insights needs App Review for
@@ -56,8 +56,10 @@ import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
 import type { PostInput, ProviderMetrics, PublishResult } from "./types";
 
 export const THREADS_API_BASE = "https://graph.threads.net/v1.0";
-/** Authorize host — Meta's Threads OAuth endpoint is threads.net/oauth/authorize. */
-export const THREADS_OAUTH_URL = "https://threads.net/oauth/authorize";
+/** Authorize host per the CURRENT Meta docs (threads.com, not threads.net). */
+export const THREADS_OAUTH_URL = "https://threads.com/oauth/authorize";
+/** Token endpoints use the .com host the current Meta docs' examples show. */
+export const THREADS_TOKEN_BASE = "https://graph.threads.com";
 export const THREADS_SCOPES = [
   "threads_basic",
   "threads_content_publish",
@@ -107,7 +109,7 @@ export class ThreadsProvider extends BaseProvider {
       throw new HttpFailure(401, "threads: cannot refresh — no access token stored");
     }
     const url =
-      `https://graph.threads.net/refresh_access_token` +
+      `${THREADS_TOKEN_BASE}/refresh_access_token` +
       `?grant_type=th_refresh_token&access_token=${encodeURIComponent(token)}`;
     const { body } = await this.requestJson(url, { headers: this.authHeaders() });
     const refreshed = body as { access_token?: string; expires_in?: number };
