@@ -1741,6 +1741,72 @@ fixed in one commit (no version bump):
       Remote head verified 834b48b before pushing; tag v0.2.0
       untouched.
 
+## White-label branding — single-instance (2026-12-02)
+
+- [x] **White-label branding done (2026-12-02, commits
+      2702f26, 0df7513, fd12d5b, af81e9b, cde77f1).**
+      **SINGLE-INSTANCE scope, stated plainly:** one install of
+      Social Hub = one brand. The user can rebrand their own
+      instance (custom app name, logo, primary color) and give each
+      workspace its own display name + logo for its dashboard.
+      This is NOT multi-tenant custom domains and NOT a separate
+      white-label app for clients — no custom-domain or
+      multi-tenant code exists, and the Settings card says so in
+      both languages.
+      **Code:** `packages/media/src/branding.ts`
+      (`InstanceBranding` + `WorkspaceBranding`,
+      `validateInstanceBranding` / `validateWorkspaceBranding`,
+      `effectiveBrand`, `InstanceBrandingStore` /
+      `WorkspaceBrandingStore` on the Brand Kit storage pattern) +
+      `apps/web/src/lib/branding.tsx` (`BrandingProvider` /
+      `useBranding`, localStorage stores, `readLogoFile` via
+      `arrayBuffer()` so it is testable in Node) + a new
+      "Branding" section in Settings (app name ≤50 chars, logo
+      upload, 7 preset swatches + custom color input, "hide
+      Social Hub branding" toggle, workspace display name + logo
+      for the current workspace, Save/Reset with status notes).
+      **Rules:** name ≤50 chars, logo must be a `data:image/…`
+      URL ≤200 KB decoded (refused before reading, with a clear
+      message), color must be `#RRGGBB`. The toggle is the on/off
+      switch: with it OFF the default Social Hub branding is shown
+      even when custom values are saved; with it ON and a field
+      unset, that field falls back to the default.
+      **Applied to:** sidebar (custom name + logo, name in the
+      brand color when custom), top bar (brand on small screens,
+      where the sidebar is hidden), login screen (custom name +
+      logo), workspace dashboard header (workspace display name +
+      logo when set), PDF analytics reports (`buildPdfReportData`
+      takes an optional `brand` / `primaryColor`; the renderer
+      draws the brand header in the brand color via `hexToRgb` —
+      the Analytics page passes the effective brand).
+      All new strings in `i18n/bn.ts` + `en.ts` together
+      (`branding.*`); no hardcoded UI text.
+      **Honest status — live vs demo:** branding is LOCAL
+      (localStorage, same demo/live pattern as the Brand Kit —
+      the stored shapes are ready for Supabase
+      `instance_branding` / `workspace_branding` tables, but no
+      migration was added and no table exists yet, so live mode
+      currently uses the same localStorage brand). The brand
+      applies immediately in the running app (context, no reload
+      needed). No Worker was redeployed, no scheduler/draft/post
+      touched, no workflow touched, tag v0.2.0 untouched.
+      **Not verified live:** no browser click-through was
+      possible from this VM — verified instead by build +
+      typecheck + tests (below) and the header/login/dashboard/
+      PDF wiring sharing the one `effectiveBrand` resolver the
+      tests cover. The user should open Settings → Branding once
+      in a real browser, set a name/logo, and check the sidebar,
+      login screen and a PDF export.
+- Verification (all run 2026-12-02): full suite **561 passed,
+      1 skipped** (was 528; +21 media branding tests, +2 core
+      PDF brand tests, +7 web branding-store/logo tests, +3 web
+      PDF brand/color tests; the skip is the pre-existing Phase 7
+      headless FFmpeg export test); `pnpm typecheck` passes for
+      media + core + web (run per-package); web production build
+      passes. Remote head was still 3d58cbc at push time — no
+      rebase needed; tag v0.2.0 untouched. Vercel auto-deploys
+      the push.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
