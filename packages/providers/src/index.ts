@@ -79,6 +79,17 @@ export {
   BLUESKY_IMAGE_MAX,
   BLUESKY_IMAGE_MAX_BYTES,
 } from "./bluesky";
+export { RedditProvider } from "./reddit";
+export type { RedditProviderOptions } from "./reddit";
+export {
+  REDDIT_API_BASE,
+  REDDIT_TOKEN_URL,
+  REDDIT_OAUTH_URL,
+  REDDIT_SCOPES,
+  REDDIT_TITLE_LIMIT,
+  REDDIT_TEXT_LIMIT,
+  REDDIT_DEFAULT_USER_AGENT,
+} from "./reddit";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

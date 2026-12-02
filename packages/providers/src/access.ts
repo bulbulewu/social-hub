@@ -98,6 +98,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free and open — no developer program, no app review, no OAuth registration. Create an app password in Bluesky Settings (never your main password) and store it as a Worker secret. Limit: 300 characters/post, 4 images/post.",
   },
+  reddit: {
+    id: "reddit",
+    accessLevel: "audit-required",
+    requiresPaidOrAudit: true,
+    scopes: ["identity", "submit", "read"],
+    setupPortal: "Reddit Developer Platform — no new public Data API keys (developers.reddit.com)",
+    gateNote:
+      "CLOSED to new apps: Reddit stopped accepting new public Data API requests on 31 Oct 2026, and remaining public access ends March 2027. Only an already-approved app (registered by 12 Jan 2027) can still post until then — a new app cannot get a key.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

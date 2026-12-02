@@ -380,6 +380,62 @@ function blueskyRules(): FixtureRule[] {
   ];
 }
 
+function redditRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/api/v1/access_token"),
+      () =>
+        cannedResponse(200, {
+          access_token: "demo-token",
+          token_type: "bearer",
+          expires_in: 3600,
+          scope: "identity submit read",
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/api/v1/me"),
+      () => cannedResponse(200, { name: "demo_user", id: "demo_reddit_id_1" }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/api/submit"),
+      () =>
+        cannedResponse(200, {
+          json: {
+            data: {
+              id: "demo_post_1",
+              name: "t3_demo_post_1",
+              url: "https://www.reddit.com/r/test/comments/demo_post_1/demo/",
+            },
+            errors: [],
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/api/info"),
+      () =>
+        cannedResponse(200, {
+          kind: "Listing",
+          data: {
+            children: [
+              {
+                kind: "t3",
+                data: {
+                  id: "demo_post_1",
+                  name: "t3_demo_post_1",
+                  score: 15,
+                  ups: 15,
+                  downs: 0,
+                  num_comments: 4,
+                  upvote_ratio: 0.95,
+                },
+              },
+            ],
+          },
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -390,6 +446,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   pinterest: pinterestRules(),
   threads: threadsRules(),
   bluesky: blueskyRules(),
+  reddit: redditRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

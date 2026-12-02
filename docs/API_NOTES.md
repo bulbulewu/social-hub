@@ -28,6 +28,7 @@
 | Pinterest | Pinterest business account + own app (app id/secret) | Trial access: Pins visible only to you; Standard access (public Pins) needs a video review |
 | Threads | Meta app with the "Access the Threads API" use case | Free; App Review for public users, Development mode works for testers |
 | Bluesky | Own Bluesky account + app password (no developer app) | Free; no review, no OAuth registration for your own account |
+| Reddit | Reddit app client id/secret (ONLY if already approved) | NEW public Data API access closed 31 Oct 2026; ends March 2027 |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -139,6 +140,16 @@
 - Text limit: 300 graphemes, 3000 bytes (lexicon). Facets (tappable links/mentions) need UTF-8 byte offsets — this adapter does NOT build them, so URLs in the text stay plain text.
 - Rate limits (PDS, per account): `createRecord` costs 3 points against 5,000/hour and 35,000/day. No native scheduling — the Social Hub scheduler publishes at the due time.
 - Sources: AT Protocol / Bluesky docs (docs.bsky.app, atproto.com) via 2026 guides (skopx.com, postzen.dev, upload-post.com, social-sdk.dev, bluesky-social/cookbook) — checked against the official docs and lexicons 2026-12-02.
+
+## Reddit — Reddit Data API
+
+- **⚠️ ACCESS CLOSED TO NEW APPS (2026-12-02):** Reddit announced 2026-09-30 (r/redditdev) that new requests for public Data API access closed on **2026-10-31**; access removal for unregistered apps starts **2027-01-12** and remaining public access ends **March 2027**. A NEW app cannot get a Data API key. The route for new community apps is the Developer Platform (Devvit). This adapter is built on the real, documented endpoints so an already-approved app (registered by 2027-01-12) keeps working until March 2027 — but the user should NOT plan a new Reddit integration on it.
+- Hosts: `https://oauth.reddit.com` (API), `https://www.reddit.com` (OAuth). Every call needs a unique descriptive `User-Agent` header (`platform:app-id:version (by /u/username)`) and a bearer token on `oauth.reddit.com`.
+- Submit: `POST /api/submit` (form-encoded): `sr`, `kind` (`link` | `self` | `image` | `video` | `videogif`), `title` (≤300), `text` (selftext markdown ≤40,000), `url` (link/image/video URL), `video_poster_url` (required for video), `api_type=json`, `resubmit`, `nsfw`, `spoiler`, `flair_id`, `sendreplies`. Answers `{json: {data: {id, name: "t3_…", url}, errors: []}}` — a 200 can still carry errors (RATELIMIT, subreddit rules, captcha gate); the adapter surfaces them, never pretends success. Every post needs a subreddit; this adapter posts to ONE configured subreddit per connection.
+- Account: `GET /api/v1/me`. Metrics: `GET /api/info?id=t3_<id>` → Listing `children[0].data` (`score`, `ups`, `downs`, `num_comments`, `upvote_ratio`). No view counts exist.
+- OAuth: authorize `https://www.reddit.com/api/v1/authorize` (`client_id`, `response_type=code`, `state`, `redirect_uri`, `duration=permanent`, `scope=identity,submit,read`); token exchange + refresh `POST /api/v1/access_token`, Basic auth (`client_id:client_secret`), form-encoded `grant_type=authorization_code` / `refresh_token`. Access token ~1h; `duration=permanent` issues a refresh token. Rate limit: 100 queries/min per OAuth client ID.
+- Limits: title 300 chars; selftext 40,000 chars; one image per image post; video posts need a poster image; new/low-karma accounts may hit a captcha gate the API cannot pass. No native scheduling — the Social Hub scheduler publishes at the due time.
+- Sources: Reddit Data API docs (developers.reddit.com, reddit.com/dev/api) via 2026 guides (subscraper.dev, agskills.dev, acdc-digital EAC spec, reddit-mcp api.md) + the closure timeline from Reddit's 2026-09-30 r/redditdev announcement via dev.to, socket.dev, multilogin.com, reddireach.com, redditapis.com — all checked 2026-12-02.
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

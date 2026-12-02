@@ -673,6 +673,11 @@ export const en: Strings = {
         "Put the handle + app password in a Worker secret (BSKY_APP_PASSWORD).",
         "No developer app or audit needed — posts are 300 characters, up to 4 images (1 MB each).",
       ],
+      reddit: [
+        "Warning: Reddit stopped accepting new public Data API requests on 31 Oct 2026 — a new app cannot get a key.",
+        "Only an already-approved app (registered by 12 Jan 2027) can still post until March 2027.",
+        "For a new Reddit app use Devvit (the Developer Platform) — this adapter is only for previously approved apps.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",
