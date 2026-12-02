@@ -1,9 +1,10 @@
 // Media / Creative Studio page (Phase 6): template gallery, Konva
 // layer editor, Brand Kit, stock search (BYOK Unsplash/Pexels) and
-// AI image generation (BYOK Gemini). With no stock key the search
-// shows clearly-labelled demo placeholders and never calls a provider;
-// with no Gemini key the image button shows a setup card and never
-// fakes an image.
+// AI image generation — free by default with Pollinations (no key),
+// or with the user's own Gemini key (paid image API). With no stock
+// key the search shows clearly-labelled demo placeholders and never
+// calls a provider; with no Gemini key the Gemini image option shows
+// a setup card and never fakes an image.
 import { useEffect, useMemo, useState } from "react";
 import {
   addLayer,
@@ -30,12 +31,19 @@ import {
   type StockPhoto,
   type StockProviderId,
 } from "@social-hub/media";
-import { GeminiError, type ImageAspectRatio } from "@social-hub/ai";
+import {
+  fetchPollinationsHttp,
+  generatePollinationsImage,
+  GeminiError,
+  PollinationsError,
+  type ImageAspectRatio,
+} from "@social-hub/ai";
 import { useAuth } from "../lib/auth";
 import { useSettings } from "../lib/settings";
 import { useAi } from "../lib/ai";
 import { newId } from "../lib/demo";
 import { dataUrlByteSize, loadLibraryImages, removeLibraryImage, saveLibraryImage, type LibraryImage } from "../lib/mediaLibrary";
+import { DEFAULT_IMAGE_PROVIDER, imageProviderNeedsKey } from "../lib/imageProvider";
 import { saveStudioExport } from "../lib/studio";
 import { StudioEditor, type StudioExport } from "../components/StudioEditor";
 import type { PageId } from "../lib/pages";
@@ -98,11 +106,15 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
   const [imagePrompt, setImagePrompt] = useState("");
   const [imageBusy, setImageBusy] = useState(false);
   const [imageAspect, setImageAspect] = useState<ImageAspectRatio>("3:4");
+  // Pollinations is the default: free with no key. Gemini is the
+  // paid-API alternative ($0.039/image) for users who prefer it.
+  const [imageProvider, setImageProvider] = useState<"pollinations" | "gemini">(DEFAULT_IMAGE_PROVIDER);
   const [generatedImage, setGeneratedImage] = useState<{
     dataUrl: string;
     mimeType: string;
     prompt: string;
     aspectRatio: ImageAspectRatio;
+    provider: "pollinations" | "gemini";
   } | null>(null);
   const [library, setLibrary] = useState<LibraryImage[]>(() => loadLibraryImages(browserStorage, workspaceId));
 
@@ -227,24 +239,50 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
 
   const runImageGen = async () => {
     if (!imagePrompt.trim()) return;
-    if (!hasGeminiKey) return;
+    if (imageProviderNeedsKey(imageProvider, hasGeminiKey)) return;
     setImageBusy(true);
     setNotice("");
     try {
-      const res = await client.generateImage(imagePromptForRatio(imageAspect, imagePrompt), {
-        aspectRatio: imageAspect,
-      });
-      // Preview first — the user chooses what to do with it (design,
-      // library, Composer, download) instead of it silently landing
-      // in a design.
-      setGeneratedImage({
-        dataUrl: res.dataUrl,
-        mimeType: res.mimeType,
-        prompt: imagePrompt.trim(),
-        aspectRatio: imageAspect,
-      });
+      if (imageProvider === "pollinations") {
+        // Free, no key — the anonymous Pollinations endpoint.
+        const res = await generatePollinationsImage(imagePromptForRatio(imageAspect, imagePrompt), {
+          aspectRatio: imageAspect,
+          fetchFn: fetchPollinationsHttp,
+        });
+        setGeneratedImage({
+          dataUrl: res.dataUrl,
+          mimeType: res.mimeType,
+          prompt: imagePrompt.trim(),
+          aspectRatio: imageAspect,
+          provider: "pollinations",
+        });
+      } else {
+        const res = await client.generateImage(imagePromptForRatio(imageAspect, imagePrompt), {
+          aspectRatio: imageAspect,
+        });
+        // Preview first — the user chooses what to do with it (design,
+        // library, Composer, download) instead of it silently landing
+        // in a design.
+        setGeneratedImage({
+          dataUrl: res.dataUrl,
+          mimeType: res.mimeType,
+          prompt: imagePrompt.trim(),
+          aspectRatio: imageAspect,
+          provider: "gemini",
+        });
+      }
     } catch (e) {
-      if (e instanceof GeminiError) {
+      if (e instanceof PollinationsError) {
+        setNotice(
+          e.kind === "rate_limited"
+            ? t.imageRateLimited
+            : e.kind === "network"
+              ? t.imageNetworkError
+              : e.kind === "server"
+                ? t.imageServerError
+                : t.imageGenericError,
+        );
+      } else if (e instanceof GeminiError) {
         setNotice(
           e.kind === "quota"
             ? e.dailyQuota
@@ -594,7 +632,47 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.imageGenTitle}</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">{t.imageGenSubtitle}</p>
-        {!hasGeminiKey ? (
+        <div className="mt-3 space-y-2">
+          <fieldset>
+            <legend className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {t.imageProviderLabel}
+            </legend>
+            <div className="mt-1 flex flex-wrap gap-2" role="radiogroup" aria-label={t.imageProviderLabel}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={imageProvider === "pollinations"}
+                onClick={() => setImageProvider("pollinations")}
+                className={
+                  imageProvider === "pollinations"
+                    ? "rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white"
+                    : "rounded-full border border-slate-300 px-3 py-1 text-xs font-medium hover:border-blue-500 dark:border-slate-600"
+                }
+              >
+                {t.imageProviderPollinations}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={imageProvider === "gemini"}
+                onClick={() => setImageProvider("gemini")}
+                className={
+                  imageProvider === "gemini"
+                    ? "rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white"
+                    : "rounded-full border border-slate-300 px-3 py-1 text-xs font-medium hover:border-blue-500 dark:border-slate-600"
+                }
+              >
+                {t.imageProviderGemini}
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {imageProvider === "pollinations"
+                ? t.imageProviderPollinationsNote
+                : t.imageProviderGeminiNote}
+            </p>
+          </fieldset>
+        </div>
+        {imageProviderNeedsKey(imageProvider, hasGeminiKey) ? (
           <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
             <strong>{t.imageNoKeyTitle}</strong>
             <p className="mt-1">{t.imageNoKeyBody}</p>
@@ -663,7 +741,8 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
               className="max-h-96 w-auto max-w-full rounded-xl border border-slate-200 dark:border-slate-700"
             />
             <p className="mt-2 text-xs text-slate-500">
-              {generatedImage.prompt} · {generatedImage.aspectRatio}
+              {generatedImage.prompt} · {generatedImage.aspectRatio} ·{" "}
+              {generatedImage.provider === "pollinations" ? "Pollinations" : "Gemini"}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <button

@@ -60,7 +60,7 @@ export interface AiImageResult {
   dataUrl: string;
   mimeType: string;
   model: string;
-  source: "gemini";
+  source: "gemini" | "pollinations";
 }
 import { demoCaption, demoHashtags, demoIdeas, demoRewrite, demoText } from "./demo.js";
 import { buildCaptionPrompt, buildHashtagPrompt, buildIdeasPrompt, buildRewritePrompt } from "./prompts.js";

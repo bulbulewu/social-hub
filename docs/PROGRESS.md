@@ -1824,6 +1824,54 @@ fixed in one commit (no version bump):
       suite **561 passed, 1 skipped**, all 16 packages typecheck,
       web production build passes.
 
+## Phase 10 follow-up #4 — Free image generation via Pollinations (2026-12-02)
+
+Gemini image output is paid-only ($0.039/image, no free tier), so the
+Creative Studio's Gemini image option can never be free. Pollinations
+is now the DEFAULT image provider — free with no key — and Gemini
+stays as the second, honestly-labelled paid option.
+
+- New provider `packages/ai/src/pollinations.ts`: `GET
+  https://image.pollinations.ai/prompt/{prompt}?width&height&model=flux&seed&nologo=true`
+  returns the image bytes. Verified live 2026-12-02 from this VM
+  (256x256 test: HTTP 200, image/jpeg, 9,769 bytes, no key).
+  **The current docs' host `gen.pollinations.ai` answers 401
+  without a key** ("A valid API key is required") — so this provider
+  uses the legacy `image.pollinations.ai` host on purpose, not
+  `gen.pollinations.ai`. Docs: APIDOCS.md `GET /image/{prompt}`
+  (model `flux` = `black-forest-labs/flux.1-schnell` alias; width/
+  height 64–8192, sides divisible by 8; seed -1…2147483647; identical
+  requests may be served from a shared cache — a random seed per
+  call forces a fresh image). Anonymous tier is throttled (~1
+  request per 15 s) and may carry a watermark; `nologo=true` asks
+  for none. No key is ever sent. Errors map to `PollinationsError`
+  kinds: `rate_limited` (429, retry hint 15 s), `network`,
+  `server`, `empty_response`, `invalid_response`.
+- UI (`apps/web/src/pages/Media.tsx`): provider picker in the image
+  panel — "Pollinations — free, no key" (DEFAULT) vs "Gemini —
+  paid API ($0.039/image)", each with an honest note. The Gemini
+  key-setup card only shows for Gemini without a key; Pollinations
+  needs no key at all. The existing preview + Save to library +
+  Attach to Composer + Download flow is reused unchanged for both
+  providers (preview caption now shows the provider name).
+- i18n (`bn.ts`/`en.ts`): `imageProviderLabel`,
+  `imageProviderPollinations(/Note)`, `imageProviderGemini(/Note)`,
+  `imageRateLimited`; `imageGenSubtitle` no longer promises free
+  Gemini images. A 429 shows a friendly "wait a few seconds and
+  try again" message (bn/en).
+- Tests: 8 new mocked-fetch tests
+  (`packages/ai/src/__tests__/pollinations.test.ts` — URL shape,
+  all 5 aspect-ratio sizes, JPEG data URL, 429/server/network/
+  invalid/empty, empty prompt) + 2 picker-rule tests
+  (`apps/web/src/lib/imageProvider.test.ts`). Full suite 580
+  passed, 12 skipped (11 live-connect, 1 FFmpeg), 0 failed;
+  typecheck 16/16; web build passes.
+- Follow-up: registering at auth.pollinations.ai would remove the
+  anonymous throttle/watermark — a user choice, not done here. If
+  Pollinations ever retires the legacy host, switch the base URL to
+  `gen.pollinations.ai` and require a key (the 401 above proves the
+  new host is not anonymous).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty

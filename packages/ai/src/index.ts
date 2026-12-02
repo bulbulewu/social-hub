@@ -70,3 +70,18 @@ export {
   demoAnalyticsRows,
 } from "./askdata.js";
 export type { AnalyticsRow, AskQueryId, QueryResult, AskAnswer } from "./askdata.js";
+export {
+  POLLINATIONS_IMAGE_BASE,
+  POLLINATIONS_IMAGE_MODEL,
+  POLLINATIONS_DIMENSIONS,
+  randomPollinationsSeed,
+  pollinationsImageUrl,
+  PollinationsError,
+  fetchPollinationsHttp,
+  generatePollinationsImage,
+} from "./pollinations.js";
+export type {
+  PollinationsErrorKind,
+  PollinationsHttpResponse,
+  PollinationsFetchFn,
+} from "./pollinations.js";
