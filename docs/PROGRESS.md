@@ -1807,6 +1807,23 @@ fixed in one commit (no version bump):
       rebase needed; tag v0.2.0 untouched. Vercel auto-deploys
       the push.
 
+## Phase 10 follow-up #3 — Metrics Worker typecheck fix (2026-12-02)
+
+- [x] **Fix done (2026-12-02, coordinator).** Adding the 11 new
+      platforms broke CI on every main push: `backend/workers/
+      metrics/src/metrics.ts(85,5)` — `Type 'PlatformId' is not
+      assignable to type 'MetricPlatform'` (the 6-platform union
+      in `packages/core/src/metrics.ts` could not hold the 11 new
+      ids). Fix: `MetricPlatform` is now an alias of `PlatformId`
+      (`packages/core/src/metrics.ts`) — `@social-hub/core`
+      already depends on `@social-hub/providers` and imports
+      `PlatformId` in bulk/rss, so there is no new dependency and
+      no cycle; no exhaustive switch over the union existed
+      anywhere. Adding a provider can never break this typecheck
+      again. Verified: metrics-worker + core typecheck pass, full
+      suite **561 passed, 1 skipped**, all 16 packages typecheck,
+      web production build passes.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
