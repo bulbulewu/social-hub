@@ -46,6 +46,18 @@ export interface PdfExportInput {
   topPosts: PdfTopPost[];
   workspaceName: string;
   periodLabel: string;
+  /** Brand name for the report header — the instance's effective brand. Defaults to "Social Hub". */
+  brand?: string;
+  /** Brand primary color, #RRGGBB. Defaults to Social Hub blue. */
+  primaryColor?: string;
+}
+
+/** Parse #RRGGBB to [r, g, b]; falls back to Social Hub blue on bad input. */
+export function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return [37, 99, 235];
+  const n = parseInt(m[1] as string, 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
 }
 
 type JsPdfLoader = () => Promise<{ jsPDF: new (options?: Record<string, unknown>) => jsPDF }>;
@@ -83,10 +95,11 @@ export function renderPdfReport(doc: jsPDF, data: PdfReportData, labels: PdfLabe
     y += 7;
   };
 
-  // Header: brand + report title.
+  // Header: brand + report title. The brand line uses the instance's
+  // effective brand color (Social Hub blue by default).
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
-  doc.setTextColor(37, 99, 235);
+  doc.setTextColor(...hexToRgb(data.primaryColor ?? "#2563EB"));
   doc.text(safe(data.brand), MARGIN, y);
   y += 9;
   doc.setFontSize(14);
@@ -198,6 +211,8 @@ export async function exportPdfReport(
     topPosts: input.topPosts,
     workspaceName: input.workspaceName,
     periodLabel: input.periodLabel,
+    brand: input.brand,
+    primaryColor: input.primaryColor,
   });
   const { jsPDF: JsPdfClass } = await loadJsPdf();
   const doc = new JsPdfClass({ orientation: "portrait", unit: "mm", format: "a4" });

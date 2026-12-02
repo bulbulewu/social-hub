@@ -35,8 +35,10 @@ export interface PdfPlatformRow {
 }
 
 export interface PdfReportData {
-  /** Brand name, always "Social Hub". */
+  /** Brand name — the instance's effective brand ("Social Hub" by default). */
   brand: string;
+  /** Brand primary color, #RRGGBB (defaults to Social Hub blue when unset). */
+  primaryColor?: string;
   workspaceName: string;
   /** e.g. "2026-11-20 – 2026-11-28" (already formatted by the caller). */
   periodLabel: string;
@@ -60,6 +62,11 @@ export interface BuildPdfReportInput {
   topPosts: PdfTopPost[];
   workspaceName: string;
   periodLabel: string;
+  /** Brand name for the report header — the instance's effective
+   *  brand from white-label branding. Defaults to "Social Hub". */
+  brand?: string;
+  /** Brand primary color, #RRGGBB. Defaults to Social Hub blue. */
+  primaryColor?: string;
   /** Defaults to now. */
   generatedAt?: string;
 }
@@ -73,7 +80,8 @@ export interface BuildPdfReportInput {
 export function buildPdfReportData(input: BuildPdfReportInput): PdfReportData {
   const { summary } = input;
   return {
-    brand: "Social Hub",
+    brand: input.brand?.trim() ? input.brand.trim() : "Social Hub",
+    primaryColor: input.primaryColor ?? "#2563EB",
     workspaceName: input.workspaceName,
     periodLabel: input.periodLabel,
     generatedAt: input.generatedAt ?? new Date().toISOString(),

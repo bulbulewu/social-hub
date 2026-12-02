@@ -1,13 +1,32 @@
+import { useEffect, useState } from "react";
+import { effectiveWorkspaceName, type WorkspaceBranding } from "@social-hub/media";
 import { useSettings } from "../lib/settings";
 import { useAuth } from "../lib/auth";
+import { loadWorkspaceBranding, useBranding } from "../lib/branding";
 import { usePosts } from "../lib/posts";
 import { Card, EmptyState } from "../components/ui";
 import type { PageId } from "../lib/pages";
 
 export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { strings } = useSettings();
-  const { mode } = useAuth();
+  const { mode, currentWorkspace } = useAuth();
+  const { workspaceVersion } = useBranding();
   const { posts } = usePosts();
+  // Per-workspace client branding: the dashboard shows this
+  // workspace's own display name + logo when set, else nothing
+  // extra (the workspace switcher already shows the workspace name).
+  const [wsBrand, setWsBrand] = useState<WorkspaceBranding | null>(null);
+  useEffect(() => {
+    setWsBrand(currentWorkspace ? loadWorkspaceBranding(currentWorkspace.id) : null);
+  }, [currentWorkspace, workspaceVersion]);
+  const showWsBrand =
+    !!currentWorkspace &&
+    !!wsBrand &&
+    (!!wsBrand.displayName?.trim() || !!wsBrand.logoDataUrl);
+  const wsName =
+    currentWorkspace && wsBrand
+      ? effectiveWorkspaceName(wsBrand, currentWorkspace.name)
+      : "";
   const scheduled = posts.filter((p) => p.status === "scheduled").length;
   const pending = posts.filter((p) => p.status === "pending_approval").length;
   const published = posts.filter((p) => p.status === "published").length;
@@ -16,6 +35,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
     .slice(0, 3);
   return (
     <div className="space-y-6">
+      {showWsBrand && (
+        <div className="flex items-center gap-3">
+          {wsBrand?.logoDataUrl && (
+            <img src={wsBrand.logoDataUrl} alt="" className="h-12 w-12 rounded-xl object-contain" />
+          )}
+          <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{wsName}</p>
+        </div>
+      )}
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
           {strings.dashboard.title}

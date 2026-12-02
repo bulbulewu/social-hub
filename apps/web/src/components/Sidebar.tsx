@@ -1,4 +1,5 @@
 import { useSettings } from "../lib/settings";
+import { useBranding } from "../lib/branding";
 import { PAGE_ICONS, PAGE_IDS, type PageId } from "../lib/pages";
 
 export function Sidebar({
@@ -13,6 +14,7 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const { strings } = useSettings();
+  const { effective } = useBranding();
   return (
     <>
       {open && (
@@ -27,13 +29,20 @@ export function Sidebar({
         className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform dark:border-slate-800 dark:bg-slate-900 lg:static lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
-        aria-label={strings.appName}
+        aria-label={effective.appName}
       >
         <div className="flex items-center gap-2 px-5 py-4">
-          <img src="/icon-192.png" alt="" className="h-9 w-9 rounded-lg" />
+          {effective.logoDataUrl ? (
+            <img src={effective.logoDataUrl} alt="" className="h-9 w-9 rounded-lg object-contain" />
+          ) : (
+            <img src="/icon-192.png" alt="" className="h-9 w-9 rounded-lg" />
+          )}
           <div>
-            <p className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {strings.appName}
+            <p
+              className="text-base font-bold text-slate-900 dark:text-slate-100"
+              style={effective.isCustom ? { color: effective.primaryColor } : undefined}
+            >
+              {effective.appName}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">{strings.appTagline}</p>
           </div>

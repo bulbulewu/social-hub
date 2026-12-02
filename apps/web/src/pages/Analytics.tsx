@@ -44,6 +44,7 @@ import {
   saveCompetitors,
 } from "../lib/competitors";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
+import { useBranding } from "../lib/branding";
 import { Card, EmptyState } from "../components/ui";
 
 interface ChatMsg {
@@ -352,6 +353,7 @@ export function AnalyticsPage() {
   const { strings } = useSettings();
   const { client } = useAi();
   const { currentWorkspace } = useAuth();
+  const { effective } = useBranding();
   const rows = useMemo(() => getAnalyticsRows(), []);
   const snapshots: MetricSnapshot[] = useMemo(
     () =>
@@ -464,6 +466,10 @@ export function AnalyticsPage() {
           topPosts,
           workspaceName: currentWorkspace?.name ?? "",
           periodLabel,
+          // White-label branding: the report header uses the
+          // instance's effective brand instead of "Social Hub".
+          brand: effective.appName,
+          primaryColor: effective.primaryColor,
         },
         labels,
       );

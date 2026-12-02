@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useAuth } from "../lib/auth";
+import { useBranding } from "../lib/branding";
 import { useSettings } from "../lib/settings";
 import { appMode } from "../lib/supabase";
 
 export function AuthPage() {
   const { strings } = useSettings();
+  const { effective } = useBranding();
   const { signInDemo, signUp, signIn, signInWithGoogle } = useAuth();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -50,9 +52,15 @@ export function AuthPage() {
     <div className="flex min-h-full items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-5 flex items-center gap-3">
-          <img src="/icon-192.png" alt="" className="h-11 w-11 rounded-xl" />
+          {effective.logoDataUrl ? (
+            <img src={effective.logoDataUrl} alt="" className="h-11 w-11 rounded-xl object-contain" />
+          ) : (
+            <img src="/icon-192.png" alt="" className="h-11 w-11 rounded-xl" />
+          )}
           <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{strings.auth.title}</h1>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              {effective.isCustom ? effective.appName : strings.auth.title}
+            </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">{strings.auth.subtitle}</p>
           </div>
         </div>

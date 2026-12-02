@@ -88,6 +88,35 @@ describe("buildPdfReportData", () => {
     expect(data.topPosts).toEqual([]);
     expect(data.bestHour).toBeNull();
   });
+
+  it("uses a custom brand name and color when white-label branding is on", () => {
+    const data = buildPdfReportData({
+      summary: aggregateMetrics([snap()]),
+      topPosts,
+      workspaceName: "W",
+      periodLabel: "2026-11-27",
+      brand: "My Studio",
+      primaryColor: "#059669",
+    });
+    expect(data.brand).toBe("My Studio");
+    expect(data.primaryColor).toBe("#059669");
+  });
+
+  it("falls back to Social Hub when no brand is given, and trims a blank brand", () => {
+    const summary = aggregateMetrics([snap()]);
+    expect(
+      buildPdfReportData({ summary, topPosts, workspaceName: "W", periodLabel: "" }).brand,
+    ).toBe("Social Hub");
+    expect(
+      buildPdfReportData({
+        summary,
+        topPosts,
+        workspaceName: "W",
+        periodLabel: "",
+        brand: "   ",
+      }).brand,
+    ).toBe("Social Hub");
+  });
 });
 
 describe("latinSafe", () => {

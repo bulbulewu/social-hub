@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { aggregateMetrics, type MetricSnapshot } from "@social-hub/core";
 import {
   exportPdfReport,
+  hexToRgb,
   renderPdfReport,
   type PdfLabels,
 } from "./pdfExport";
@@ -59,13 +60,16 @@ interface TextCall {
 /** Minimal fake jsPDF: records every text draw + page/save call. */
 class FakeJsPdf {
   texts: TextCall[] = [];
+  colors: [number, number, number][] = [];
   pages = 1;
   savedFilename = "";
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   constructor(_options?: Record<string, unknown>) {}
   setFont() {}
   setFontSize() {}
-  setTextColor() {}
+  setTextColor(r: number, g: number, b: number) {
+    this.colors.push([r, g, b]);
+  }
   setDrawColor() {}
   line() {}
   text(text: string | string[], x: number, y: number) {
@@ -96,6 +100,27 @@ function drawnText(doc: FakeJsPdf): string {
 }
 
 describe("renderPdfReport", () => {
+  it("draws the custom brand name in the custom brand color when white-label branding is on", () => {
+    const data: PdfReportData = {
+      brand: "My Studio",
+      primaryColor: "#059669",
+      workspaceName: "W",
+      periodLabel: "",
+      generatedAt: "2026-12-02T07:00:00Z",
+      totals: { posts: 0, reach: 0, engagement: 0, avgEngagementRate: 0 },
+      perPlatform: [],
+      topPosts: [],
+      bestHour: null,
+    };
+    const fake = new FakeJsPdf();
+    renderPdfReport(fake as unknown as import("jspdf").jsPDF, data, LABELS);
+    const text = drawnText(fake);
+    expect(text).toContain("My Studio");
+    expect(text).not.toContain("Social Hub");
+    // The first setTextColor call is the brand header color.
+    expect(fake.colors[0]).toEqual([5, 150, 105]);
+  });
+
   it("draws brand, workspace, totals, per-platform rows, top posts and best time", () => {
     const summary = aggregateMetrics([
       snap({ postId: "p1", platform: "facebook", reach: 1000, likes: 100, comments: 20, shares: 10, hour: 20 }),
@@ -169,7 +194,46 @@ describe("renderPdfReport", () => {
   });
 });
 
+describe("hexToRgb", () => {
+  it("parses #RRGGBB and falls back to Social Hub blue on bad input", () => {
+    expect(hexToRgb("#059669")).toEqual([5, 150, 105]);
+    expect(hexToRgb("#2563EB")).toEqual([37, 99, 235]);
+    expect(hexToRgb("blue")).toEqual([37, 99, 235]);
+    expect(hexToRgb("#12345")).toEqual([37, 99, 235]);
+  });
+});
+
 describe("exportPdfReport", () => {
+  it("passes the custom brand through to the drawn report", async () => {
+    const summary = aggregateMetrics([snap()]);
+    const captured: FakeJsPdf[] = [];
+    class CapturingFake extends FakeJsPdf {
+      constructor() {
+        super();
+        captured.push(this);
+      }
+    }
+    await exportPdfReport(
+      {
+        summary,
+        topPosts: [],
+        workspaceName: "W",
+        periodLabel: "",
+        brand: "My Studio",
+        primaryColor: "#059669",
+      },
+      LABELS,
+      async () => {
+        return { jsPDF: CapturingFake as unknown as new (options?: Record<string, unknown>) => import("jspdf").jsPDF };
+      },
+    );
+    expect(captured).toHaveLength(1);
+    const text = drawnText(captured[0] as FakeJsPdf);
+    expect(text).toContain("My Studio");
+    expect(text).not.toContain("Social Hub");
+    expect((captured[0] as FakeJsPdf).colors[0]).toEqual([5, 150, 105]);
+  });
+
   it("lazy-loads jsPDF via the injected loader and saves the report", async () => {
     const summary = aggregateMetrics([snap()]);
     let loaderCalled = false;

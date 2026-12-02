@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../lib/auth";
+import { useBranding } from "../lib/branding";
 import { useSettings } from "../lib/settings";
 import { useUpdates } from "../lib/updates";
 import type { PageId } from "../lib/pages";
@@ -15,6 +16,7 @@ export function TopBar({
   onNavigate?: (page: PageId) => void;
 }) {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
+  const { effective } = useBranding();
   const { user, workspaces, currentWorkspace, switchWorkspace, signOut, mode } = useAuth();
   const { result } = useUpdates();
   const newCount = result?.updateAvailable ? result.releases.length : 0;
@@ -31,6 +33,18 @@ export function TopBar({
       >
         ☰
       </button>
+
+      {/* Brand — shown here on small screens, where the sidebar (which
+          also shows the brand) is hidden. Custom name + logo when
+          white-label branding is on, else the default Social Hub. */}
+      <div className="flex min-w-0 items-center gap-2 lg:hidden">
+        {effective.logoDataUrl && (
+          <img src={effective.logoDataUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+        )}
+        <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+          {effective.appName}
+        </span>
+      </div>
 
       {/* Workspace switcher */}
       <div className="relative">
