@@ -131,6 +131,13 @@ export {
   VK_TEXT_LIMIT,
   VK_WALL_POSTS_PER_DAY,
 } from "./vk";
+export { MastodonProvider, buildMastodonMediaBody } from "./mastodon";
+export type { MastodonProviderOptions } from "./mastodon";
+export {
+  MASTODON_SCOPES,
+  MASTODON_TEXT_LIMIT,
+  MASTODON_MEDIA_MAX,
+} from "./mastodon";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

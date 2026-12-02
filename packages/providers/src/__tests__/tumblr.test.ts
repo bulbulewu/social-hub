@@ -290,6 +290,7 @@ describe("Tumblr registry + access", () => {
       "telegram",
       "tumblr",
       "vk",
+      "mastodon",
     ]);
     const p = registry.get("tumblr") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

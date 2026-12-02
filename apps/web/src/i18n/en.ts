@@ -698,6 +698,11 @@ export const en: Strings = {
         "Request the wall + photos + video + groups + offline scopes in OAuth 2.0 (offline makes the token non-expiring).",
         "Put the Client ID/Secret in Worker secrets — posts go to your own wall or a community you admin.",
       ],
+      mastodon: [
+        "Register an app on YOUR Mastodon instance (e.g. mastodon.social) with POST /api/v1/apps (you get a Client ID/Secret).",
+        "Request the read:accounts + write:statuses + write:media scopes in OAuth 2.0 — tokens do not expire.",
+        "Put the instance domain + Client ID/Secret in Worker secrets — posts are 500 characters, up to 4 images (or 1 video); scheduled_at gives native scheduling.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

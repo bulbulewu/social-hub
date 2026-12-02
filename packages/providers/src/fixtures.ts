@@ -658,6 +658,82 @@ function vkRules(): FixtureRule[] {
   ];
 }
 
+function mastodonRules(): FixtureRule[] {
+  // Media ids increment so multi-image posts get distinct ids.
+  let n = 0;
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/api/v1/accounts/verify_credentials"),
+      () =>
+        cannedResponse(200, {
+          id: "demo_mastodon_account_1",
+          username: "demo_user",
+          acct: "demo_user@demo.instance",
+          display_name: "Demo User",
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/api/v2/media"),
+      () =>
+        cannedResponse(200, {
+          id: `demo_mastodon_media_${++n}`,
+          type: "image",
+          url: "https://demo.instance/media/demo.jpg",
+          preview_url: "https://demo.instance/media/demo-small.jpg",
+          description: null,
+          blurhash: null,
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/api/v1/media/"),
+      (_u) =>
+        cannedResponse(200, {
+          id: "demo_mastodon_media_1",
+          type: "image",
+          url: "https://demo.instance/media/demo.jpg",
+          preview_url: "https://demo.instance/media/demo-small.jpg",
+          description: null,
+          blurhash: null,
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/api/v1/statuses"),
+      (_u, body) => {
+        const parsed = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+        // With scheduled_at Mastodon answers a ScheduledStatus instead.
+        if (parsed.scheduled_at) {
+          return cannedResponse(200, {
+            id: "demo_mastodon_scheduled_1",
+            scheduled_at: parsed.scheduled_at,
+            params: { text: parsed.status ?? "", media_ids: parsed.media_ids ?? null },
+            media_attachments: [],
+          });
+        }
+        return cannedResponse(200, {
+          id: "demo_mastodon_status_1",
+          created_at: "2026-12-02T00:00:00.000Z",
+          content: "<p>demo</p>",
+          visibility: "public",
+          favourites_count: 12,
+          reblogs_count: 3,
+          replies_count: 2,
+          media_attachments: [],
+        });
+      },
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/api/v1/statuses/"),
+      () =>
+        cannedResponse(200, {
+          id: "demo_mastodon_status_1",
+          favourites_count: 12,
+          reblogs_count: 3,
+          replies_count: 2,
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -673,6 +749,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   telegram: telegramRules(),
   tumblr: tumblrRules(),
   vk: vkRules(),
+  mastodon: mastodonRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

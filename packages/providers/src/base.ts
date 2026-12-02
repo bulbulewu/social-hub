@@ -77,6 +77,11 @@ export interface ProviderCredentials {
    *  ("-123456") or a person as a positive id ("123456"). When unset,
    *  posts go to the token owner's own wall. */
   ownerId?: string;
+  /** Mastodon only: the instance domain the account lives on, e.g.
+   *  "mastodon.social" (no scheme, no trailing slash). Mastodon is
+   *  federated — every instance is its own API host, so there is no
+   *  single default; when unset, live mode refuses to connect. */
+  instance?: string;
 }
 
 export interface BaseProviderOptions {

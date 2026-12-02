@@ -696,6 +696,11 @@ export const bn = {
         "OAuth 2.0-এ wall + photos + video + groups + offline স্কোপ নিন (offline দিলে টোকেনের মেয়াদ শেষ হয় না)।",
         "Client ID/Secret Worker secret-এ বসান — নিজের ওয়ালে বা আপনার গ্রুপের ওয়ালে পোস্ট যাবে।",
       ],
+      mastodon: [
+        "আপনার অ্যাকাউন্ট যে Mastodon ইনস্ট্যান্সে (যেমন mastodon.social) আছে, সেই ইনস্ট্যান্সে POST /api/v1/apps দিয়ে অ্যাপ রেজিস্টার করুন (Client ID/Secret পাবেন)।",
+        "OAuth 2.0-এ read:accounts + write:statuses + write:media স্কোপ নিন — টোকেনের মেয়াদ শেষ হয় না।",
+        "ইনস্ট্যান্সের ডোমেইন + Client ID/Secret Worker secret-এ বসান — পোস্ট ৫০০ অক্ষর, ছবি সর্বোচ্চ ৪টি (বা ১টি ভিডিও); scheduled_at দিয়ে নেটিভ শিডিউল হয়।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

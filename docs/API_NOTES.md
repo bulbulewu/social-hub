@@ -33,6 +33,7 @@
 | Telegram | Bot token from @BotFather + channel/chat id (no OAuth, no developer app) | Free; no review — bot must be admin of the channel with Post messages; no post-metrics endpoint |
 | Tumblr | Tumblr app consumer key/secret (OAuth 2.0) | Free; no review — register at tumblr.com/oauth/apps; 250 posts/day/user |
 | VK | VK app client id/secret (OAuth 2.0) | Free; no review — create an app at vk.com/editapp; offline scope = non-expiring token; 50 wall posts/day |
+| Mastodon | App registered on YOUR instance (client id/secret) + instance domain | Free; no review, no fee — every instance is its own API host; tokens do not expire; 500 chars/status, 4 attachments |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -197,6 +198,16 @@
 - OAuth 2.0 (Authorization Code flow): authorize `https://oauth.vk.com/authorize` (`client_id`, `redirect_uri`, `scope` comma-delimited, `response_type=code`, `v=5.199`, `display=page`); token `https://oauth.vk.com/access_token` (`client_id`, `client_secret`, `redirect_uri`, `code`) → `{access_token, expires_in, user_id}`. Scopes: `wall` (post), `photos` (photo upload), `video` (video upload), `groups` (community wall), `offline` (the token does NOT expire — there is no refresh endpoint, so the adapter never refreshes; `expires_in: 0` means no expiry). Free; no app review is needed for these scopes.
 - Text limit: 16,384 characters per wall post (per the VK docs/guides); the Composer uses that as the guard.
 - Sources: official docs https://vk.com/dev + https://dev.vk.com (methods reference; vk.com/dev was blocked for direct fetching from this VM, so the method/param list was verified via VK's own docs pages in search results — see the VK API method reference for `wall.post`, `photos.getWallUploadServer`, `photos.saveWallPhoto`, `video.save`, `wall.getById`, `users.get`, fetched 2026-12-02), plus the VK API auth docs (oauth.vk.com/authorize, oauth.vk.com/access_token).
+
+## Mastodon — Mastodon API (federated, docs.joinmastodon.org)
+
+- **No central host:** every call goes to `https://{instance}` — the instance domain is configurable and is NEVER hardcoded (mastodon.social is only an example). An app/token from one instance is meaningless on another.
+- Endpoints: `POST /api/v1/apps` (`client_name`, `redirect_uris`, `scopes`, `website` → `client_id` + `client_secret`, treat both like passwords), `GET /oauth/authorize` (`client_id`, `redirect_uri`, `response_type=code`, `scope`, `state`), `POST /oauth/token` (form-encoded `grant_type=authorization_code`, `client_id`, `client_secret`, `redirect_uri`, `code` → `access_token`), `GET /api/v1/accounts/verify_credentials` (account `{id, username, acct, display_name}`), `POST /api/v2/media` (multipart `file` + `description`, scope `write:media` → MediaAttachment `{id, url}`; 200 = processed, 202 = `url` null, poll `GET /api/v1/media/:id` until the url appears, 206 = still processing), `POST /api/v1/statuses` (`status`, `media_ids[]`, `visibility` `public|unlisted|private|direct`, `scheduled_at`, `Idempotency-Key` header — keys stored up to 1 hour), `GET /api/v1/statuses/:id` (metrics: `favourites_count`, `reblogs_count`, `replies_count`).
+- Native scheduling: `scheduled_at` (at least 5 minutes in the future) — the call returns a ScheduledStatus `{id, scheduled_at, params}` instead of a Status.
+- Scopes and why: `read:accounts` (resolve the account), `write:statuses` (post), `write:media` (upload attachments).
+- Limits: text 500 characters by default (each instance sets its own in `GET /api/v2/instance` — the adapter uses 500 as the guard); 4 attachments per status (4 images, or 1 video/gif/audio — never mixed); 300 requests/5 min per account. No view counts exist — `getMetrics()` reports favourites/reblogs/replies and 0 for reach/impressions.
+- Tokens: user tokens do not expire and Mastodon has no refresh endpoint — `refreshToken()` is a no-op; a revoked token needs OAuth again.
+- Sources: official docs https://docs.joinmastodon.org/methods/statuses/ and https://docs.joinmastodon.org/methods/media/ (fetched 2026-12-02), plus 2026 guides checked against them (blog.lots.social, skopx.com, publora.com).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

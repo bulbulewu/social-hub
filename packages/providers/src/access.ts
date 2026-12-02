@@ -143,6 +143,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free with your own VK app (client id/secret) — register at vk.com/editapp, no review. OAuth 2.0 with the offline scope gives a non-expiring token (no refresh endpoint). Posts go to your own wall or a community you admin (negative owner id); limit 50 wall posts/day.",
   },
+  mastodon: {
+    id: "mastodon",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["read:accounts", "write:statuses", "write:media"],
+    setupPortal: "Your own Mastodon instance — register the app on the instance (no central portal)",
+    gateNote:
+      "Free and federated — no developer program, no app review, no fee. Register the app on YOUR instance (POST /api/v1/apps), then OAuth with the instance domain. Tokens do not expire. Limit: 500 characters/status (per instance), 4 attachments (4 images, or 1 video — never mixed); native scheduling via scheduled_at.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

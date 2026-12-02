@@ -45,6 +45,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   telegram: { text: true, image: true, video: true, carousel: true, schedulingNative: false },
   tumblr: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
   vk: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
+  mastodon: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
 };
 
 export type MockBehavior =
