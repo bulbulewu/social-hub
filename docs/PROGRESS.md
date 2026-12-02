@@ -1215,6 +1215,111 @@ fixed in one commit (no version bump):
   `pnpm typecheck` 16/16. Scheduler Worker redeployed after the
   push; Vercel auto-deployed the web change.
 
+## Phase 10 — Pinterest, Threads, Bluesky, Reddit adapters (2026-12-02)
+
+- [x] **10. Four new real providers done (2026-12-02).** Ten real
+      adapters now (was six). Each follows the Phase 3 pattern:
+      `packages/providers/src/<platform>.ts` on `BaseProvider`,
+      demo fixtures in `fixtures.ts`, `PROVIDER_ACCESS` metadata,
+      registry + `PLATFORM_IDS`/`PLATFORM_NAMES`/`PLATFORM_LIMITS`,
+      Settings/Composer wiring (`DEMO_PLATFORMS`), i18n steps in
+      `bn.ts` + `en.ts`, mocked-API tests, `docs/API_NOTES.md`
+      entry with the official doc URL + exact endpoints/scopes.
+      One commit per platform, each pushed to main (remote head
+      verified fa8a567 before the first push; no rebase was needed
+      — the Release Android run on tag v0.2.0 was untouched).
+      - **Pinterest** (27ddb19, 14 tests): API v5 —
+        `POST /v5/pins` (image, 2–5 image carousel via
+        `multiple_image_urls`, video via `/v5/media` register →
+        S3 multipart upload → poll → `video_id` Pin), `GET
+        /v5/boards` (first board is the default; a Pin always
+        needs a `board_id`), `GET /v5/user_account`, pin
+        analytics (`IMPRESSION/SAVE/PIN_CLICK/OUTBOUND_CLICK`;
+        saves reported as likes), OAuth + refresh with rotating
+        refresh tokens (Basic auth, 30d/60d). Title ≤100,
+        description ≤800. Trial access = Pins visible only to
+        the owner (300 creates/day); Standard access (public
+        Pins) needs a video review — accessLevel
+        `audit-required`. **No native scheduling:** the v5
+        OpenAPI spec (5.28.0) has NO `publish_at` field (some
+        third-party guides claim otherwise); the scheduler
+        publishes at the due time.
+      - **Threads** (1f43173, 12 tests): Threads API v1.0
+        (`graph.threads.net`) — container → poll → publish
+        (`POST /me/threads`, `GET /{id}?fields=status`,
+        `POST /me/threads_publish`), text/image/video/carousel
+        (≤10 items), 500-char limit, 250 posts/day/profile,
+        insights (`views/likes/replies/reposts/quotes/shares`),
+        `th_refresh_token` refresh (no secret; an expired token
+        can ONLY be replaced by OAuth again). Same Meta app
+        family as Facebook/Instagram + the "Access the Threads
+        API" use case and the Threads app secret (not the app's
+        main secret). Free; App Review for public users.
+      - **Bluesky** (71e673c, 13 tests): AT Protocol
+        (`bsky.social/xrpc`) — app-password auth, NOT OAuth:
+        `com.atproto.server.createSession` (handle + app
+        password, never the main password) → `refreshSession`
+        with the single-use rotating refresh token;
+        `com.atproto.repo.createRecord` for
+        `app.bsky.feed.post` (300 graphemes); images/video via
+        `uploadBlob` first (≤4 images, ≤1 MB each; one embed
+        per post); metrics via `app.bsky.feed.getPosts` (no view
+        counts exist — reach/impressions stay 0). Facets
+        (tappable links/mentions) are NOT built — URLs stay
+        plain text. No developer program, no review, no OAuth
+        registration for your own account — accessLevel `free`.
+        `ProviderCredentials` gained `handle` + `appPassword`
+        (Bluesky only).
+      - **Reddit** (e9979ab, 13 tests): Data API
+        (`oauth.reddit.com`) — form-encoded `POST /api/submit`
+        (`sr`, `kind` self/image/video, title ≤300, selftext
+        ≤40,000, `video_poster_url` required for video),
+        `/api/v1/me`, `/api/info` metrics (ups + comments; no
+        views), OAuth code flow (`duration=permanent`) +
+        `refresh_token` grant, mandatory `User-Agent` header,
+        100 queries/min. One configured subreddit per
+        connection; Reddit's own submit errors (e.g. RATELIMIT)
+        are surfaced, never hidden. **⚠️ CLOSED TO NEW APPS:**
+        Reddit stopped accepting new public Data API requests
+        on **31 Oct 2026** and ends remaining public access in
+        **March 2027** (announced 2026-09-30, r/redditdev) — a
+        new app cannot get a key. The adapter works only for an
+        already-approved app (registered by 12 Jan 2027) until
+        March 2027; it is flagged `audit-required` with the
+        closure in the Settings card, and the user should NOT
+        plan a new Reddit integration on it — new community apps
+        belong on Devvit (out of scope).
+- **Honest status, Phase 10:** all four adapters are DEMO/MOCK
+      until the user supplies their own credentials (what to
+      supply is in `docs/API_NOTES.md` and the Settings setup
+      cards). No live publish has ever happened on any of them.
+      No Worker was redeployed, no scheduler code was touched,
+      no migration was added — the scheduler still only wires
+      YouTube, so the new platforms' due targets stay pending
+      until Worker wiring lands (follow-up: extend
+      `backend/workers/scheduler/src/index.ts` `buildRegistry`
+      per platform, like YouTube). The scheduler's `DueTarget`
+      has no `subreddit`/`boardId` field yet — Pinterest board
+      and Reddit subreddit selection per account is also
+      follow-up (the adapters default to first board / the
+      configured subreddit). Metrics/listening (`packages/core`),
+      MCP tools, the extension popup and the api-watch config
+      still list only the original six platforms — same
+      follow-up. Reddit is the only platform of the four that
+      the user effectively cannot connect live (see closure
+      above); Pinterest needs its Standard-access video review
+      before Pins go public.
+- Verification (all run 2026-12-02): providers **131/131**
+      (was 79 — 52 new tests across the four adapters);
+      whole repo **391 passed / 1 skipped** (the skip is the
+      pre-existing Phase 7 headless FFmpeg export test);
+      `pnpm typecheck` passes for providers + web (run
+      per-package; the parallel `-r typecheck` run SIGTERMs
+      some packages on this VM — resource pressure, not code,
+      each passes alone); `pnpm --filter @social-hub/web
+      build` passes after every platform; Vercel auto-deployed
+      each push (Settings now shows 10 platforms).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
