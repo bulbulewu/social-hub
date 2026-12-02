@@ -1592,6 +1592,30 @@ fixed in one commit (no version bump):
       API calls the renderer uses (`text`, `splitTextToSize`,
       `getNumberOfPages`, `setPage`, `save`), plus the fake-doc
       render tests.
+- [x] **PDF fully English (2026-12-02, this commit).** The "?"
+      limit above is now fixed — no font embed needed. (1) The
+      filename is always ASCII English: `pdfReportFilename`
+      transliterates the workspace name first ("মজার ধামাকা" →
+      `mojar-dhamaka`), falling back to `social-hub` when the
+      name has no usable characters, so the file is e.g.
+      `social-hub-analytics-mojar-dhamaka-20261202.pdf`. (2) All
+      PDF labels come from the English i18n strings
+      (`Analytics.tsx` passes `en.analytics.*` for the report
+      regardless of the UI language). (3) All drawn text goes
+      through new `toPdfText()` (`packages/core/src/pdfReport.ts`):
+      Bengali is transliterated to Latin
+      (`transliterateBengali` — inherent vowel, virama, vowel
+      signs, anusvara/visarga, Bengali digits; word-final
+      inherent vowel dropped, so "মজার" → "majar" and "টেস্ট" →
+      "test"), common punctuation is normalised to ASCII (en/em
+      dash → `-`, curly quotes → straight), and `latinSafe`
+      remains as the final guard. The on-screen UI is unchanged
+      (still Bengali when that language is selected); only the
+      exported PDF is English. Tests: new `transliterateBengali`
+      / `toPdfText` / filename cases in core, plus web render
+      tests asserting a Bengali workspace + post title draw as
+      "majar dhamaka" / "charjar yuddh" with no "?" and exact
+      numbers.
 - Verification (all run 2026-12-02): full suite **492 passed,
       1 skipped** (was 481; +7 core pdfReport tests, +4 web
       pdfExport tests; the skip is the pre-existing Phase 7

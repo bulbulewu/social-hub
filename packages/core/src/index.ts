@@ -74,6 +74,8 @@ export {
   buildPdfReportData,
   latinSafe,
   pdfReportFilename,
+  toPdfText,
+  transliterateBengali,
 } from "./pdfReport";
 export type { PdfTopPost, PdfPlatformRow, PdfReportData, BuildPdfReportInput } from "./pdfReport";
 export {

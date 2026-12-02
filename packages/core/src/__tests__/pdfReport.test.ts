@@ -5,6 +5,8 @@ import {
   buildPdfReportData,
   latinSafe,
   pdfReportFilename,
+  toPdfText,
+  transliterateBengali,
   type PdfTopPost,
 } from "../pdfReport";
 
@@ -139,9 +141,43 @@ describe("pdfReportFilename", () => {
     );
   });
 
-  it("falls back to a bare name when the workspace name has no Latin characters", () => {
+  it("transliterates a Bengali workspace name into a readable English slug", () => {
     expect(pdfReportFilename("মজার ধামাকা", new Date("2026-12-02T07:00:00Z"))).toBe(
-      "social-hub-analytics-20261202.pdf",
+      "social-hub-analytics-majar-dhamaka-20261202.pdf",
     );
+  });
+
+  it("falls back to social-hub when the workspace name has no usable characters", () => {
+    expect(pdfReportFilename("!!!", new Date("2026-12-02T07:00:00Z"))).toBe(
+      "social-hub-analytics-social-hub-20261202.pdf",
+    );
+    expect(pdfReportFilename("   ", new Date("2026-12-02T07:00:00Z"))).toBe(
+      "social-hub-analytics-social-hub-20261202.pdf",
+    );
+  });
+});
+
+describe("transliterateBengali", () => {
+  it("romanises Bengali words (inherent vowel, virama, vowel signs)", () => {
+    expect(transliterateBengali("মজার ধামাকা")).toBe("majar dhamaka");
+    expect(transliterateBengali("চার্জার যুদ্ধ")).toBe("charjar yuddh");
+    expect(transliterateBengali("ক্ত")).toBe("kt");
+  });
+
+  it("maps Bengali digits and leaves Latin text unchanged", () => {
+    expect(transliterateBengali("২০২৬")).toBe("2026");
+    expect(transliterateBengali("Test মজা")).toBe("Test maja");
+    expect(transliterateBengali("Social Hub")).toBe("Social Hub");
+    expect(transliterateBengali("")).toBe("");
+  });
+});
+
+describe("toPdfText", () => {
+  it("transliterates Bengali and normalises punctuation — no ? for Bengali names", () => {
+    expect(toPdfText("মজার ধামাকা")).toBe("majar dhamaka");
+    expect(toPdfText("চার্জার যুদ্ধ — প্রাইভেট টেস্ট")).toBe("charjar yuddh - praibhet test");
+    expect(toPdfText("Social Hub — Analytics 2026")).toBe("Social Hub - Analytics 2026");
+    expect(toPdfText("“Winter sale”")).toBe('"Winter sale"');
+    expect(toPdfText("100%")).toBe("100%");
   });
 });
