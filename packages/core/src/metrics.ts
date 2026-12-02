@@ -8,13 +8,15 @@
 // identical, only the source differs, so nothing here can fake a
 // live pull: a snapshot is only as real as the row that fed it.
 
-export type MetricPlatform =
-  | "facebook"
-  | "instagram"
-  | "youtube"
-  | "tiktok"
-  | "x"
-  | "linkedin";
+import type { PlatformId } from "@social-hub/providers";
+
+/**
+ * All platforms a metric snapshot can belong to — the same set as
+ * PlatformId, so adding a provider never breaks the metrics Worker
+ * typecheck again (Phase 10: was a 6-platform union; the 11 new
+ * platforms made `PlatformId` unassignable to it).
+ */
+export type MetricPlatform = PlatformId;
 
 /** One nightly snapshot of one published post, as stored in `metrics`. */
 export interface MetricSnapshot {
