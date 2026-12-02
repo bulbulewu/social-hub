@@ -63,6 +63,14 @@ export {
   PINTEREST_CAROUSEL_MIN,
   PINTEREST_CAROUSEL_MAX,
 } from "./pinterest";
+export { ThreadsProvider, parseThreadsInsights } from "./threads";
+export {
+  THREADS_API_BASE,
+  THREADS_OAUTH_URL,
+  THREADS_SCOPES,
+  THREADS_TEXT_LIMIT,
+  THREADS_CAROUSEL_MAX,
+} from "./threads";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

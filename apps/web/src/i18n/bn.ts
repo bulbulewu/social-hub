@@ -661,6 +661,11 @@ export const bn = {
         "boards:read, boards:write, pins:read, pins:write ও user_accounts:read স্কোপ নিন।",
         "Trial access-এ Pin শুধু আপনিই দেখবেন; সবার দেখার মতো Pin চাইলে OAuth ফ্লোর ভিডিও দিয়ে Standard access নিন।",
       ],
+      threads: [
+        "Meta for Developers-এ নিজের অ্যাপে 'Access the Threads API' use case যোগ করুন।",
+        "threads_basic + threads_content_publish স্কোপ নিন (মেট্রিকের জন্য threads_manage_insights)।",
+        "Threads app secret দিয়ে টোকেন নিন — লং-লিভড টোকেন ৬০ দিনের, মেয়াদ শেষের আগে রিফ্রেশ করুন।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

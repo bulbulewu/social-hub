@@ -663,6 +663,11 @@ export const en: Strings = {
         "Request the boards:read, boards:write, pins:read, pins:write and user_accounts:read scopes.",
         "Trial access: Pins are visible only to you. For public Pins, get Standard access with a video of your OAuth flow.",
       ],
+      threads: [
+        "In Meta for Developers, add the 'Access the Threads API' use case to your own Meta app.",
+        "Request the threads_basic + threads_content_publish scopes (threads_manage_insights for metrics).",
+        "Use the Threads app secret for tokens — the long-lived token lasts 60 days, refresh it before it expires.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

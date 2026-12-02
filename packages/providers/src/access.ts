@@ -80,6 +80,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free with your own Pinterest business account + app. Trial access: Pins are visible only to you (300 creates/day). Standard access — public Pins — needs a video review of your OAuth flow.",
   },
+  threads: {
+    id: "threads",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["threads_basic", "threads_content_publish", "threads_manage_insights"],
+    setupPortal: "Meta for Developers — your own Meta app, Threads use case (developers.facebook.com)",
+    gateNote:
+      "Free, same Meta app family as Facebook/Instagram — add the 'Access the Threads API' use case and use the Threads app secret (not the app's main secret). Works in Development mode for testers you add; public use needs App Review. Limit: 250 posts/day, 500 characters/post.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

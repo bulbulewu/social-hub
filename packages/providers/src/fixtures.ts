@@ -265,6 +265,52 @@ function pinterestRules(): FixtureRule[] {
   ];
 }
 
+function threadsRules(): FixtureRule[] {
+  // Container ids increment so carousel children get distinct ids.
+  let n = 0;
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("/v1.0/me") && !u.includes("/threads"),
+      () => cannedResponse(200, { id: "demo_threads_user_1", username: "demo_user" }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/refresh_access_token"),
+      () =>
+        cannedResponse(200, {
+          access_token: "demo-token",
+          token_type: "bearer",
+          expires_in: 5184000,
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/me/threads_publish"),
+      () => cannedResponse(200, { id: demoId("threads", "post_1") }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/me/threads"),
+      () => cannedResponse(200, { id: `demo_threads_container_${++n}` }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/insights"),
+      () =>
+        cannedResponse(200, {
+          data: [
+            { name: "views", values: [{ value: 120 }] },
+            { name: "likes", values: [{ value: 9 }] },
+            { name: "replies", values: [{ value: 2 }] },
+            { name: "reposts", values: [{ value: 1 }] },
+            { name: "quotes", values: [{ value: 0 }] },
+            { name: "shares", values: [{ value: 0 }] },
+          ],
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("fields=status"),
+      () => cannedResponse(200, { id: "demo_threads_container_1", status: "FINISHED" }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -273,6 +319,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   x: xRules(),
   linkedin: linkedinRules(),
   pinterest: pinterestRules(),
+  threads: threadsRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

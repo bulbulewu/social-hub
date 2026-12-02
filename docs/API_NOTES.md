@@ -26,6 +26,7 @@
 | LinkedIn | LinkedIn app Client ID/Secret | Free as a member (`w_member_social`); company Pages need vetted Community Management API |
 | TikTok | TikTok app client key/secret | Direct Post needs a Content Posting API audit; inbox drafts need no audit |
 | Pinterest | Pinterest business account + own app (app id/secret) | Trial access: Pins visible only to you; Standard access (public Pins) needs a video review |
+| Threads | Meta app with the "Access the Threads API" use case | Free; App Review for public users, Development mode works for testers |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -109,6 +110,20 @@
 - Limits: Trial access — Pins visible only to the app owner, 1,000 requests/day, 300 Pin/board creates/day. Standard access — public Pins, 100 writes/min/user; granted after a video review of the OAuth flow + live integration (required even for a personal tool).
 - **No native scheduling:** the OpenAPI spec (v5.28.0) has NO `publish_at` field on Create Pin — a Pin publishes the moment it is created. Some third-party guides claim `publish_at` exists; the spec and the majority of 2026 guides say it does not, so the adapter never sends one — the Social Hub scheduler publishes at the due time instead.
 - Sources: official docs https://developer.pinterest.com/docs/work-with-organic-content-and-users/create-boards-and-pins/ and https://developers.pinterest.com/docs/api/v5/pins-analytics (fetched 2026-12-02), plus OpenAPI-verified 2026 guides (socialhelper.app, socialync.io, bundle.social, postzen.dev — all checked against the v5 OpenAPI spec).
+
+## Threads — Threads API v1.0
+
+- Host: `https://graph.threads.net/v1.0` (also `graph.threads.com`). Same Meta app family as Facebook/Instagram, but the app needs the "Access the Threads API" use case and its own Threads app secret (not the app's main secret). Since Sept 2025 no Instagram account link is required.
+- Publishing is always container → poll → publish (like Instagram):
+  1. `POST /v1.0/me/threads` — create a container (`media_type` TEXT | IMAGE | VIDEO | CAROUSEL, `text`, `image_url` | `video_url`; carousel children first with `is_carousel_item=true`, then a parent CAROUSEL container with `children=[…]`).
+  2. `GET /v1.0/{container-id}?fields=status` — poll until `FINISHED` (media needs ~30s processing; TEXT posts publish without waiting).
+  3. `POST /v1.0/me/threads_publish` with `creation_id` — publish. Returns the media id.
+- Account: `GET /v1.0/me?fields=id,username`. Quota: `GET /v1.0/{threads-user-id}/threads_publishing_limit` (250 API-published posts per profile per 24h).
+- Metrics: `GET /v1.0/{media-id}/insights?metric=views,likes,replies,reposts,quotes,shares` → `{data: [{name, values: [{value}]}]}`. Views are total impressions (not unique reach); reposts are reported as shares; quotes have no field.
+- OAuth: authorize at `https://threads.net/oauth/authorize` (`client_id`, `redirect_uri`, `scope`, `response_type=code`); code exchange `POST /oauth/access_token` (form-encoded, `client_secret` = Threads app secret) → short-lived token (1h); long-lived exchange `GET /access_token?grant_type=th_exchange_token&client_secret&access_token` (60 days); refresh `GET /refresh_access_token?grant_type=th_refresh_token&access_token` — no secret, token must be ≥24h old and not expired; a refreshed token is good for another 60 days. **An expired token cannot be refreshed — only the OAuth flow again.**
+- Scopes and why: `threads_basic` (required for everything), `threads_content_publish` (publish), `threads_manage_insights` (metrics — needs App Review for public users; in Development mode it works for the app owner + added testers).
+- Limits: text ≤500 characters; image JPEG/PNG via public URL; video MP4/MOV up to 5 minutes; carousel up to 10 items; 250 posts/day/profile. No native scheduling — the Social Hub scheduler publishes at the due time.
+- Sources: Meta Threads API docs (developers.facebook.com/docs/threads) via 2026 guides (replia.net, getcastforge.com, outstand.so "Threads API: posting, replies, rate limits and failure modes", dev.to token guide, tredi-sdk) — all checked against the official docs 2026-12-02.
 
 ## Bulk CSV + RSS (no platform credentials needed)
 
