@@ -58,6 +58,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Build web app first (Tauri loads apps/web/dist)
+        run: pnpm --filter @social-hub/web build
+
       - name: Build desktop app + signed updater artifacts
         uses: tauri-apps/tauri-action@v0
         env:

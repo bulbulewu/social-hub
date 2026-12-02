@@ -2171,6 +2171,27 @@ token-scraping or third-party wrapper integration.
   VK_CLIENT_ID — no Pinterest/VK developer apps exist yet; do not
   invent values, set them when the apps exist.
 
+## Desktop release fix (2026-12-02)
+
+- **Root cause of runs 46694895390 / 46778524369 (all 3 OSes
+  failed):** `release-desktop.yml` ran `tauri build` without
+  building the web app first, so `apps/web/dist` was missing.
+  Fix: new step `pnpm --filter @social-hub/web build` before
+  `tauri-action`.
+- **Signing keys created:** Tauri keypair generated in the VM
+  (`tauri signer generate`); private key + password stored as
+  GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` /
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (verified in
+  `gh secret list`). Backup lives next to the Android keystore
+  at `~/workspace/social-hub-release/` (`social-hub.key`,
+  `social-hub.key.pub`, `social-hub.key.password.txt`) — private
+  key is NOT in the repo. The public key is now in
+  `apps/desktop/src-tauri/tauri.conf.json`
+  `plugins.updater.pubkey`, and the updater endpoint owner
+  placeholder was replaced with `bulbulewu`.
+- **Run:** dispatched via `workflow_dispatch` (run ID in the
+  workstream report); per-OS outcomes recorded there.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
