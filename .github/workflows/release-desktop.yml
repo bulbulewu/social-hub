@@ -17,6 +17,9 @@
 # real org/user when the repo is created, or the updater check will 404.
 name: Release Desktop
 
+permissions:
+  contents: write
+
 on:
   push:
     tags:
