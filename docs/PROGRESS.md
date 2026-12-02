@@ -2148,6 +2148,29 @@ token-scraping or third-party wrapper integration.
   connect each platform from Settings. Vercel auto-deploys the web
   side from main; the Worker does NOT auto-deploy.
 
+- **Scheduler Worker REDEPLOYED (2026-12-02, ~22:03 Dhaka).**
+  `deploy_workers.py social-hub-scheduler`: bundle 197,778 bytes,
+  `modified=2026-12-02T16:03:11.018816Z` (verified via the
+  Cloudflare API list endpoint — same timestamp, handlers
+  `scheduled` + `fetch`, cron `* * * * *`), secrets set:
+  SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SCHEDULER_SECRET,
+  YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET. Read-only health
+  check: GET the Worker URL returns its own JSON
+  `{"error": "Use POST /run (add ?dry_run=1 to simulate)."}` —
+  live and responding; no post scheduled or published.
+  **Migration 0009 NOT applied — BLOCKED:** PostgREST still
+  returns 404 `PGRST205` for `platform_oauth_tokens`, and the
+  Supabase pg-meta endpoint `POST /pg/query` returns 404
+  `{"error":"requested path is invalid"}` from this VM, so the
+  SQL cannot be applied without a browser. Apply
+  `backend/supabase/migrations/0009_platform_oauth_tokens.sql`
+  in the Supabase dashboard SQL editor, then re-check
+  `GET /rest/v1/platform_oauth_tokens?select=id&limit=1`
+  (expect HTTP 200 `[]` — RLS denies anonymous rows, which is
+  correct). **Unset Worker secrets:** PINTEREST_CLIENT_ID and
+  VK_CLIENT_ID — no Pinterest/VK developer apps exist yet; do not
+  invent values, set them when the apps exist.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
