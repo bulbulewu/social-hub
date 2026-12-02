@@ -1653,6 +1653,94 @@ fixed in one commit (no version bump):
       untouched, no Worker touched, no migration added. Vercel
       auto-deploys the push.
 
+## AI image generation — verify + fill gaps (2026-12-02)
+
+- [x] **AI image generation gaps filled (2026-12-02, commits
+      0ad6e3a, 108c0e4, 7a6b6f8, 7ecc427).**
+      **Verified as already working:** `GeminiClient.generateImage`
+      (model `gemini-2.5-flash-image`, `responseModalities:
+      ["TEXT","IMAGE"]`, image as `inlineData` data URL; no key →
+      `GeminiError("no_key")`, never a faked image; quota/auth
+      mapping), `presetAspectRatio` + `imagePromptForPreset` in
+      `packages/media`, the Media page "Generate image" panel with
+      its no-key setup card, and Studio-export → Composer attach
+      via `lib/studio.ts`. Existing ai (35) + media (70) tests
+      passed before any change.
+      **Docs re-verified 2026-12-02** (crawled 01:21 UTC):
+      https://ai.google.dev/gemini-api/docs/image-generation and
+      https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-image.
+      `gemini-2.5-flash-image` is still the **stable** model code
+      (only `gemini-2.5-flash-image-preview` is deprecated) but is
+      now the **legacy** Nano Banana model; Google's recommended
+      migration is Nano Banana 2 Lite
+      (`gemini-3.1-flash-lite-image`). The docs' current examples
+      use the new Interactions API (`POST /v1beta/interactions`,
+      `model` + `input` + `response_format: { type: "image",
+      aspect_ratio, image_size }`) for the new models
+      (`gemini-nano-banana-2.1`, `gemini-3.1-flash-image`,
+      `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`); the
+      legacy model keeps the generateContent shape used here.
+      Aspect ratios (same ten for legacy and new models): 1:1,
+      2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9.
+      **Kept:** `gemini-2.5-flash-image` as the primary model +
+      the generateContent shape (still stable, still listed; the
+      new model names + Interactions API are unproven on the free
+      tier and need a live test — migrating is a follow-up, not
+      done here). **Added:** a one-time 404 fallback to
+      `gemini-3.1-flash-lite-image` (the docs' migration path),
+      mirroring the text fallback; the client header comment
+      records the new doc facts.
+      **Gaps filled:**
+      - Aspect-ratio choice: select with 1:1, 9:16, 16:9, 4:3, 3:4
+        (`IMAGE_ASPECT_RATIOS` + `isImageAspectRatio` in
+        `packages/media/src/imagegen.ts`; `imagePromptForRatio`
+        builds the prompt suffix for the chosen ratio). The panel
+        no longer silently uses the open design's preset ratio.
+      - Example prompts: three clickable chips (Bangla/English
+        via i18n) that fill the prompt field.
+      - Preview + actions: the generated image now previews first
+        (prompt + ratio shown) with Add to design / Save to
+        library / Attach to Composer / Download PNG — instead of
+        silently landing in a design.
+      - Media library: new `apps/web/src/lib/mediaLibrary.ts`
+        (per-workspace localStorage, capped at 10 images — one
+        generated PNG is often 0.5–1.5 MB and localStorage is
+        ~5 MB — oldest dropped past the cap; `dataUrlByteSize`
+        for the Composer budget check). The Media page has a
+        library section: saved images with Add to design /
+        Attach to Composer / Delete. Attach reuses the Studio
+        handoff, so the Composer's 2 MB demo budget and "too
+        big" message apply; the Media page pre-checks the size
+        and refuses oversize images before the handoff.
+      - No-key state: unchanged and verified — the setup card
+        shows and no image is ever faked.
+      **Output format — honest limit:** the Gemini API has no
+      format parameter (it returns PNG); there is no JPG option
+      on the API. JPG remains available through the Studio
+      export (PNG/JPG), as before. The preview Download saves
+      the PNG (extension follows the returned mime type).
+      **Pricing — read the docs, not assumed:** the model page's
+      pricing table lists Free Tier "Not available" for image
+      input/output ($0.039/image paid). The UI says "your own
+      free key" (the key is free); it does not promise free
+      images. A user on a free-only key may find image calls
+      billed/denied — worth a live check with the real key
+      before promising image generation as free.
+      **Not verified live:** no live Gemini image call was made
+      from this repo (mocked calls only in tests, per the task);
+      the generate → preview → save/attach flow is proven by
+      build + typecheck + tests, not by a browser click-through.
+      No Worker was redeployed, no scheduler/draft/post touched,
+      no migration added, no workflow touched.
+- Verification (all run 2026-12-02): full suite **528 passed,
+      1 skipped** (was 515; +2 ai image-fallback tests, +4 media
+      aspect-ratio tests, +7 web media-library tests; the skip is
+      the pre-existing Phase 7 headless FFmpeg export test);
+      `pnpm typecheck` passes for ai + media + web (run
+      per-package); `pnpm --filter @social-hub/web build` passes.
+      Remote head verified 834b48b before pushing; tag v0.2.0
+      untouched.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
