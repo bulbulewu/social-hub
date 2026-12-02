@@ -82,8 +82,8 @@ export function liveOptionsFromEnv(env: Env): LivePerPlatformOptions {
     };
   }
 
-  const bskyHandle = opt(env.BLUESKY_HANDLE);
-  const bskyPass = opt(env.BLUESKY_APP_PASSWORD);
+  const bskyHandle = opt(env.BSKY_HANDLE);
+  const bskyPass = opt(env.BSKY_APP_PASSWORD);
   if (bskyHandle && bskyPass) {
     per.bluesky = {
       credentials: { handle: bskyHandle, appPassword: bskyPass },
@@ -156,7 +156,7 @@ export function liveOptionsFromEnv(env: Env): LivePerPlatformOptions {
   const gbpToken = opt(env.GOOGLE_BUSINESS_ACCESS_TOKEN);
   if (gbpToken) {
     per.google_business = {
-      locationName: opt(env.GOOGLE_BUSINESS_LOCATION),
+      locationName: opt(env.GOOGLE_BUSINESS_LOCATION_NAME),
       credentials: {
         accessToken: gbpToken,
         refreshToken: opt(env.GOOGLE_BUSINESS_REFRESH_TOKEN),
@@ -241,8 +241,8 @@ describe("liveOptionsFromEnv (no network)", () => {
 
   it("maps Bluesky handle + app password, and ignores blank values", () => {
     const per = liveOptionsFromEnv({
-      BLUESKY_HANDLE: "alice.bsky.social",
-      BLUESKY_APP_PASSWORD: "xxxx-xxxx",
+      BSKY_HANDLE: "alice.bsky.social",
+      BSKY_APP_PASSWORD: "xxxx-xxxx",
       TELEGRAM_BOT_TOKEN: "   ",
     });
     expect(per.bluesky?.credentials?.handle).toBe("alice.bsky.social");
