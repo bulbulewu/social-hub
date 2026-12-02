@@ -1437,6 +1437,110 @@ fixed in one commit (no version bump):
       after every platform; Vercel auto-deployed each push
       (Settings now shows 14 platforms).
 
+## Phase 10 follow-up #2 — Mastodon, Vimeo, WooCommerce adapters (2026-12-02)
+
+- [x] **10f2. Three more real providers done (2026-12-02).**
+      Seventeen real adapters now (was fourteen) — the full set of
+      11 new platforms from the Phase 10 expansion is complete
+      (Pinterest, Threads, Bluesky, Reddit, Google Business,
+      Telegram, Tumblr, VK, Mastodon, Vimeo, WooCommerce) plus the
+      original 6. Same Phase 3/10 pattern as before:
+      `packages/providers/src/<platform>.ts` on `BaseProvider`,
+      demo fixtures in `fixtures.ts`, `PROVIDER_ACCESS` metadata,
+      registry + `PLATFORM_IDS`/`PLATFORM_NAMES`/`PLATFORM_LIMITS`,
+      `DEFAULT_CAPABILITIES` in `mock.ts`, Settings/Composer wiring
+      (`PLATFORM_IDS` in Settings, `DEMO_PLATFORMS` in Composer),
+      i18n steps in `bn.ts` + `en.ts`, mocked-API tests,
+      `docs/API_NOTES.md` entry with the official doc URL + exact
+      endpoints/scopes. One commit per platform, each pushed to main
+      (remote head verified before every push; the WooCommerce push
+      first hit a moved head — an automated api-watch commit
+      `bb511b6` had landed — so it was rebased, re-tested and then
+      pushed; the Release Android run on tag v0.2.0 was untouched).
+      - **Mastodon** (04d0a9c, 14 tests): federated API —
+        `POST /api/v1/statuses` (`status`, `media_ids[]`,
+        `visibility`, `scheduled_at`, `Idempotency-Key` = post id),
+        media via `POST /api/v2/media` (multipart) + poll
+        `GET /api/v1/media/:id`, account via
+        `GET /api/v1/accounts/verify_credentials`, metrics from
+        `favourites_count`/`reblogs_count`/`replies_count` (no view
+        counts exist). **The instance domain is configurable and is
+        never hardcoded** (no central Mastodon host — an app/token
+        from one instance means nothing on another). Native
+        scheduling via `scheduled_at` (≥5 min in the future;
+        returns a ScheduledStatus). OAuth 2.0 (`read:accounts`,
+        `write:statuses`, `write:media`; app registered on the
+        instance via `POST /api/v1/apps`). Tokens do not expire, no
+        refresh endpoint. Limit 500 chars/status (per instance),
+        4 attachments (4 images, or 1 video — never mixed).
+        Free, no review. `ProviderCredentials` gained `instance`.
+      - **Vimeo** (38b4990, 11 tests): API 3.4 (`Accept:
+        application/vnd.vimeo.*+json;version=3.4`) — `GET /me`,
+        `POST /me/videos` (`upload: {approach: "tus", size}`,
+        `name`, `description`, `privacy: {view: "anybody"}`) →
+        tus `PATCH {upload_link}` (`Tus-Resumable: 1.0.0`,
+        `Upload-Offset`, `application/offset+octet-stream`) →
+        `HEAD {upload_link}` verifies the confirmed Upload-Offset
+        equals the file size (a short upload is an error, never a
+        silent partial video); metrics from `GET /videos/{id}`
+        (`stats.plays` → reach + impressions, likes/comments from
+        `metadata.connections`). **Video-only** — one video per
+        post; text/image posts are rejected. OAuth 2.0 (`public`,
+        `private`, `upload`, `edit`, `stats`); tokens do not
+        expire, no refresh endpoint. **Gate: a new app needs
+        Vimeo's upload-access approval** before the API accepts
+        uploads — flagged `audit-required`.
+      - **WooCommerce** (58f06c1, 12 tests): REST API v3 —
+        **a store, NOT a social network**: publishing creates a
+        product announcement (new `simple` product, `status:
+        "publish"`) or updates an existing product when a product
+        id is configured (`PUT /products/{id}`). First line of
+        the post body = product name, rest = description; images
+        become product images; videos are rejected (products have
+        no video field). Auth is Basic auth over HTTPS with the
+        consumer key/secret from the store admin (no OAuth flow,
+        keys do not expire). No social metrics exist —
+        `getMetrics()` returns zeros. Free, no review.
+        `ProviderCredentials` gained `storeUrl` + `consumerKey` +
+        `consumerSecret` + `productId`.
+- **Wiring verification (after all three):** all 11 new platforms
+      + the original 6 = **17 platforms** appear as connectable
+      platforms: `PLATFORM_IDS`, `DEMO_PLATFORMS` and
+      `PROVIDER_ACCESS` each list exactly the same 17 ids
+      (verified by script — the only order difference is
+      pre-existing: `PROVIDER_ACCESS` lists `x` before `tiktok`);
+      Settings renders one card per id (`PLATFORM_IDS.map`,
+      `Settings.tsx:356`) and the Composer offers one checkbox per
+      platform (`DEMO_PLATFORMS.map`, `Composer.tsx:328`).
+      The scheduler's `buildRegistry` was NOT extended (needs a
+      Worker redeploy — out of scope), so the scheduler still only
+      wires YouTube; the new platforms' due targets stay pending
+      until Worker wiring lands (follow-up, as before). The
+      scheduler's `DueTarget` still has no per-account
+      `instance`/`productId` field — Mastodon instance and
+      WooCommerce store/product selection per account is also
+      follow-up (the adapters use the configured instance/store
+      or, for WooCommerce, create a new product when no product id
+      is set). Metrics/listening (`packages/core`), MCP tools, the
+      extension popup and the api-watch config still list only the
+      original six platforms — same follow-up.
+- **Honest status, Phase 10 follow-up #2:** all three adapters are
+      DEMO/MOCK until the user supplies their own credentials
+      (what to supply is in `docs/API_NOTES.md` and the Settings
+      setup cards). No live publish has ever happened on any of
+      them. No Worker was redeployed, no scheduler code was
+      touched, no migration was added. Vimeo is the only one of
+      the three that needs a platform approval first (upload
+      access); Mastodon and WooCommerce are free with the user's
+      own instance/store and no review. WooCommerce must be
+      presented as a store target, never as a social post.
+- Verification (all run 2026-12-02): providers **221/221**
+      (was 184 — 37 new tests across the three adapters);
+      web tests 10/10; `pnpm typecheck` passes for providers +
+      web (run per-package); `pnpm --filter @social-hub/web
+      build` passes after every platform; Vercel auto-deployed
+      each push (Settings now shows 17 platforms).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
