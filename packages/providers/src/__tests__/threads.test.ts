@@ -169,15 +169,18 @@ describe("ThreadsProvider", () => {
     expect(res.ok).toBe(true);
     const refresh = requests.find((r) => r.url.includes("/refresh_access_token"));
     expect(refresh?.method).toBe("GET");
+    // Current Meta docs' examples use the .com token host.
+    expect(refresh?.url).toContain("https://graph.threads.com/refresh_access_token");
     expect(refresh?.url).toContain("grant_type=th_refresh_token");
     expect(refresh?.url).toContain("access_token=th-token");
     expect(refresh?.headers.Authorization ?? "").not.toContain("Basic");
   });
 
-  it("beginOAuth returns the threads.net authorize URL with all three scopes", async () => {
+  it("beginOAuth returns the threads.com authorize URL with all three scopes", async () => {
     const { provider } = live();
     const url = provider.beginOAuth("https://example.invalid/callback", "state_1");
-    expect(url).toContain("https://threads.net/oauth/authorize");
+    expect(url).toContain("https://threads.com/oauth/authorize");
+    expect(url).not.toContain("threads.net");
     expect(url).toContain("client_id=th-client-id");
     expect(url).toContain("response_type=code");
     expect(decodeURIComponent(url ?? "")).toContain(

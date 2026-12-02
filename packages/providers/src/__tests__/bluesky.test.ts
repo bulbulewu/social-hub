@@ -61,6 +61,162 @@ function live() {
 }
 
 describe("BlueskyProvider", () => {
+  /**
+   * A mock PDS whose access token expires after "a few minutes":
+   * calls presenting the stale access_9 token get a 401
+   * ExpiredToken, while calls with the refreshed access_new token
+   * succeed. refresh401 makes refreshSession itself fail (a revoked
+   * or expired refresh token).
+   */
+  function liveStaleToken(opts: { profile401?: boolean; record401?: boolean; refresh401?: boolean } = {}) {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("/xrpc/com.atproto.server.refreshSession")) {
+        if (opts.refresh401) {
+          return cannedResponse(401, { error: "ExpiredToken", message: "Token has expired" });
+        }
+        return cannedResponse(200, {
+          did: DID,
+          handle: "demo.bsky.social",
+          accessJwt: "access_new",
+          refreshJwt: "refresh_new",
+        });
+      }
+      if (req.url.includes("/xrpc/com.atproto.server.createSession")) {
+        return cannedResponse(200, {
+          did: DID,
+          handle: "demo.bsky.social",
+          accessJwt: "access_9",
+          refreshJwt: "refresh_9",
+        });
+      }
+      if (req.url.includes("/xrpc/app.bsky.actor.getProfile")) {
+        if (opts.profile401 && req.headers.Authorization === "Bearer access_9") {
+          return cannedResponse(401, { error: "ExpiredToken", message: "Token has expired" });
+        }
+        return cannedResponse(200, { did: DID, handle: "demo.bsky.social", displayName: "Demo User" });
+      }
+      if (req.url.includes("/xrpc/com.atproto.repo.createRecord")) {
+        if (opts.record401 && req.headers.Authorization === "Bearer access_9") {
+          return cannedResponse(401, { error: "ExpiredToken", message: "Token has expired" });
+        }
+        return cannedResponse(200, { uri: POST_URI, cid: "cid_9" });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    return { client, requests };
+  }
+
+  it("refreshes a stale stored session at connect, then publishes with the fresh token", async () => {
+    const { client, requests } = live();
+    const provider = new BlueskyProvider({
+      http: client,
+      credentials: {
+        accessToken: "access_9",
+        refreshToken: "refresh_9",
+        accountId: DID,
+        // Past the short trust window: the stored JWT may already be dead.
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    const conn = await provider.connect();
+    expect(conn.ok).toBe(true);
+    const res = await provider.publish(postInput("t-stale"));
+    expect(res.ok).toBe(true);
+    expect(res.externalId).toBe(POST_URI);
+    const refreshes = requests.filter((r) => r.url.includes("com.atproto.server.refreshSession"));
+    expect(refreshes).toHaveLength(1);
+    const record = requests.find((r) => r.url.includes("com.atproto.repo.createRecord"));
+    expect(record?.headers.Authorization).toBe("Bearer access_new");
+  });
+
+  it("retries publish once after a 401 from createRecord (short-lived JWT)", async () => {
+    const { client, requests } = liveStaleToken({ record401: true });
+    const provider = new BlueskyProvider({
+      http: client,
+      credentials: {
+        accessToken: "access_9",
+        refreshToken: "refresh_9",
+        accountId: DID,
+        // Fresh-looking by our clock — the PDS still rejects it.
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    const conn = await provider.connect();
+    expect(conn.ok).toBe(true);
+    const res = await provider.publish(postInput("t-401"));
+    expect(res.ok).toBe(true);
+    expect(res.externalId).toBe(POST_URI);
+    const records = requests.filter((r) => r.url.includes("com.atproto.repo.createRecord"));
+    expect(records).toHaveLength(2);
+    expect(records[0].headers.Authorization).toBe("Bearer access_9");
+    expect(records[1].headers.Authorization).toBe("Bearer access_new");
+    const refreshes = requests.filter((r) => r.url.includes("com.atproto.server.refreshSession"));
+    expect(refreshes).toHaveLength(1);
+  });
+
+  it("retries connect after a 401 from getProfile (short-lived JWT)", async () => {
+    const { client, requests } = liveStaleToken({ profile401: true });
+    const provider = new BlueskyProvider({
+      http: client,
+      credentials: {
+        accessToken: "access_9",
+        refreshToken: "refresh_9",
+        accountId: DID,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    const conn = await provider.connect();
+    expect(conn.ok).toBe(true);
+    expect(conn.accountId).toBe(DID);
+    const profiles = requests.filter((r) => r.url.includes("app.bsky.actor.getProfile"));
+    expect(profiles).toHaveLength(2);
+    expect(requests.filter((r) => r.url.includes("com.atproto.server.refreshSession"))).toHaveLength(1);
+  });
+
+  it("refresh failure during publish surfaces needsReconnect, never a demo success", async () => {
+    const { client, requests } = liveStaleToken({ record401: true, refresh401: true });
+    const provider = new BlueskyProvider({
+      http: client,
+      credentials: {
+        accessToken: "access_9",
+        refreshToken: "refresh_9",
+        accountId: DID,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    await provider.connect();
+    const res = await provider.publish(postInput("t-reffail"));
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("auth");
+    expect(res.externalId).toBeUndefined();
+    expect(provider.needsReconnect).toBe(true);
+    // Only the failed first attempt — no retry with a token we don't have.
+    expect(requests.filter((r) => r.url.includes("com.atproto.repo.createRecord"))).toHaveLength(1);
+  });
+
+  it("expired token with no refresh token fails publish as auth (reconnect needed)", async () => {
+    const { client } = live();
+    const provider = new BlueskyProvider({
+      http: client,
+      credentials: {
+        accessToken: "access_9",
+        accountId: DID,
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+      sleep: async () => {},
+    });
+    const conn = await provider.connect();
+    expect(conn.ok).toBe(true);
+    const res = await provider.publish(postInput("t-norefresh"));
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("auth");
+    expect(provider.needsReconnect).toBe(true);
+  });
+
   it("connects with an app password via createSession, then resolves the profile", async () => {
     const { client, requests } = live();
     const provider = new BlueskyProvider({
