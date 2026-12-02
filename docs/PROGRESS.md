@@ -2046,6 +2046,32 @@ stays as the second, honestly-labelled paid option.
   credentials); `pnpm typecheck` passes for providers; remote
   main head f65c850 (harness commits 50076a7, f65c850).
 
+- **Worker side — 10-platform live connect (2026-12-02, branch
+  `connect-worker-10-platforms`, NOT merged, NOT redeployed).**
+  `backend/workers/scheduler/src/platformOAuth.ts` mirrors
+  `youtubeOAuth.ts`: `POST /oauth/:platform/callback` for the 6 OAuth
+  platforms (Tumblr, Pinterest, VK, Vimeo, Google Business, Threads
+  — code exchange at each platform's CURRENT official token endpoint,
+  verified 2026-12-02, account verified via the profile endpoint,
+  tokens stored server-side) and `POST /oauth/:platform/verify` for
+  the 5 token platforms (Telegram `getMe`, Bluesky `createSession`,
+  Mastodon `verify_credentials`, Vimeo `/me` with a personal access
+  token, WooCommerce `system_status`). New migration
+  `0009_platform_oauth_tokens.sql` (one generic table, RLS on, NO
+  policies — service role only; apply in the Supabase dashboard SQL
+  editor, never from this VM). `buildRegistry` now wires all 10
+  platforms (due-peek first, per-platform connect only when due, a
+  platform that cannot connect stays unregistered so its targets stay
+  pending); YouTube wiring unchanged. Bluesky always refreshes its
+  short-lived JWT before connect; a failed refresh means "reconnect
+  needed", never failed. Rotated refresh tokens (Tumblr, Pinterest,
+  Bluesky) are persisted back to storage (new `currentCredentials`
+  getter on `BaseProvider`). Reddit: NO flow built (no new Data API
+  keys since 2026-10-31). **All tests mocked — no live platform or
+  Supabase call was ever made; no Worker was redeployed.** Scheduler
+  tests 94/94, typecheck passes. Worker secrets are listed in
+  `backend/workers/scheduler/README.md` (names only).
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
