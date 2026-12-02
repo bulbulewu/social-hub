@@ -81,6 +81,30 @@ export {
   matchMentions,
   validateMonitor,
 } from "./listening";
+export {
+  COMPETITOR_PLATFORMS,
+  buildComparisonRows,
+  buildCompetitor,
+  competitorStatsAvailability,
+  effectiveStats,
+  isCompetitorPlatform,
+  parseYouTubeChannelListResponse,
+  removeCompetitor,
+  validateCompetitor,
+} from "./competitors";
+export type {
+  ComparisonRow,
+  Competitor,
+  CompetitorInput,
+  CompetitorPlatform,
+  CompetitorStats,
+  CompetitorStatsAvailability,
+  CompetitorStatsSource,
+  CompetitorValidationError,
+  OwnStats,
+  ParseYouTubeChannelError,
+  YouTubeChannelStats,
+} from "./competitors";
 export type {
   ListeningPlatform,
   ListeningSource,

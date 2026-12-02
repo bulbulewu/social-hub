@@ -17,11 +17,17 @@ import { useMemo, useState } from "react";
 import { answerQuestion, engagementOf, runQuery } from "@social-hub/ai";
 import {
   aggregateMetrics,
+  buildComparisonRows,
   buildHeatmap,
+  COMPETITOR_PLATFORMS,
   listeningAvailability,
   matchMentions,
   metricsToCsv,
+  removeCompetitor,
+  validateCompetitor,
   validateMonitor,
+  type Competitor,
+  type CompetitorInput,
   type KeywordMonitor,
   type Mention,
   type MetricPlatform,
@@ -31,6 +37,12 @@ import { useSettings } from "../lib/settings";
 import { aiErrorMessage, useAi } from "../lib/ai";
 import { useAuth } from "../lib/auth";
 import { getAnalyticsRows } from "../lib/analytics";
+import {
+  browserStorage,
+  createCompetitorToStore,
+  loadCompetitors,
+  saveCompetitors,
+} from "../lib/competitors";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { Card, EmptyState } from "../components/ui";
 
@@ -94,6 +106,246 @@ function downloadFile(filename: string, text: string, mime: string): void {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// Competitor benchmarking section (Phase 9 follow-up). The list is
+// stored per workspace in localStorage (lib/competitors.ts); the
+// shape matches the future Supabase `competitors` table. YouTube
+// competitors show DEMO stats from a mocked channels.list response
+// (labelled demo); other platforms are manual-entry only. Live
+// YouTube stats need the metrics Worker + the user's own Google key
+// — the web app never calls YouTube directly, and no key lives here.
+function CompetitorsSection({
+  workspaceId,
+  ownPosts,
+  ownReach,
+  ownEngagement,
+}: {
+  workspaceId: string;
+  ownPosts: number;
+  ownReach: number;
+  ownEngagement: number;
+}) {
+  const { strings } = useSettings();
+  const t = strings.analytics.competitors;
+  const storage = useMemo(() => browserStorage(), []);
+  const [competitors, setCompetitors] = useState<Competitor[]>(() =>
+    loadCompetitors(storage, workspaceId),
+  );
+  const [name, setName] = useState("");
+  const [platform, setPlatform] = useState<string>("youtube");
+  const [handle, setHandle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [manualFollowers, setManualFollowers] = useState("");
+  const [manualPosts, setManualPosts] = useState("");
+  const [formError, setFormError] = useState("");
+  const [note, setNote] = useState("");
+
+  const rows = useMemo(
+    () =>
+      buildComparisonRows(
+        { followers: null, posts: ownPosts, reach: ownReach, engagement: ownEngagement },
+        competitors,
+      ),
+    [competitors, ownPosts, ownReach, ownEngagement],
+  );
+
+  const parseCount = (raw: string): number | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : NaN;
+  };
+
+  const addCompetitor = () => {
+    const input: CompetitorInput = {
+      name,
+      platform,
+      handle,
+      notes: notes.trim() || undefined,
+      ...(platform === "youtube"
+        ? {}
+        : {
+            manualFollowers: parseCount(manualFollowers),
+            manualPosts: parseCount(manualPosts),
+          }),
+    };
+    const check = validateCompetitor(input);
+    if (!check.ok) {
+      setFormError(
+        check.error === "name_required"
+          ? t.nameRequired
+          : check.error === "handle_required"
+            ? t.handleRequired
+            : check.error === "followers_invalid"
+              ? t.followersInvalid
+              : t.postsInvalid,
+      );
+      return;
+    }
+    const next = [...competitors, createCompetitorToStore(input, workspaceId)];
+    setCompetitors(next);
+    saveCompetitors(storage, workspaceId, next);
+    setName("");
+    setHandle("");
+    setNotes("");
+    setManualFollowers("");
+    setManualPosts("");
+    setFormError("");
+    setNote(t.added);
+  };
+
+  const removeOne = (id: string) => {
+    const next = removeCompetitor(competitors, id);
+    setCompetitors(next);
+    saveCompetitors(storage, workspaceId, next);
+    setNote(t.removed);
+  };
+
+  const sourceLabel = (source: string): string =>
+    source === "demo"
+      ? t.sourceDemo
+      : source === "manual"
+        ? t.sourceManual
+        : source === "own"
+          ? t.sourceOwn
+          : t.sourceNone;
+
+  const fmt = (n: number | null): string => (n === null ? t.unknown : n.toLocaleString());
+  const fmtSigned = (n: number | null): string =>
+    n === null ? t.unknown : `${n > 0 ? "+" : ""}${n.toLocaleString()}`;
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.title}</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+      <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t.liveNote}</p>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t.namePlaceholder}
+          aria-label={t.name}
+          className="min-w-40 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <select
+          value={platform}
+          onChange={(e) => setPlatform(e.target.value)}
+          aria-label={t.platform}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        >
+          {COMPETITOR_PLATFORMS.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <input
+          value={handle}
+          onChange={(e) => setHandle(e.target.value)}
+          placeholder={t.handlePlaceholder}
+          aria-label={t.handle}
+          className="min-w-40 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <input
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder={t.notesPlaceholder}
+          aria-label={t.notes}
+          className="min-w-40 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        {platform !== "youtube" && (
+          <>
+            <input
+              value={manualFollowers}
+              onChange={(e) => setManualFollowers(e.target.value)}
+              placeholder={t.manualFollowers}
+              aria-label={t.manualFollowers}
+              inputMode="numeric"
+              className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <input
+              value={manualPosts}
+              onChange={(e) => setManualPosts(e.target.value)}
+              placeholder={t.manualPosts}
+              aria-label={t.manualPosts}
+              inputMode="numeric"
+              className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </>
+        )}
+        <button
+          type="button"
+          onClick={addCompetitor}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          {t.add}
+        </button>
+      </div>
+      {formError && (
+        <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+          {formError}
+        </p>
+      )}
+      {note && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{note}</p>}
+
+      {competitors.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{t.noCompetitors}</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-96 text-sm">
+            <thead>
+              <tr className="text-left text-slate-500 dark:text-slate-400">
+                <th className="py-1 pr-2">{t.name}</th>
+                <th className="py-1 pr-2">{t.platform}</th>
+                <th className="py-1 pr-2">{t.followers}</th>
+                <th className="py-1 pr-2">{t.posts}</th>
+                <th className="py-1 pr-2">{t.reach}</th>
+                <th className="py-1 pr-2">{t.engagement}</th>
+                <th className="py-1 pr-2">{t.engagementRate}</th>
+                <th className="py-1 pr-2">
+                  {t.followers} {t.vsYou}
+                </th>
+                <th className="py-1 pr-2">{t.source}</th>
+                <th className="py-1" aria-label="actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="py-2 pr-2 font-medium text-slate-800 dark:text-slate-100">
+                    {r.isOwn ? t.you : r.name}
+                  </td>
+                  <td className="py-2 pr-2">{r.platform}</td>
+                  <td className="py-2 pr-2">{fmt(r.followers)}</td>
+                  <td className="py-2 pr-2">{fmt(r.posts)}</td>
+                  <td className="py-2 pr-2">{fmt(r.reach)}</td>
+                  <td className="py-2 pr-2">{fmt(r.engagement)}</td>
+                  <td className="py-2 pr-2">
+                    {r.engagementRate === null ? t.unknown : `${(r.engagementRate * 100).toFixed(1)}%`}
+                  </td>
+                  <td className="py-2 pr-2">{r.isOwn ? t.unknown : fmtSigned(r.followersVsOwn)}</td>
+                  <td className="py-2 pr-2">{sourceLabel(r.statsSource)}</td>
+                  <td className="py-2">
+                    {!r.isOwn && (
+                      <button
+                        type="button"
+                        onClick={() => removeOne(r.id)}
+                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {t.remove}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function AnalyticsPage() {
@@ -267,6 +519,12 @@ export function AnalyticsPage() {
           </div>
         </div>
         <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
+        <CompetitorsSection
+          workspaceId={currentWorkspace?.id ?? "demo"}
+          ownPosts={0}
+          ownReach={0}
+          ownEngagement={0}
+        />
       </div>
     );
   }
@@ -397,6 +655,13 @@ export function AnalyticsPage() {
           )}
         </ul>
       </section>
+
+      <CompetitorsSection
+        workspaceId={currentWorkspace?.id ?? "demo"}
+        ownPosts={rows.length}
+        ownReach={reach}
+        ownEngagement={engagement}
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.listening}</h2>
