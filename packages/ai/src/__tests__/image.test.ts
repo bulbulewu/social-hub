@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   GeminiClient,
   GeminiError,
+  IMAGE_FALLBACK_MODEL,
   IMAGE_MODEL,
   generateContentUrl,
   type AiFetchFn,
@@ -75,6 +76,33 @@ describe("GeminiClient.generateImage", () => {
     });
     const client = new GeminiClient({ apiKey: "k", fetchFn });
     await expect(client.generateImage("a cat")).rejects.toMatchObject({ kind: "empty_response" });
+  });
+
+  it("falls back to the docs' migration model once when the primary model 404s", async () => {
+    const calls: string[] = [];
+    const fetchFn: AiFetchFn = async (url) => {
+      calls.push(url);
+      if (url === generateContentUrl(IMAGE_MODEL)) {
+        return errorRes(404, { error: { code: 404, message: "Model not found", status: "NOT_FOUND" } });
+      }
+      return imageOk();
+    };
+    const client = new GeminiClient({ apiKey: "test-key-123", fetchFn });
+    const res = await client.generateImage("a cat", { aspectRatio: "9:16" });
+    expect(res.model).toBe(IMAGE_FALLBACK_MODEL);
+    expect(res.dataUrl).toBe(`data:image/png;base64,${IMAGE_B64}`);
+    expect(calls).toEqual([generateContentUrl(IMAGE_MODEL), generateContentUrl(IMAGE_FALLBACK_MODEL)]);
+  });
+
+  it("surfaces not_found when the fallback model 404s too (no endless retry)", async () => {
+    const calls: string[] = [];
+    const fetchFn: AiFetchFn = async (url) => {
+      calls.push(url);
+      return errorRes(404, { error: { code: 404, message: "Model not found", status: "NOT_FOUND" } });
+    };
+    const client = new GeminiClient({ apiKey: "test-key-123", fetchFn });
+    await expect(client.generateImage("a cat")).rejects.toMatchObject({ kind: "not_found" });
+    expect(calls).toHaveLength(2);
   });
 
   it("maps a 429 to quota (daily when PerDay) and a 401 to auth", async () => {

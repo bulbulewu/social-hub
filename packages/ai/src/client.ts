@@ -23,14 +23,36 @@ export const GEMINI_API_BASE = "https://generativelanguage.googleapis.com";
 export const GEMINI_API_VERSION = "v1beta";
 export const DEFAULT_MODEL = "gemini-3.8-flash";
 export const FALLBACK_MODEL = "gemini-3.5-flash-lite";
-// Image generation (Nano Banana) — verified 2026-11-28 against the
-// Gemini image-generation docs: model `gemini-2.5-flash-image`, same
-// generateContent endpoint, `generationConfig.responseModalities:
-// ["TEXT", "IMAGE"]`, and the image comes back as
-// `candidates[0].content.parts[].inlineData { mimeType, data }`
-// (base64). Model names change often — re-check
-// https://ai.google.dev/gemini-api/docs/models before launch.
+// Image generation (Nano Banana) — re-verified 2026-12-02 against the
+// official docs (https://ai.google.dev/gemini-api/docs/image-generation
+// and https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-image,
+// both crawled 2026-12-02 01:21 UTC):
+//  - Model `gemini-2.5-flash-image` is still the STABLE model code
+//    (only `gemini-2.5-flash-image-preview` is deprecated). It is now
+//    the "legacy" model of the Nano Banana family; Google's recommended
+//    migration path is Nano Banana 2 Lite (`gemini-3.1-flash-lite-image`)
+//    — kept here as IMAGE_FALLBACK_MODEL, used once when the primary
+//    model answers 404 (retired), mirroring the text fallback.
+//  - The docs' current examples use the new Interactions API
+//    (POST /v1beta/interactions, `model` + `input` +
+//    `response_format: { type: "image", aspect_ratio, image_size }`)
+//    for the NEW models (gemini-nano-banana-2.1, gemini-3.1-flash-image,
+//    gemini-3.1-flash-lite-image, gemini-3-pro-image). The legacy model
+//    keeps the generateContent shape below — responseModalities
+//    ["TEXT", "IMAGE"], imageConfig.aspectRatio, image returned as
+//    candidates[0].content.parts[].inlineData { mimeType, data }
+//    (base64). Migrating to the Interactions API is a follow-up: it
+//    needs a live test with a real key (never done from here) and the
+//    new model names are unproven on the free tier.
+//  - Aspect ratios (same ten for the legacy model since its Oct 2025
+//    GA, and for the new models): 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4,
+//    9:16, 16:9, 21:9. This app offers the five social shapes
+//    (1:1, 9:16, 16:9, 4:3, 3:4) — see packages/media imagegen.ts.
+//  - All generated images carry a SynthID watermark. Free tier: no
+//    free image generation for this model (paid $0.039/image) — the
+//    UI must never promise "free" images; the key is still BYOK.
 export const IMAGE_MODEL = "gemini-2.5-flash-image";
+export const IMAGE_FALLBACK_MODEL = "gemini-3.1-flash-lite-image";
 export type ImageAspectRatio = "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
 
 /** Result of a text-to-image call: a data URL the editor can load. */
@@ -467,6 +489,9 @@ export class GeminiClient {
    * so the UI shows "add your key" instead. Quota/auth/server errors
    * surface as GeminiError with the same kinds as text calls, so the
    * UI can show the matching Bangla message (incl. daily-quota).
+   * If the primary model is retired (404), it is tried once more
+   * with the docs' recommended migration model
+   * (gemini-3.1-flash-lite-image) — same request shape.
    */
   async generateImage(
     prompt: string,
@@ -478,23 +503,39 @@ export class GeminiClient {
     if (!prompt.trim()) {
       throw new GeminiError("invalid_response", "Image prompt is empty.");
     }
+    try {
+      return await this.callImageModel(IMAGE_MODEL, prompt.trim(), opts.aspectRatio);
+    } catch (e) {
+      if (e instanceof GeminiError && e.kind === "not_found") {
+        return this.callImageModel(IMAGE_FALLBACK_MODEL, prompt.trim(), opts.aspectRatio);
+      }
+      throw e;
+    }
+  }
+
+  /** One generateContent image call against a single model. */
+  private async callImageModel(
+    model: string,
+    prompt: string,
+    aspectRatio?: ImageAspectRatio,
+  ): Promise<AiImageResult> {
     const generationConfig: Record<string, unknown> = {
       responseModalities: ["TEXT", "IMAGE"],
     };
-    if (opts.aspectRatio) {
-      generationConfig.imageConfig = { aspectRatio: opts.aspectRatio };
+    if (aspectRatio) {
+      generationConfig.imageConfig = { aspectRatio };
     }
     const body: Record<string, unknown> = {
-      contents: [{ parts: [{ text: prompt.trim() }] }],
+      contents: [{ parts: [{ text: prompt }] }],
       generationConfig,
     };
     let res: AiHttpResponse;
     try {
       res = await this.fetchWithTimeout(
-        generateContentUrl(IMAGE_MODEL),
+        generateContentUrl(model),
         {
           method: "POST",
-          headers: { "x-goog-api-key": this.apiKey, "Content-Type": "application/json" },
+          headers: { "x-goog-api-key": this.apiKey as string, "Content-Type": "application/json" },
           body: JSON.stringify(body),
         },
         this.imageTimeoutMs,
@@ -521,7 +562,7 @@ export class GeminiClient {
     return {
       dataUrl: `data:${mimeType};base64,${imagePart.inlineData.data}`,
       mimeType,
-      model: IMAGE_MODEL,
+      model,
       source: "gemini",
     };
   }
