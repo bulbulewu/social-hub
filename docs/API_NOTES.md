@@ -35,6 +35,7 @@
 | VK | VK app client id/secret (OAuth 2.0) | Free; no review — create an app at vk.com/editapp; offline scope = non-expiring token; 50 wall posts/day |
 | Mastodon | App registered on YOUR instance (client id/secret) + instance domain | Free; no review, no fee — every instance is its own API host; tokens do not expire; 500 chars/status, 4 attachments |
 | Vimeo | Vimeo app client id/secret (OAuth 2.0) | Free to call, but upload access needs Vimeo's approval first; video-only, tus resumable upload |
+| WooCommerce | Store URL + Read/Write REST API key (consumer key/secret) | Free; no review — keys from the store admin; NOT a social network, publishes product announcements; no social metrics |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -221,6 +222,17 @@
 - Limits: video-only — one video per post; text-only/image-only posts are rejected with a validation error. Description is guarded at 5,000 characters in the Composer (same guard as YouTube's documented description limit — not a Vimeo API limit). No native scheduling — the Social Hub scheduler publishes at the due time.
 - Metrics: `stats.plays` (reported as both reach and impressions, like YouTube views), likes/comments from `metadata.connections`; shares are 0 (no endpoint).
 - Sources: official docs https://developer.vimeo.com (API 3.4 reference, upload guide "Working with Video Uploads") via the endpoint table at https://www.bollardai.com/resources/vimeo + https://help.vimeo.com/hc/en-us/articles/12427702539665-How-to-upload-videos-from-a-server (checked 2026-12-02).
+
+## WooCommerce — WooCommerce REST API v3 (a store, NOT a social network)
+
+- **Commerce announcement target, not a social post:** publishing creates (or updates) a PRODUCT in the user's own store. The post's first line is the product name, the rest is the description; attached images become the product images. It never posts to a feed.
+- Host: `{store}/wp-json/wc/v3` — every store is its own API host; the store URL is configurable and is NEVER hardcoded.
+- Endpoints: `GET /products?per_page=1&status=publish` (connectivity/credential check at connect time — WooCommerce has no "who am I" endpoint, so the store host is the account identity), `POST /products` (`{name, type: "simple", status: "publish", description, images: [{src, alt}]}` → 201 `{id, permalink, …}`; `status: "publish"` makes the product live in the store immediately; type is always `simple` — variable/grouped/external are out of scope), `PUT /products/{id}` (update an existing product — only when a product id is configured), `GET /products/{id}` (one product).
+- Auth: HTTP Basic over HTTPS with the consumer key + secret (`Authorization: Basic base64(ck:cs)`); keys are generated in WooCommerce → Settings → Advanced → REST API with Read/Write permissions. There is NO OAuth flow — `beginOAuth()` returns null and the Settings card shows the key steps. Keys do not expire and there is no refresh endpoint.
+- Product fields (per the docs): `name`, `type` (simple | grouped | external | variable, default simple), `status` (draft | pending | private | publish, default publish), `description`, `short_description`, `regular_price` (string), `images` (`[{id | src, name, alt}]`), `total_sales` / `average_rating` / `rating_count` (read-only).
+- Metrics: WooCommerce exposes NO social/reach metrics — `getMetrics()` returns zeros, never invented numbers. Sales and ratings live in the store dashboard.
+- Limits: products have no video field — a post with a video is rejected with a validation error. Description is guarded at 5,000 characters in the Composer. No native scheduling — the Social Hub scheduler publishes at the due time.
+- Sources: official docs https://developer.woocommerce.com/docs/apis/rest-api/v3/products/ (current docs; older reference https://woocommerce.github.io/woocommerce-rest-api-docs/) — fetched 2026-12-02.
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

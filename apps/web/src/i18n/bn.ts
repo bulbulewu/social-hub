@@ -706,6 +706,11 @@ export const bn = {
         "অ্যাপ সেটিংসে upload access-এর অনুমোদন চান — অনুমোদন না পেলে API আপলোড নেবে না (কয়েক দিন লাগতে পারে)।",
         "OAuth 2.0-এ public + private + upload + edit + stats স্কোপ নিন; Client ID/Secret Worker secret-এ বসান — শুধু ভিডিও পোস্ট হয় (এক পোস্টে ১টি ভিডিও), আপলোড tus resumable প্রোটোকলে।",
       ],
+      woocommerce: [
+        "এটি সোশ্যাল নেটওয়ার্ক নয় — দোকানের প্রোডাক্ট ঘোষণা: পোস্টের প্রথম লাইন প্রোডাক্টের নাম, বাকিটা বিবরণ।",
+        "WooCommerce → Settings → Advanced → REST API থেকে Read/Write কী বানান (Consumer Key/Secret পাবেন)।",
+        "দোকানের URL + Key/Secret Worker secret-এ বসান (HTTPS-এ Basic auth) — নতুন প্রোডাক্ট বানায়, বা product id দিলে পুরোনো প্রোডাক্ট আপডেট করে; ভিডিও দেওয়া যায় না।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

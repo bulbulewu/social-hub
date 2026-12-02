@@ -268,6 +268,7 @@ describe("Bluesky registry + access", () => {
       "vk",
       "mastodon",
       "vimeo",
+      "woocommerce",
     ]);
     const p = registry.get("bluesky") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

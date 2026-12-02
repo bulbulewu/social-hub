@@ -161,6 +161,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free to call, but your app needs Vimeo's upload-access approval before the API accepts uploads (request it in the app settings — approval can take a few days). Uploads use the tus resumable protocol; the video_files scope (direct file links, Professional+ plan) is not requested. Video-only: one video per post, no text/image posts.",
   },
+  woocommerce: {
+    id: "woocommerce",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["read/write REST API key (Basic auth, no OAuth scopes)"],
+    setupPortal: "Your own WooCommerce store — WooCommerce → Settings → Advanced → REST API",
+    gateNote:
+      "Free — and NOT a social network: this target publishes product announcements to your own WooCommerce store (a new product, or an update when a product id is configured). Needs a Read/Write REST API key (consumer key/secret, Basic auth over HTTPS). No social metrics exist — sales and ratings live in the store dashboard.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

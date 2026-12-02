@@ -148,6 +148,12 @@ export {
   VIMEO_ACCEPT,
   VIMEO_DESCRIPTION_LIMIT,
 } from "./vimeo";
+export { WooCommerceProvider } from "./woocommerce";
+export type { WooCommerceProviderOptions } from "./woocommerce";
+export {
+  WOOCOMMERCE_API_PATH,
+  WOOCOMMERCE_TEXT_LIMIT,
+} from "./woocommerce";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

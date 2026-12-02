@@ -788,6 +788,66 @@ function vimeoRules(): FixtureRule[] {
   ];
 }
 
+function woocommerceRules(): FixtureRule[] {
+  return [
+    rule(
+      // Single product read (before the list rule — both are GETs on
+      // /products, the single one carries an id segment).
+      (u, m) => m === "GET" && /\/products\/\d+/.test(u),
+      () =>
+        cannedResponse(200, {
+          id: 101,
+          name: "Demo Product",
+          permalink: "https://demo.store/product/demo-product/",
+          status: "publish",
+          total_sales: 0,
+          average_rating: "0.00",
+          rating_count: 0,
+        }),
+    ),
+    rule(
+      (u, m) => m === "GET" && u.includes("/products"),
+      () =>
+        cannedResponse(200, [
+          {
+            id: 101,
+            name: "Demo Product",
+            permalink: "https://demo.store/product/demo-product/",
+            status: "publish",
+          },
+        ]),
+    ),
+    rule(
+      (u, m) => m === "PUT" && /\/products\/\d+/.test(u),
+      (_u, body) => {
+        const parsed = body ? (JSON.parse(body) as { name?: string }) : {};
+        return cannedResponse(200, {
+          id: 101,
+          name: parsed.name ?? "Demo Product",
+          permalink: "https://demo.store/product/demo-product/",
+          status: "publish",
+          total_sales: 0,
+        });
+      },
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/products"),
+      (_u, body) => {
+        const parsed = body ? (JSON.parse(body) as { name?: string }) : {};
+        return cannedResponse(201, {
+          id: 101,
+          name: parsed.name ?? "Demo Product",
+          permalink: "https://demo.store/product/demo-product/",
+          status: "publish",
+          total_sales: 0,
+          average_rating: "0.00",
+          rating_count: 0,
+        });
+      },
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -805,6 +865,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   vk: vkRules(),
   mastodon: mastodonRules(),
   vimeo: vimeoRules(),
+  woocommerce: woocommerceRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

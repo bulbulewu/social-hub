@@ -287,6 +287,7 @@ describe("VK registry + access", () => {
       "vk",
       "mastodon",
       "vimeo",
+      "woocommerce",
     ]);
     const p = registry.get("vk") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

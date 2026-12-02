@@ -82,6 +82,21 @@ export interface ProviderCredentials {
    *  federated — every instance is its own API host, so there is no
    *  single default; when unset, live mode refuses to connect. */
   instance?: string;
+  /** WooCommerce only: the store's base URL, e.g.
+   *  "https://yourstore.com" (no trailing slash). Every store is its
+   *  own API host, so there is no default; when unset, live mode
+   *  refuses to connect. */
+  storeUrl?: string;
+  /** WooCommerce only: the REST API consumer key (ck_…) from
+   *  WooCommerce → Settings → Advanced → REST API. Basic auth over
+   *  HTTPS, server-side only. */
+  consumerKey?: string;
+  /** WooCommerce only: the REST API consumer secret (cs_…). */
+  consumerSecret?: string;
+  /** WooCommerce only: an existing product id to UPDATE instead of
+   *  creating a new product (a "product update" announcement). When
+   *  unset, every publish creates a new product. */
+  productId?: string;
 }
 
 export interface BaseProviderOptions {

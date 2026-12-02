@@ -292,6 +292,7 @@ describe("Tumblr registry + access", () => {
       "vk",
       "mastodon",
       "vimeo",
+      "woocommerce",
     ]);
     const p = registry.get("tumblr") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

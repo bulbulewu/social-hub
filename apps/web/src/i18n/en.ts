@@ -708,6 +708,11 @@ export const en: Strings = {
         "Request upload access approval in the app settings — the API refuses uploads until Vimeo approves it (can take a few days).",
         "Request the public + private + upload + edit + stats scopes in OAuth 2.0; put the Client ID/Secret in Worker secrets — video-only (one video per post), uploads use the tus resumable protocol.",
       ],
+      woocommerce: [
+        "This is NOT a social network — a store product announcement: the post's first line is the product name, the rest is the description.",
+        "In WooCommerce → Settings → Advanced → REST API, create a Read/Write key (you get a Consumer Key/Secret).",
+        "Put the store URL + Key/Secret in Worker secrets (Basic auth over HTTPS) — it creates a new product, or updates an existing one when a product id is configured; no video.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",
