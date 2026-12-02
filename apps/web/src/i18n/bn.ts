@@ -676,6 +676,11 @@ export const bn = {
         "শুধু আগে অনুমোদিত অ্যাপ (১২ জানুয়ারি ২০২৭-এর মধ্যে রেজিস্টার করা) ২০২৭ সালের মার্চ পর্যন্ত পোস্ট করতে পারবে।",
         "নতুন Reddit অ্যাপের পথ Devvit (Developer Platform) — এই অ্যাডাপ্টার শুধু পুরোনো অনুমোদিত অ্যাপের জন্য।",
       ],
+      google_business: [
+        "Google Cloud-এ প্রজেক্ট বানিয়ে Google Business Profile API-এর access চান — API-টি কনসোলে দেখা যায় শুধু Google অনুমোদন দিলে।",
+        "OAuth consent screen-এ business.manage স্কোপ দিয়ে Client ID বানান।",
+        "Client ID/Secret Worker secret-এ বসান — পোস্ট যাবে আপনার ব্যবসার প্রথম লোকেশনে (বা ঠিক করা লোকেশনে); ছবি পাবলিক URL হতে হবে।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

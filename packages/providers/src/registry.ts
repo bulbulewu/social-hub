@@ -4,8 +4,9 @@
 // Two registries:
 //  - createDefaultRegistry() — MockProvider for every platform (tests,
 //    scheduler dry-runs). No real API is ever called.
-//  - createRealRegistry() — the ten REAL adapters (Facebook, Instagram,
-//    YouTube, X, LinkedIn, TikTok, Pinterest, Threads, Bluesky, Reddit).
+//  - createRealRegistry() — the eleven REAL adapters (Facebook, Instagram,
+//    YouTube, X, LinkedIn, TikTok, Pinterest, Threads, Bluesky, Reddit,
+//    Google Business).
 //    With no credentials they run in
 //    DEMO mode: recorded fixtures only, labelled "ডেমো মোড" in the UI.
 //    Pass credentials (server-side only) to go live per platform.
@@ -23,6 +24,7 @@ import { PinterestProvider } from "./pinterest";
 import { ThreadsProvider } from "./threads";
 import { BlueskyProvider } from "./bluesky";
 import { RedditProvider } from "./reddit";
+import { GoogleBusinessProvider } from "./googleBusiness";
 import type { BaseProviderOptions } from "./base";
 
 export class ProviderRegistry {
@@ -76,7 +78,7 @@ export interface RealRegistryOptions {
   tiktokAudited?: boolean;
 }
 
-/** A registry with the ten REAL adapters. Demo mode by default (no
+/** A registry with the eleven REAL adapters. Demo mode by default (no
  *  credentials): fixtures only, never a live platform call. */
 export function createRealRegistry(
   options: RealRegistryOptions = {},
@@ -99,5 +101,6 @@ export function createRealRegistry(
   registry.register(new ThreadsProvider(per.threads ?? {}));
   registry.register(new BlueskyProvider(per.bluesky ?? {}));
   registry.register(new RedditProvider(per.reddit ?? {}));
+  registry.register(new GoogleBusinessProvider(per.google_business ?? {}));
   return registry;
 }

@@ -90,6 +90,17 @@ export {
   REDDIT_TEXT_LIMIT,
   REDDIT_DEFAULT_USER_AGENT,
 } from "./reddit";
+export { GoogleBusinessProvider } from "./googleBusiness";
+export type { GoogleBusinessProviderOptions } from "./googleBusiness";
+export {
+  GBP_API_BASE,
+  GBP_ACCOUNT_MGMT_BASE,
+  GBP_BUSINESS_INFO_BASE,
+  GBP_OAUTH_URL,
+  GBP_TOKEN_URL,
+  GBP_SCOPES,
+  GBP_TEXT_LIMIT,
+} from "./googleBusiness";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

@@ -262,6 +262,7 @@ describe("Bluesky registry + access", () => {
       "threads",
       "bluesky",
       "reddit",
+      "google_business",
     ]);
     const p = registry.get("bluesky") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

@@ -436,6 +436,54 @@ function redditRules(): FixtureRule[] {
   ];
 }
 
+function googleBusinessRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "GET" && u.includes("mybusinessaccountmanagement.googleapis.com") && u.includes("/accounts"),
+      () =>
+        cannedResponse(200, {
+          accounts: [{ name: "accounts/demo_account_1" }],
+        }),
+    ),
+    rule(
+      // Single-location read: /locations/{id}?readMask=… (before the list rule).
+      (u, m) =>
+        m === "GET" &&
+        u.includes("mybusinessbusinessinformation.googleapis.com") &&
+        /\/locations\/[^?]+\?/.test(u),
+      () =>
+        cannedResponse(200, {
+          name: "accounts/demo_account_1/locations/demo_location_1",
+          title: "Demo Business",
+        }),
+    ),
+    rule(
+      (u, m) =>
+        m === "GET" &&
+        u.includes("mybusinessbusinessinformation.googleapis.com") &&
+        u.includes("/locations?"),
+      () =>
+        cannedResponse(200, {
+          locations: [
+            {
+              name: "accounts/demo_account_1/locations/demo_location_1",
+              title: "Demo Business",
+            },
+          ],
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("mybusiness.googleapis.com/v4/") && u.includes("/localPosts"),
+      () =>
+        cannedResponse(200, {
+          name: "accounts/demo_account_1/locations/demo_location_1/localPosts/demo_gbp_post_1",
+          state: "LIVE",
+          searchUrl: "https://example.invalid/demo-post",
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -447,6 +495,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   threads: threadsRules(),
   bluesky: blueskyRules(),
   reddit: redditRules(),
+  google_business: googleBusinessRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

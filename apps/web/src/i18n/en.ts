@@ -678,6 +678,11 @@ export const en: Strings = {
         "Only an already-approved app (registered by 12 Jan 2027) can still post until March 2027.",
         "For a new Reddit app use Devvit (the Developer Platform) — this adapter is only for previously approved apps.",
       ],
+      google_business: [
+        "In Google Cloud, create a project and request Google Business Profile API access — the API only appears in the console after Google approves it.",
+        "Create an OAuth Client ID with the business.manage scope on the consent screen.",
+        "Put the Client ID/Secret in Worker secrets — posts go to your business's first location (or the configured location); photos must be at public URLs.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

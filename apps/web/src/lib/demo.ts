@@ -111,6 +111,7 @@ export const DEMO_PLATFORMS = [
   "threads",
   "bluesky",
   "reddit",
+  "google_business",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -126,6 +127,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   threads: "Threads",
   bluesky: "Bluesky",
   reddit: "Reddit",
+  google_business: "Google Business",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

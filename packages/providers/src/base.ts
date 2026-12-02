@@ -60,6 +60,10 @@ export interface ProviderCredentials {
    *  → Privacy and Security → App Passwords) — never the main account
    *  password, server-side only, never in the client. */
   appPassword?: string;
+  /** Google Business Profile only: the location resource name posts go
+   *  to, e.g. "accounts/123/locations/456". When unset, the adapter
+   *  discovers the first account + first location at connect time. */
+  locationName?: string;
 }
 
 export interface BaseProviderOptions {

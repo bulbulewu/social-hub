@@ -213,6 +213,7 @@ describe("Threads registry + access", () => {
       "threads",
       "bluesky",
       "reddit",
+      "google_business",
     ]);
     const p = registry.get("threads") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

@@ -107,6 +107,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "CLOSED to new apps: Reddit stopped accepting new public Data API requests on 31 Oct 2026, and remaining public access ends March 2027. Only an already-approved app (registered by 12 Jan 2027) can still post until then — a new app cannot get a key.",
   },
+  google_business: {
+    id: "google_business",
+    accessLevel: "audit-required",
+    requiresPaidOrAudit: true,
+    scopes: ["https://www.googleapis.com/auth/business.manage"],
+    setupPortal: "Google Cloud Console — your own project, Google Business Profile API access (console.cloud.google.com)",
+    gateNote:
+      "Free, but Google only shows the Google My Business API in the Cloud console after approving the project's API access request (Basic API Access) — request access first, then connect with business.manage. Posts go to one business location (the first found, or the location you configure); photos must be at public URLs.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

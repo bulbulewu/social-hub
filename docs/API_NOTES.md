@@ -29,6 +29,7 @@
 | Threads | Meta app with the "Access the Threads API" use case | Free; App Review for public users, Development mode works for testers |
 | Bluesky | Own Bluesky account + app password (no developer app) | Free; no review, no OAuth registration for your own account |
 | Reddit | Reddit app client id/secret (ONLY if already approved) | NEW public Data API access closed 31 Oct 2026; ends March 2027 |
+| Google Business | Google Cloud project + OAuth Client ID/Secret, `business.manage` scope | Free, but Google must approve the project's API access request first (Basic API Access); no per-post metrics endpoint |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -150,6 +151,18 @@
 - OAuth: authorize `https://www.reddit.com/api/v1/authorize` (`client_id`, `response_type=code`, `state`, `redirect_uri`, `duration=permanent`, `scope=identity,submit,read`); token exchange + refresh `POST /api/v1/access_token`, Basic auth (`client_id:client_secret`), form-encoded `grant_type=authorization_code` / `refresh_token`. Access token ~1h; `duration=permanent` issues a refresh token. Rate limit: 100 queries/min per OAuth client ID.
 - Limits: title 300 chars; selftext 40,000 chars; one image per image post; video posts need a poster image; new/low-karma accounts may hit a captcha gate the API cannot pass. No native scheduling — the Social Hub scheduler publishes at the due time.
 - Sources: Reddit Data API docs (developers.reddit.com, reddit.com/dev/api) via 2026 guides (subscraper.dev, agskills.dev, acdc-digital EAC spec, reddit-mcp api.md) + the closure timeline from Reddit's 2026-09-30 r/redditdev announcement via dev.to, socket.dev, multilogin.com, reddireach.com, redditapis.com — all checked 2026-12-02.
+
+## Google Business Profile — Google Business Profile APIs (v4 local posts)
+
+- Hosts (the API is federated — three different base URLs): `mybusiness.googleapis.com/v4` (local posts), `mybusinessaccountmanagement.googleapis.com/v1` (accounts), `mybusinessbusinessinformation.googleapis.com/v1` (locations). Do NOT use `maps.googleapis.com` — that is the Maps/Places API, not the posting API.
+- Endpoints: `GET /v1/accounts` (list accounts → `accounts/{id}`), `GET /v1/accounts/{accountId}/locations?readMask=name,title&pageSize=100` (`readMask` is REQUIRED on locations.list), `GET /v1/{locationName}?readMask=name,title` (one location), `POST /v4/{locationName}/localPosts` (`{languageCode, topicType: "STANDARD", summary ≤1500, media: [{mediaFormat: "PHOTO", sourceUrl}], scheduledTime?}` — media takes `sourceUrl` only, the photo must be at a public URL Google can fetch; no media upload endpoint exists). Response: the created LocalPost `{name: "accounts/{a}/locations/{l}/localPosts/{id}", state: PROCESSING|LIVE|SCHEDULED|REJECTED, searchUrl}`.
+- Topic types: `STANDARD` (plain update), `EVENT`/`OFFER` (need an `event` object), `ALERT` (restricted, not always available). Product posts cannot be created via the API. Video posts are not supported — the adapter rejects them with a validation error.
+- Native scheduling: `scheduledTime` (RFC 3339) — the post's state is `SCHEDULED` until then. The adapter sends it when the post's `scheduledAt` is in the future.
+- OAuth: authorize at `https://accounts.google.com/o/oauth2/v2/auth` (`client_id`, `redirect_uri`, `scope`, `response_type=code`, `access_type=offline`, `prompt=consent`); token exchange + refresh `POST https://oauth2.googleapis.com/token` (form-encoded `grant_type=authorization_code` / `refresh_token`).
+- Scope and why: `https://www.googleapis.com/auth/business.manage` (only scope — "Manage your Business Profile on Google").
+- Access: FREE ("available to registered users at no charge") but Google only shows the Google My Business API in the Cloud console AFTER approving the project's API access request (Basic API Access) — flagged `audit-required` for that approval step. The adapter posts to the first location by default (or the configured `locationName`).
+- Metrics: NO per-post metrics endpoint exists (the Business Profile Performance API is location-level only) — `getMetrics()` returns zeros, never invented numbers.
+- Sources: official docs https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts and https://developers.google.com/my-business/content/posts-data (fetched 2026-12-02), plus 2026 guides checked against them (breakreach.com, upload-post.com, outstand.so, easycoexistence.com).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 
