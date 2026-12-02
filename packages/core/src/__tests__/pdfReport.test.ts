@@ -1,0 +1,118 @@
+// PDF report data builder tests — pure, no PDF library involved.
+import { describe, expect, it } from "vitest";
+import { aggregateMetrics, type MetricSnapshot } from "../metrics";
+import {
+  buildPdfReportData,
+  latinSafe,
+  pdfReportFilename,
+  type PdfTopPost,
+} from "../pdfReport";
+
+function snap(overrides: Partial<MetricSnapshot> = {}): MetricSnapshot {
+  return {
+    postId: "p1",
+    externalId: "ext1",
+    platform: "facebook",
+    date: "2026-11-27",
+    hour: 20,
+    reach: 1000,
+    impressions: 1500,
+    likes: 100,
+    comments: 20,
+    shares: 10,
+    fetchedAt: "2026-11-28T02:00:00Z",
+    ...overrides,
+  };
+}
+
+const topPosts: PdfTopPost[] = [
+  { title: "Winter sale is live", platform: "facebook", date: "2026-11-27", reach: 1000, engagement: 130 },
+  { title: "Morning vlog", platform: "instagram", date: "2026-11-26", reach: 500, engagement: 200 },
+];
+
+describe("buildPdfReportData", () => {
+  it("carries totals, per-platform rows, top posts and best hour", () => {
+    const summary = aggregateMetrics([
+      snap({ postId: "p1", platform: "facebook", reach: 1000, likes: 100, comments: 20, shares: 10, hour: 20 }),
+      snap({ postId: "p2", externalId: "ext2", platform: "instagram", reach: 500, likes: 200, comments: 0, shares: 0, hour: 9 }),
+    ]);
+    const data = buildPdfReportData({
+      summary,
+      topPosts,
+      workspaceName: "Test Workspace",
+      periodLabel: "2026-11-26 – 2026-11-27",
+      generatedAt: "2026-12-02T07:00:00Z",
+    });
+    expect(data.brand).toBe("Social Hub");
+    expect(data.workspaceName).toBe("Test Workspace");
+    expect(data.periodLabel).toBe("2026-11-26 – 2026-11-27");
+    expect(data.generatedAt).toBe("2026-12-02T07:00:00Z");
+    expect(data.totals.posts).toBe(2);
+    expect(data.totals.reach).toBe(1500);
+    expect(data.totals.engagement).toBe(330);
+    expect(data.perPlatform).toHaveLength(2);
+    expect(data.perPlatform[0]?.platform).toBe("facebook");
+    expect(data.perPlatform[0]?.posts).toBe(1);
+    expect(data.topPosts).toHaveLength(2);
+    expect(data.topPosts[0]?.title).toBe("Winter sale is live");
+    expect(data.bestHour).toBe(9);
+  });
+
+  it("caps top posts at 5", () => {
+    const summary = aggregateMetrics([snap()]);
+    const many = Array.from({ length: 7 }, (_, i) => ({
+      title: `Post ${i + 1}`,
+      platform: "facebook",
+      date: "2026-11-27",
+      reach: 100,
+      engagement: 10,
+    }));
+    const data = buildPdfReportData({
+      summary,
+      topPosts: many,
+      workspaceName: "W",
+      periodLabel: "2026-11-27",
+    });
+    expect(data.topPosts).toHaveLength(5);
+  });
+
+  it("empty summary yields zero totals, no rows and null best hour", () => {
+    const data = buildPdfReportData({
+      summary: aggregateMetrics([]),
+      topPosts: [],
+      workspaceName: "W",
+      periodLabel: "",
+    });
+    expect(data.totals).toEqual({ posts: 0, reach: 0, engagement: 0, avgEngagementRate: 0 });
+    expect(data.perPlatform).toEqual([]);
+    expect(data.topPosts).toEqual([]);
+    expect(data.bestHour).toBeNull();
+  });
+});
+
+describe("latinSafe", () => {
+  it("leaves Latin text unchanged (em dash is outside Latin-1, so it becomes ?)", () => {
+    expect(latinSafe("Social Hub ? Analytics 2026")).toBe("Social Hub ? Analytics 2026");
+    expect(latinSafe("Social Hub — Analytics 2026")).toBe("Social Hub ? Analytics 2026");
+    expect(latinSafe("Winter sale! 100%")).toBe("Winter sale! 100%");
+  });
+
+  it("replaces non-Latin-1 characters (e.g. Bengali) with ?", () => {
+    expect(latinSafe("মজার ধামাকা")).toBe("???? ??????");
+    expect(latinSafe("Test মজা")).toBe("Test ???");
+  });
+});
+
+describe("pdfReportFilename", () => {
+  it("slugifies the workspace name and stamps the date", () => {
+    expect(pdfReportFilename("Test Workspace", new Date("2026-12-02T07:00:00Z"))).toBe(
+      "social-hub-analytics-test-workspace-20261202.pdf",
+    );
+  });
+
+  it("falls back to a bare name when the workspace name has no Latin characters", () => {
+    expect(pdfReportFilename("মজার ধামাকা", new Date("2026-12-02T07:00:00Z"))).toBe(
+      "social-hub-analytics-20261202.pdf",
+    );
+  });
+});

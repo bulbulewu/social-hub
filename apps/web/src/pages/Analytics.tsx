@@ -7,9 +7,12 @@
 // CSV export, and keyword monitoring (official endpoints only —
 // today YouTube search; other platforms stay paused, never scraped).
 //
-// PDF export: deliberately NOT shipped — no lightweight PDF lib was
-// verified in this build, so CSV is the export (the UI says so).
-// In demo mode the rows are demo rows and the answer is labelled demo.
+// PDF export: one-click branded report via jsPDF (lazy-loaded on
+// click, never in the main bundle — see lib/pdfExport.ts). The data
+// comes from @social-hub/core buildPdfReportData; jsPDF's built-in
+// fonts are Latin-1 only, so Bengali names render as "?" (numbers
+// are always exact). In demo mode the rows are demo rows and the
+// answer is labelled demo.
 import { useMemo, useState } from "react";
 import { answerQuestion, engagementOf, runQuery } from "@social-hub/ai";
 import {
@@ -26,7 +29,9 @@ import {
 } from "@social-hub/core";
 import { useSettings } from "../lib/settings";
 import { aiErrorMessage, useAi } from "../lib/ai";
+import { useAuth } from "../lib/auth";
 import { getAnalyticsRows } from "../lib/analytics";
+import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { Card, EmptyState } from "../components/ui";
 
 interface ChatMsg {
@@ -94,6 +99,7 @@ function downloadFile(filename: string, text: string, mime: string): void {
 export function AnalyticsPage() {
   const { strings } = useSettings();
   const { client } = useAi();
+  const { currentWorkspace } = useAuth();
   const rows = useMemo(() => getAnalyticsRows(), []);
   const snapshots: MetricSnapshot[] = useMemo(
     () =>
@@ -121,11 +127,32 @@ export function AnalyticsPage() {
   const reach = rows.reduce((s, r) => s + r.reach, 0);
   const engagement = rows.reduce((s, r) => s + engagementOf(r), 0);
   const best = runQuery("best_time", rows);
+  const topPosts = useMemo(
+    () =>
+      runQuery("top_posts", rows).data.top as {
+        title: string;
+        platform: string;
+        date: string;
+        reach: number;
+        engagement: number;
+      }[],
+    [rows],
+  );
+  const periodLabel = useMemo(() => {
+    if (rows.length === 0) return "";
+    const dates = rows.map((r) => r.date).sort();
+    const first = dates[0] ?? "";
+    const last = dates[dates.length - 1] ?? "";
+    return first === last ? first : `${first} – ${last}`;
+  }, [rows]);
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [csvNote, setCsvNote] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfNote, setPdfNote] = useState("");
+  const [pdfError, setPdfError] = useState("");
   const [monitors, setMonitors] = useState<KeywordMonitor[]>(loadMonitors);
   const [keyword, setKeyword] = useState("");
   const [monitorPlatform, setMonitorPlatform] = useState<"youtube" | "any">("youtube");
@@ -152,6 +179,48 @@ export function AnalyticsPage() {
   const exportCsv = () => {
     downloadFile("social-hub-metrics.csv", metricsToCsv(snapshots), "text/csv");
     setCsvNote(strings.analytics.exportCsvDone);
+  };
+
+  const exportPdf = async () => {
+    if (pdfBusy || rows.length === 0) return;
+    setPdfBusy(true);
+    setPdfError("");
+    setPdfNote("");
+    try {
+      const labels: PdfLabels = {
+        reportTitle: strings.analytics.pdfReportTitle,
+        workspace: strings.analytics.pdfWorkspace,
+        period: strings.analytics.pdfPeriod,
+        generated: strings.analytics.pdfGenerated,
+        totals: strings.analytics.pdfTotals,
+        perPlatform: strings.analytics.perPlatform,
+        platform: strings.analytics.platform,
+        posts: strings.analytics.posts,
+        reach: strings.analytics.reach,
+        engagement: strings.analytics.engagement,
+        avgEngagementRate: strings.analytics.avgEngagementRate,
+        topPosts: strings.analytics.topPosts,
+        postTitle: strings.analytics.pdfPostTitle,
+        date: strings.analytics.pdfDate,
+        bestTime: strings.analytics.bestTime,
+        bestTimeNone: strings.analytics.pdfBestTimeNone,
+        page: strings.analytics.pdfPage,
+      };
+      await exportPdfReport(
+        {
+          summary,
+          topPosts,
+          workspaceName: currentWorkspace?.name ?? "",
+          periodLabel,
+        },
+        labels,
+      );
+      setPdfNote(strings.analytics.exportPdfDone);
+    } catch {
+      setPdfError(strings.analytics.exportPdfFailed);
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   const addMonitor = () => {
@@ -185,6 +254,17 @@ export function AnalyticsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.analytics.title}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">{strings.analytics.subtitle}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled
+              title={strings.analytics.exportPdfEmpty}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {strings.analytics.exportPdf}
+            </button>
+            <span className="self-center text-xs text-slate-500 dark:text-slate-400">{strings.analytics.exportPdfEmpty}</span>
+          </div>
         </div>
         <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
       </div>
@@ -205,9 +285,20 @@ export function AnalyticsPage() {
           >
             {strings.analytics.exportCsv}
           </button>
-          <span className="self-center text-xs text-slate-500 dark:text-slate-400">{strings.analytics.pdfNote}</span>
+          <button
+            type="button"
+            onClick={() => void exportPdf()}
+            disabled={pdfBusy || rows.length === 0}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {pdfBusy ? strings.analytics.exportPdfGenerating : strings.analytics.exportPdf}
+          </button>
         </div>
         {csvNote && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{csvNote}</p>}
+        {pdfNote && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{pdfNote}</p>}
+        {pdfError && (
+          <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{pdfError}</p>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4">
@@ -292,7 +383,7 @@ export function AnalyticsPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.topPosts}</h2>
         <ul className="mt-3 space-y-2 text-sm">
-          {(runQuery("top_posts", rows).data.top as { title: string; platform: string; date: string; reach: number; engagement: number }[]).map(
+          {topPosts.map(
             (t, i) => (
               <li key={i} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
                 <span className="text-slate-800 dark:text-slate-100">

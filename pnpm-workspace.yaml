@@ -10,3 +10,7 @@ packages:
 # instead of failing the whole install).
 allowBuilds:
   canvas: false
+  # jsPDF 4.x pulls core-js (polyfills only — no native code, and its
+  # install script is not needed at runtime); deny its build the same
+  # way so `pnpm install` does not fail on ERR_PNPM_IGNORED_BUILDS.
+  core-js: false

@@ -71,6 +71,12 @@ export {
 } from "./metrics";
 export type { MetricSnapshot, MetricPlatform, PlatformSummary, MetricsSummary, HeatmapCell } from "./metrics";
 export {
+  buildPdfReportData,
+  latinSafe,
+  pdfReportFilename,
+} from "./pdfReport";
+export type { PdfTopPost, PdfPlatformRow, PdfReportData, BuildPdfReportInput } from "./pdfReport";
+export {
   listeningAvailability,
   matchMentions,
   validateMonitor,
