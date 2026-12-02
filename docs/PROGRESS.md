@@ -1601,6 +1601,58 @@ fixed in one commit (no version bump):
       push. Remote head was still c39d988 at push time — no
       rebase needed; tag v0.2.0 untouched, no Worker touched.
 
+## Competitor benchmarking (2026-12-02)
+
+- [x] **Competitor benchmarking done (2026-12-02, commit 32b1e35).**
+      New "প্রতিযোগী বেঞ্চমার্ক" section on the Analytics page
+      (shown even when there are no analytics rows yet): add a
+      competitor per workspace (name + platform + handle/channel
+      ID + optional notes), remove it, and compare it against
+      your own numbers in a table — followers/subscribers, post
+      count, reach, engagement, engagement rate, followers vs you,
+      and the stats source (demo / manual / none) on every row.
+      Your own row shows posts/reach/engagement from the
+      analytics rows; your own follower count is "—" (the app has
+      no follower count yet).
+      **Code:** `packages/core/src/competitors.ts` (pure:
+      `validateCompetitor`, `buildCompetitor`,
+      `removeCompetitor`, `effectiveStats`,
+      `competitorStatsAvailability`,
+      `parseYouTubeChannelListResponse` — the real
+      `channels.list?part=statistics,snippet` shape, string
+      counts → numbers, hidden subscriber count → null, empty
+      items → `channel_not_found` — and `buildComparisonRows`)
+      + `apps/web/src/lib/competitors.ts` (localStorage store per
+      workspace, same `Competitor` shape a future Supabase
+      `competitors` table will hold; no migration added) +
+      `Analytics.tsx` `CompetitorsSection` + `competitors`
+      strings in `i18n/bn.ts` + `en.ts` together.
+      **Honest status — live vs demo/mocked:** NOTHING here calls
+      a platform live. YouTube competitors show DEMO stats from a
+      mocked channels.list response (deterministic per handle,
+      parsed through the real parser) labelled "ডেমো সংখ্যা";
+      the other 16 platforms are manual-entry only (hand-entered
+      follower/post counts, labelled "হাতে লেখা") because no free
+      public profile endpoint exists for them without auth.
+      Nothing is scraped. **For live YouTube stats the user
+      needs:** the metrics Worker to gain a competitor-stats
+      route calling `channels.list` with `YOUTUBE_API_KEY` (the
+      key already lives in the Worker's env — the web app must
+      never call YouTube directly and never sees a key) plus a
+      Worker redeploy; until then the UI says so plainly.
+      A future Supabase `competitors` table can replace the
+      localStorage store without changing the UI shape.
+- Verification (all run 2026-12-02): core **67/67** (was 49;
+      +18 competitor tests: validation, add/remove, real
+      channels.list shape incl. hidden subs / empty items /
+      garbage, availability, comparison rows); web **19/19**
+      (was 14; +5 competitor storage tests, incl. per-workspace
+      scoping and deterministic demo stats); `pnpm typecheck` passes for core + web (run
+      per-package); web production build passes. Remote head was
+      still 0b077e3 at push time — no rebase needed; tag v0.2.0
+      untouched, no Worker touched, no migration added. Vercel
+      auto-deploys the push.
+
 ## Next
 
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
