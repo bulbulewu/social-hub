@@ -693,6 +693,11 @@ export const en: Strings = {
         "Request the basic + write + offline_access scopes in OAuth 2.0 (offline_access gives a refresh token).",
         "Put the Client ID/Secret in Worker secrets — posts go to your first blog (or the configured blog).",
       ],
+      vk: [
+        "Create your own app at vk.com/editapp (you get a Client ID/Secret).",
+        "Request the wall + photos + video + groups + offline scopes in OAuth 2.0 (offline makes the token non-expiring).",
+        "Put the Client ID/Secret in Worker secrets — posts go to your own wall or a community you admin.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",

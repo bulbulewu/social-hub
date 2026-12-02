@@ -251,9 +251,9 @@ describe("TikTokProvider", () => {
 });
 
 describe("createRealRegistry + PROVIDER_ACCESS", () => {
-  it("registers all thirteen real adapters, all in demo mode by default", async () => {
+  it("registers all fourteen real adapters, all in demo mode by default", async () => {
     const registry = createRealRegistry();
-    expect(registry.ids).toEqual(["facebook", "instagram", "youtube", "tiktok", "x", "linkedin", "pinterest", "threads", "bluesky", "reddit", "google_business", "telegram", "tumblr"]);
+    expect(registry.ids).toEqual(["facebook", "instagram", "youtube", "tiktok", "x", "linkedin", "pinterest", "threads", "bluesky", "reddit", "google_business", "telegram", "tumblr", "vk"]);
     for (const p of registry.list()) {
       expect((p as unknown as { demoMode: boolean }).demoMode).toBe(true);
     }

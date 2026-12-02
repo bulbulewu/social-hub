@@ -44,6 +44,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   google_business: { text: true, image: true, video: false, carousel: false, schedulingNative: true },
   telegram: { text: true, image: true, video: true, carousel: true, schedulingNative: false },
   tumblr: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
+  vk: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
 };
 
 export type MockBehavior =

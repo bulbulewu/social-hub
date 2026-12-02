@@ -114,6 +114,7 @@ export const DEMO_PLATFORMS = [
   "google_business",
   "telegram",
   "tumblr",
+  "vk",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -132,6 +133,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   google_business: "Google Business",
   telegram: "Telegram",
   tumblr: "Tumblr",
+  vk: "VK",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

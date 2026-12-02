@@ -122,6 +122,8 @@ export function errorMessageFromBody(body: unknown, fallback: string): string {
       if (typeof err.message === "string") return err.message;
       if (typeof err.error_description === "string")
         return err.error_description as string;
+      // VK's error shape: {error: {error_code, error_msg}}.
+      if (typeof err.error_msg === "string") return err.error_msg as string;
     }
     if (typeof b.error_description === "string") return b.error_description;
     if (typeof b.message === "string") return b.message;

@@ -120,6 +120,17 @@ export {
   TUMBLR_TEXT_LIMIT,
   TUMBLR_USER_AGENT,
 } from "./tumblr";
+export { VkProvider, buildVkUploadBody } from "./vk";
+export type { VkProviderOptions } from "./vk";
+export {
+  VK_API_BASE,
+  VK_OAUTH_URL,
+  VK_TOKEN_URL,
+  VK_API_VERSION,
+  VK_SCOPES,
+  VK_TEXT_LIMIT,
+  VK_WALL_POSTS_PER_DAY,
+} from "./vk";
 export { BaseProvider, HttpFailure } from "./base";
 export type { BaseProviderOptions, ProviderCredentials } from "./base";
 export {

@@ -73,6 +73,10 @@ export interface ProviderCredentials {
   /** Tumblr only: the blog posts go to (name, hostname, or UUID).
    *  When unset, the adapter uses the first blog from /v2/user/info. */
   blogId?: string;
+  /** VK only: the wall posts go to — a community as a negative id
+   *  ("-123456") or a person as a positive id ("123456"). When unset,
+   *  posts go to the token owner's own wall. */
+  ownerId?: string;
 }
 
 export interface BaseProviderOptions {

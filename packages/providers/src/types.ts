@@ -18,7 +18,8 @@ export type PlatformId =
   | "reddit"
   | "google_business"
   | "telegram"
-  | "tumblr";
+  | "tumblr"
+  | "vk";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -34,6 +35,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "google_business",
   "telegram",
   "tumblr",
+  "vk",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -50,6 +52,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   google_business: "Google Business",
   telegram: "Telegram",
   tumblr: "Tumblr",
+  vk: "VK",
 };
 
 /**
@@ -74,6 +77,7 @@ export const PLATFORM_LIMITS: Record<
   google_business: { text: 1500, note: "post" },
   telegram: { text: 4096, note: "message" },
   tumblr: { text: 5000, note: "post" },
+  vk: { text: 16384, note: "post" },
 };
 
 export interface ProviderCapabilities {

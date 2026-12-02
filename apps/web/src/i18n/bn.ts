@@ -691,6 +691,11 @@ export const bn = {
         "OAuth 2.0-এ basic + write + offline_access স্কোপ নিন (offline_access দিলে রিফ্রেশ টোকেন আসে)।",
         "Client ID/Secret Worker secret-এ বসান — পোস্ট যাবে আপনার প্রথম ব্লগে (বা ঠিক করা ব্লগে)।",
       ],
+      vk: [
+        "vk.com/editapp-এ নিজের অ্যাপ বানান (Client ID/Secret পাবেন)।",
+        "OAuth 2.0-এ wall + photos + video + groups + offline স্কোপ নিন (offline দিলে টোকেনের মেয়াদ শেষ হয় না)।",
+        "Client ID/Secret Worker secret-এ বসান — নিজের ওয়ালে বা আপনার গ্রুপের ওয়ালে পোস্ট যাবে।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",

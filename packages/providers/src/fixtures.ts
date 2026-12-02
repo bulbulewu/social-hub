@@ -591,6 +591,73 @@ function tumblrRules(): FixtureRule[] {
   ];
 }
 
+function vkRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/users.get"),
+      () =>
+        cannedResponse(200, {
+          response: [{ id: 123456, first_name: "Demo", last_name: "User" }],
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/photos.getWallUploadServer"),
+      () =>
+        cannedResponse(200, {
+          response: { upload_url: "https://pu.vk.com/demo-upload", album_id: 1, group_id: 0 },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("pu.vk.com/demo-upload"),
+      () =>
+        cannedResponse(200, { server: 123, photo: "demo-photo-json", hash: "demo-hash" }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/photos.saveWallPhoto"),
+      () => cannedResponse(200, { response: [{ id: 456, owner_id: 123456 }] }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/video.save"),
+      () =>
+        cannedResponse(200, {
+          response: {
+            video_id: 789,
+            owner_id: 123456,
+            upload_url: "https://pu.vk.com/demo-video-upload",
+            title: "demo",
+          },
+        }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("pu.vk.com/demo-video-upload"),
+      () => cannedResponse(200, { size: 1234, video_id: 789 }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/wall.post"),
+      () => cannedResponse(200, { response: { post_id: 999 } }),
+    ),
+    rule(
+      (u, m) => m === "POST" && u.includes("/method/wall.getById"),
+      () =>
+        cannedResponse(200, {
+          response: {
+            count: 1,
+            items: [
+              {
+                id: 999,
+                owner_id: -123456,
+                likes: { count: 12 },
+                comments: { count: 3 },
+                reposts: { count: 2 },
+                views: { count: 150 },
+              },
+            ],
+          },
+        }),
+    ),
+  ];
+}
+
 const RULES: Record<PlatformId, FixtureRule[]> = {
   facebook: facebookRules(),
   instagram: instagramRules(),
@@ -605,6 +672,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   google_business: googleBusinessRules(),
   telegram: telegramRules(),
   tumblr: tumblrRules(),
+  vk: vkRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

@@ -32,6 +32,7 @@
 | Google Business | Google Cloud project + OAuth Client ID/Secret, `business.manage` scope | Free, but Google must approve the project's API access request first (Basic API Access); no per-post metrics endpoint |
 | Telegram | Bot token from @BotFather + channel/chat id (no OAuth, no developer app) | Free; no review — bot must be admin of the channel with Post messages; no post-metrics endpoint |
 | Tumblr | Tumblr app consumer key/secret (OAuth 2.0) | Free; no review — register at tumblr.com/oauth/apps; 250 posts/day/user |
+| VK | VK app client id/secret (OAuth 2.0) | Free; no review — create an app at vk.com/editapp; offline scope = non-expiring token; 50 wall posts/day |
 
 ## Facebook — Meta Graph API v26.0
 
@@ -186,6 +187,16 @@
 - Scopes and why: `basic` (reads), `write` (posts), `offline_access` (refresh token).
 - Limits: 250 posts/day per user, 300 calls/minute per IP (per the guides); the docs state no per-post text limit, so the Composer uses 5,000 characters as a guard. No view/reach counts exist — `getMetrics()` reports likes/reblogs from notes and 0 for reach/impressions/comments.
 - Sources: official docs https://www.tumblr.com/docs/en/api/v2 (official source: github.com/tumblr/docs — api.md, fetched 2026-12-02), plus 2026 guides checked against it (copyprogramming.com Tumblr API guides, PyTumblr2/PyTumblr docs).
+
+## VK (VKontakte) — VK API v5.199
+
+- Host: `https://api.vk.com/method/{method}`. Every call is a form-encoded POST (or GET) with two params ALWAYS included: `access_token` (as a param, not a header) and `v=5.199` (the current API version). Answers are `{response: {...}}` or `{error: {error_code, error_msg}}` — note `error_msg`, not `message`.
+- Endpoints: `users.get` (account: `{response: [{id, first_name, last_name}]}`), `wall.post` (`{owner_id?, from_group?, message, attachments?, publish_date?, guid?}` → `{response: {post_id}}` — a wall post is identified as `{owner_id}_{post_id}`, e.g. `-123456_789`), `wall.getById` (`{posts: ["{owner}_{post}"]}` → `items[0]` with `likes.count`, `comments.count`, `reposts.count`, `views.count` — VK wall posts DO expose views), `photos.getWallUploadServer`, `photos.saveWallPhoto`, `video.save`.
+- Wall post rules: `owner_id` is a community as a NEGATIVE number (`-123`) or a person as a positive one; with `from_group=1` the post goes out on behalf of the community (otherwise it appears as the user's personal post on the community wall). `publish_date` is a Unix timestamp for a scheduled post (must be within 2 weeks) — native scheduling. `guid` is a unique id to prevent duplicate posts (the adapter sends the post id). Limit: no more than 50 wall posts per day (per the VK guides).
+- Photo attachments (3 steps): `photos.getWallUploadServer` (`{group_id}` for a community) → `{response: {upload_url}}` → multipart POST the file (field name `"photo"`) to `upload_url` → `{server, photo, hash}` → `photos.saveWallPhoto` (`{server, photo, hash, group_id?}`) → `{response: [{id, owner_id}]}` → attachment `"photo{owner_id}_{id}"`. Video: `video.save` (`{name?, description?}`) → `{response: {video_id, owner_id, upload_url}}` → multipart POST the file (field name `"video_file"`) to `upload_url` → attachment `"video{owner_id}_{video_id}"`. The adapter fetches the media bytes from the post's media URL server-side and uploads them this way.
+- OAuth 2.0 (Authorization Code flow): authorize `https://oauth.vk.com/authorize` (`client_id`, `redirect_uri`, `scope` comma-delimited, `response_type=code`, `v=5.199`, `display=page`); token `https://oauth.vk.com/access_token` (`client_id`, `client_secret`, `redirect_uri`, `code`) → `{access_token, expires_in, user_id}`. Scopes: `wall` (post), `photos` (photo upload), `video` (video upload), `groups` (community wall), `offline` (the token does NOT expire — there is no refresh endpoint, so the adapter never refreshes; `expires_in: 0` means no expiry). Free; no app review is needed for these scopes.
+- Text limit: 16,384 characters per wall post (per the VK docs/guides); the Composer uses that as the guard.
+- Sources: official docs https://vk.com/dev + https://dev.vk.com (methods reference; vk.com/dev was blocked for direct fetching from this VM, so the method/param list was verified via VK's own docs pages in search results — see the VK API method reference for `wall.post`, `photos.getWallUploadServer`, `photos.saveWallPhoto`, `video.save`, `wall.getById`, `users.get`, fetched 2026-12-02), plus the VK API auth docs (oauth.vk.com/authorize, oauth.vk.com/access_token).
 
 ## Bulk CSV + RSS (no platform credentials needed)
 

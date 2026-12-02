@@ -134,6 +134,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free with your own Tumblr app (consumer key/secret) — register at tumblr.com/oauth/apps, no review. OAuth 2.0 with offline_access gives a refresh token. Limit: 250 posts/day per user; posts go to your first blog (or the configured blog).",
   },
+  vk: {
+    id: "vk",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["wall", "photos", "video", "groups", "offline"],
+    setupPortal: "VK — your own app (vk.com/editapp?act=create)",
+    gateNote:
+      "Free with your own VK app (client id/secret) — register at vk.com/editapp, no review. OAuth 2.0 with the offline scope gives a non-expiring token (no refresh endpoint). Posts go to your own wall or a community you admin (negative owner id); limit 50 wall posts/day.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {
