@@ -195,16 +195,16 @@ function stubFetch(options: StubOptions = {}) {
       return jsonResponse(200, { locations: [{ name: "accounts/111/locations/222" }] });
     }
     // --- Threads ---
-    if (input.includes("graph.threads.net/access_token?grant_type=th_exchange_token")) {
+    if (input.includes("graph.threads.com/access_token?grant_type=th_exchange_token")) {
       return jsonResponse(200, { access_token: "th-long", expires_in: 5184000 });
     }
-    if (input.includes("graph.threads.net/oauth/access_token")) {
+    if (input.includes("graph.threads.com/oauth/access_token")) {
       return jsonResponse(200, { access_token: "th-short", expires_in: 3600 });
     }
     if (input.includes("graph.threads.net/v1.0/me")) {
       return jsonResponse(200, { id: "th_1", username: "alice" });
     }
-    if (input.includes("graph.threads.net/refresh_access_token")) {
+    if (input.includes("graph.threads.com/refresh_access_token")) {
       return jsonResponse(200, { access_token: "th-long-2", expires_in: 5184000 });
     }
     // --- Telegram ---
@@ -401,7 +401,7 @@ describe("handlePlatformOAuthCallback", () => {
     expect(JSON.stringify(res.body)).not.toContain("th-short");
     expect(JSON.stringify(res.body)).not.toContain("th-long");
     const exchange = requests.find((r) =>
-      r.url.includes("graph.threads.net/access_token?grant_type=th_exchange_token"),
+      r.url.includes("graph.threads.com/access_token?grant_type=th_exchange_token"),
     );
     expect(exchange).toBeDefined();
     expect(exchange?.url).toContain("access_token=th-short");

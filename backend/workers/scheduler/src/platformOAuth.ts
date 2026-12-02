@@ -54,16 +54,17 @@
 //             accounts GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts
 //             locations GET https://mybusinessbusinessinformation.googleapis.com/v1/accounts/{id}/locations?readMask=name,title
 //             (Google Business Profile APIs, developers.google.com)
-//   Threads   code exchange POST https://graph.threads.net/oauth/access_token
+//   Threads   code exchange POST https://graph.threads.com/oauth/access_token
 //             (form, client_secret = the THREADS app secret)
-//             long-lived GET https://graph.threads.net/access_token?grant_type=th_exchange_token
+//             long-lived GET https://graph.threads.com/access_token?grant_type=th_exchange_token
 //             profile GET https://graph.threads.net/v1.0/me?fields=id,username
-//             (Meta Threads API docs; short-lived token 1h, long-lived
-//             60d. Authorize host: the adapter uses
-//             threads.net/oauth/authorize; current Meta guides use
-//             threads.com/oauth/authorize — both hosts answer, and the
-//             API host graph.threads.net matches the adapter;
-//             graph.threads.com also works.)
+//             (Meta Threads API docs, "Get Access Tokens", updated
+//             2026-08-12, fetched 2026-12-02: authorize host
+//             https://threads.com/oauth/authorize, token endpoints on
+//             graph.threads.com. The API host graph.threads.net also
+//             works per the official overview, so the v1.0 profile
+//             call keeps it; the OAuth token calls use the .com host
+//             the current docs show.)
 //   Telegram  profile GET https://api.telegram.org/bot<token>/getMe
 //             (core.telegram.org/bots/api, Bot API 10.5)
 //   Bluesky   session POST https://bsky.social/xrpc/com.atproto.server.createSession
@@ -836,8 +837,8 @@ async function exchangeGoogleBusiness(
   };
 }
 
-const THREADS_TOKEN_URL = "https://graph.threads.net/oauth/access_token";
-const THREADS_EXCHANGE_URL = "https://graph.threads.net/access_token";
+const THREADS_TOKEN_URL = "https://graph.threads.com/oauth/access_token";
+const THREADS_EXCHANGE_URL = "https://graph.threads.com/access_token";
 const THREADS_ME_URL = "https://graph.threads.net/v1.0/me?fields=id,username";
 
 async function exchangeThreads(
