@@ -68,8 +68,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Social Hub ${{ github.ref_name }}"
+          # On a tag push the release tag is the tag itself. On
+          # workflow_dispatch github.ref_name is the branch ("main") and
+          # creating a release tagged "main" fails with 403, so dispatch
+          # uploads to the existing v0.2.0 draft release instead.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.0' }}
+          releaseName: "Social Hub ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.0' }}"
           releaseBody: "See release/changelog.json for what changed and what to do."
           releaseDraft: true
           prerelease: false

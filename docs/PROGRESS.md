@@ -2247,6 +2247,24 @@ token-scraping or third-party wrapper integration.
   `apps/desktop/src-tauri/target/` + `gen/` (tauri-build output).
   Re-dispatched `release-desktop.yml` after this commit — run ID
   and per-OS outcomes in the workstream report.
+- **Run 46929377790 FAILED (head 001a514 — the 6 Rust errors are
+  FIXED):** Linux compiled + bundled + **signed** (`.sig` files for
+  .deb/.rpm/.AppImage/.tar.gz — the `TAURI_SIGNING_*` secrets WORK)
+  but tauri-action then failed creating a draft release tagged
+  `main` (`workflow_dispatch` → `github.ref_name` = `main`):
+  `403 Resource not accessible by integration`. The token CAN
+  create releases — run 46921899749 (tag push) created the v0.2.0
+  draft — so the `main` tag itself is the problem. Windows failed
+  earlier at bundling: `Couldn't find a .ico icon` — `bundle.icon`
+  listed only `icons/icon.png`, and the bundler only looks at the
+  listed files. macOS never ran: queued ~15 min, then cancelled
+  with no steps (cause unknown, possibly cancelled externally).
+- **Fix round 2b (2026-12-02):** `tauri.conf.json` `bundle.icon`
+  is now the standard 5-file list (`32x32.png`, `128x128.png`,
+  `128x128@2x.png`, `icon.icns`, `icon.ico`); `release-desktop.yml`
+  uses tag `v0.2.0` (existing draft release) on `workflow_dispatch`
+  instead of `main`. `cargo check` still passes. Re-dispatched —
+  run ID and per-OS outcomes in the workstream report.
 
 ## Next
 
