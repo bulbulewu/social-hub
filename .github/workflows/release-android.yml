@@ -18,6 +18,9 @@
 # works but push notifications are disabled (see docs/PROGRESS.md).
 name: Release Android
 
+permissions:
+  contents: write
+
 on:
   push:
     tags:
