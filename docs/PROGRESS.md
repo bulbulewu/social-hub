@@ -2191,6 +2191,16 @@ token-scraping or third-party wrapper integration.
   placeholder was replaced with `bulbulewu`.
 - **Run:** dispatched via `workflow_dispatch` (run ID in the
   workstream report); per-OS outcomes recorded there.
+- **Run 46922976517 FAILED (Linux + Windows; macOS cancelled
+  without starting):** the web build now succeeds (both the new
+  workflow step AND `beforeBuildCommand` build `apps/web/dist`),
+  but Tauri still reported "Unable to find your web assets".
+  Real cause: `frontendDist` in Tauri 2 is relative to the
+  `src-tauri` dir, so `../../apps/web/dist` resolved to
+  `apps/apps/web/dist` (does not exist). Fixed to
+  `../../../apps/web/dist` (verified: resolves to
+  `apps/web/dist/index.html`). Retry dispatched after this fix —
+  run ID + outcomes in the workstream report.
 
 ## Next
 
