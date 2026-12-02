@@ -1,6 +1,25 @@
 // Image-generation preset mapping tests (Phase 6).
 import { describe, expect, it } from "vitest";
-import { imagePromptForPreset, presetAspectRatio } from "../imagegen";
+import { IMAGE_ASPECT_RATIOS, imagePromptForPreset, isImageAspectRatio, presetAspectRatio } from "../imagegen";
+
+describe("IMAGE_ASPECT_RATIOS", () => {
+  it("lists the five social shapes, all supported by the image model", () => {
+    expect(IMAGE_ASPECT_RATIOS).toEqual(["1:1", "9:16", "16:9", "4:3", "3:4"]);
+  });
+
+  it("isImageAspectRatio accepts only the listed ratios", () => {
+    for (const r of IMAGE_ASPECT_RATIOS) expect(isImageAspectRatio(r)).toBe(true);
+    expect(isImageAspectRatio("21:9")).toBe(false);
+    expect(isImageAspectRatio("")).toBe(false);
+    expect(isImageAspectRatio("16:9 ")).toBe(false);
+  });
+
+  it("every preset maps to a ratio in the offered list", () => {
+    for (const preset of ["ig-post", "story", "yt-thumb", "x-post", "square"] as const) {
+      expect(IMAGE_ASPECT_RATIOS).toContain(presetAspectRatio(preset));
+    }
+  });
+});
 
 describe("presetAspectRatio", () => {
   it("maps each preset to the closest image aspect ratio", () => {
