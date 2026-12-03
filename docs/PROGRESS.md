@@ -2587,6 +2587,13 @@ then the Phase 11 features run in localStorage/demo mode or fail
 gracefully (API keys 500, report email archives-only, goals
 local-only).
 
+**Phase 11 Drive zip (2026-12-03):** `social-hub-phase11.zip`
+(1,591,337 bytes, `git archive` of main `66298f2`, no `.env` /
+`node_modules`) uploaded to Drive folder "Viral SM Dashboard
+automation" (vo3bulbul03@gmail.com), file ID
+`1Zufv054V_lXzYQChBY2FMZktQHPxsjem`, verified by listing: name +
+size + parent `15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ` all confirmed.
+
 ## Next
 
 - **Phase 11 follow-ups (2026-12-03):** apply migrations 0010–0019
