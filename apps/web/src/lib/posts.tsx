@@ -35,11 +35,44 @@ import {
 } from "./demo";
 import { DEFAULT_TIMEZONE } from "./timezone";
 import type { YouTubePrivacy } from "@social-hub/providers";
+import {
+  applyBulkDelete,
+  applyBulkReschedule,
+  isUndoExpired,
+  pruneExpiredOperations,
+  undoBulkOperation,
+  type BulkOperation,
+  type BulkRefusal,
+} from "@social-hub/core";
 
 export type Role = "owner" | "editor" | "approver" | "viewer";
 
 const APPROVAL_KEY = "sh_approval_required_v1";
 const TIMEZONE_KEY = "sh_timezone_v1";
+const BULK_OPS_KEY = "sh_bulk_operations_v1";
+
+/** Phase 11: demo-mode bulk-operation storage (live mode uses the bulk_operations table). */
+function loadDemoBulkOperations(wsId: string): BulkOperation[] {
+  try {
+    const raw = localStorage.getItem(BULK_OPS_KEY);
+    if (!raw) return [];
+    const all = JSON.parse(raw) as BulkOperation[];
+    return all.filter((o) => o.workspaceId === wsId);
+  } catch {
+    return [];
+  }
+}
+
+function persistDemoBulkOperations(wsId: string, ops: BulkOperation[]): void {
+  try {
+    const raw = localStorage.getItem(BULK_OPS_KEY);
+    const all = raw ? (JSON.parse(raw) as BulkOperation[]) : [];
+    const others = all.filter((o) => o.workspaceId !== wsId);
+    localStorage.setItem(BULK_OPS_KEY, JSON.stringify([...ops, ...others]));
+  } catch {
+    // Ignore.
+  }
+}
 
 function loadApprovalRequired(): boolean {
   try {
@@ -96,6 +129,19 @@ export interface PostsState {
   approvePost: (id: string) => Promise<void>;
   rejectPost: (id: string) => Promise<void>;
   reschedulePost: (id: string, scheduledAt: string) => Promise<void>;
+  /** Phase 11 bulk operations (snapshot + 1-hour undo). */
+  bulkOperations: BulkOperation[];
+  /** Latest operation whose undo is still open, or null. */
+  activeBulkOperation: BulkOperation | null;
+  bulkReschedule: (
+    ids: string[],
+    scheduledAt: string,
+  ) => Promise<{ applied: string[]; refused: BulkRefusal[]; operation: BulkOperation | null }>;
+  bulkDelete: (
+    ids: string[],
+    opts?: { allowPublished?: boolean },
+  ) => Promise<{ applied: string[]; refused: BulkRefusal[]; operation: BulkOperation | null }>;
+  undoBulk: (operationId: string) => Promise<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -125,12 +171,15 @@ interface SupabaseTargetRow {
   status: "pending" | "published" | "failed";
   error: string | null;
   published_at: string | null;
+  /** Scheduler claim (migration 0002); set while publishing. */
+  locked_at: string | null;
   social_accounts?: { provider: string } | null;
 }
 
 export function PostsProvider({ children }: { children: ReactNode }) {
   const { user, currentWorkspace } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
+  const [bulkOperations, setBulkOperations] = useState<BulkOperation[]>([]);
   const [approvalRequired, setApprovalRequiredState] = useState<boolean>(loadApprovalRequired);
   const [timezone, setTimezoneState] = useState<string>(loadTimezone);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -203,13 +252,39 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           status: t.status,
           error: t.error,
           publishedAt: t.published_at,
+          lockedAt: t.locked_at,
         })),
+    }));
+  }, []);
+
+  // -- Live (Supabase) bulk-operation loader (Phase 11) -------------------
+  const loadLiveBulkOperations = useCallback(async (wsId: string): Promise<BulkOperation[]> => {
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from("bulk_operations")
+      .select("*")
+      .eq("workspace_id", wsId)
+      .order("created_at", { ascending: false });
+    if (error || !data) return [];
+    return (data as Record<string, unknown>[]).map((row) => ({
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      kind: (row.kind === "delete" ? "delete" : "reschedule") as BulkOperation["kind"],
+      postIds: (row.post_ids as string[] | null) ?? [],
+      snapshot: (row.snapshot as BulkOperation["snapshot"]) ?? [],
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at),
+      expiresAt: String(row.expires_at),
+      undoneAt: (row.undone_at as string | null) ?? null,
+      appliedCount: Number(row.applied_count ?? 0),
+      refusedCount: Number(row.refused_count ?? 0),
     }));
   }, []);
 
   const refresh = useCallback(async () => {
     if (!workspaceId) {
       setPosts([]);
+      setBulkOperations([]);
       return;
     }
     if (appMode === "live") {
@@ -225,13 +300,25 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           Boolean((data as { evergreen_paused?: boolean | null } | null)?.evergreen_paused),
         );
       }
+      setBulkOperations(pruneExpiredOperations(await loadLiveBulkOperations(workspaceId)));
       return;
     }
     setPosts(loadDemoPosts().filter((p) => !p.workspaceId || p.workspaceId === workspaceId));
     setWorkspaceEvergreenPausedState(
       Boolean(loadDemoWorkspaces().find((w) => w.id === workspaceId)?.evergreenPaused),
     );
-  }, [workspaceId, loadLivePosts]);
+    const ops = pruneExpiredOperations(loadDemoBulkOperations(workspaceId));
+    setBulkOperations(ops);
+    persistDemoBulkOperations(workspaceId, ops);
+  }, [workspaceId, loadLivePosts, loadLiveBulkOperations]);
+
+  // Latest operation whose 1-hour undo is still open.
+  const activeBulkOperation = useMemo<BulkOperation | null>(() => {
+    const now = new Date();
+    return (
+      bulkOperations.find((op) => !op.undoneAt && !isUndoExpired(op, now)) ?? null
+    );
+  }, [bulkOperations]);
 
   useEffect(() => {
     void refresh();
@@ -492,9 +579,149 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     [workspaceId],
   );
 
+  // -- Phase 11: bulk operations with 1-hour rollback ----------------------
+  // The snapshot is taken by the core engine before anything changes.
+  // Demo mode: posts + operation live in localStorage. Live mode: the
+  // post changes go through Supabase and the snapshot row goes to the
+  // bulk_operations table (migration 0015); undo restores post rows
+  // and their targets from the snapshot, then marks the row undone.
+  const storeBulkOperation = useCallback(
+    async (op: BulkOperation): Promise<void> => {
+      if (appMode === "live" && supabase) {
+        await supabase.from("bulk_operations").insert({
+          id: op.id,
+          workspace_id: op.workspaceId,
+          kind: op.kind,
+          post_ids: op.postIds,
+          snapshot: op.snapshot,
+          applied_count: op.appliedCount,
+          refused_count: op.refusedCount,
+          created_by: op.createdBy,
+          expires_at: op.expiresAt,
+        });
+      } else if (workspaceId) {
+        persistDemoBulkOperations(workspaceId, [op, ...bulkOperations]);
+      }
+      setBulkOperations((prev) => [op, ...prev]);
+    },
+    [workspaceId, bulkOperations],
+  );
+
+  const bulkReschedule = useCallback(
+    async (
+      ids: string[],
+      scheduledAt: string,
+    ): Promise<{ applied: string[]; refused: BulkRefusal[]; operation: BulkOperation | null }> => {
+      if (!workspaceId || !user) return { applied: [], refused: [], operation: null };
+      const opId = appMode === "live" ? crypto.randomUUID() : newId("bulk_op");
+      const res = applyBulkReschedule(posts, ids, scheduledAt, {
+        operationId: opId,
+        createdBy: user.id,
+      });
+      if (!res.operation) return { applied: res.applied, refused: res.refused, operation: null };
+      if (appMode === "live" && supabase) {
+        await supabase
+          .from("posts")
+          .update({ scheduled_at: scheduledAt, updated_at: new Date().toISOString() })
+          .in("id", res.applied);
+        await storeBulkOperation(res.operation);
+        await refresh();
+      } else {
+        applyLocal(() => res.posts);
+        await storeBulkOperation(res.operation);
+      }
+      return { applied: res.applied, refused: res.refused, operation: res.operation };
+    },
+    [workspaceId, user, posts, applyLocal, refresh, storeBulkOperation],
+  );
+
+  const bulkDelete = useCallback(
+    async (
+      ids: string[],
+      opts?: { allowPublished?: boolean },
+    ): Promise<{ applied: string[]; refused: BulkRefusal[]; operation: BulkOperation | null }> => {
+      if (!workspaceId || !user) return { applied: [], refused: [], operation: null };
+      const opId = appMode === "live" ? crypto.randomUUID() : newId("bulk_op");
+      const res = applyBulkDelete(posts, ids, {
+        operationId: opId,
+        createdBy: user.id,
+        allowPublished: opts?.allowPublished,
+      });
+      if (!res.operation) return { applied: res.applied, refused: res.refused, operation: null };
+      if (appMode === "live" && supabase) {
+        await supabase.from("posts").delete().in("id", res.applied);
+        await storeBulkOperation(res.operation);
+        await refresh();
+      } else {
+        applyLocal(() => res.posts);
+        await storeBulkOperation(res.operation);
+      }
+      return { applied: res.applied, refused: res.refused, operation: res.operation };
+    },
+    [workspaceId, user, posts, applyLocal, refresh, storeBulkOperation],
+  );
+
+  const undoBulk = useCallback(
+    async (operationId: string): Promise<boolean> => {
+      const op = bulkOperations.find((o) => o.id === operationId);
+      if (!op) return false;
+      const res = undoBulkOperation(op, posts);
+      if (!res.ok || !res.operation) return false;
+      if (appMode === "live" && supabase) {
+        // Restore each snapshot post + its targets exactly.
+        for (const snap of op.snapshot) {
+          await supabase.from("posts").upsert({
+            id: snap.id,
+            workspace_id: snap.workspaceId,
+            body: snap.body,
+            media: snap.media,
+            status: snap.status,
+            scheduled_at: snap.scheduledAt,
+            youtube_privacy: snap.youtubePrivacy ?? null,
+            created_by: snap.createdBy,
+            created_at: snap.createdAt,
+            updated_at: snap.updatedAt,
+          });
+          await supabase.from("post_targets").delete().eq("post_id", snap.id);
+          const rows = snap.targets
+            .filter((t) => t.socialAccountId)
+            .map((t) => ({
+              id: t.id,
+              post_id: snap.id,
+              social_account_id: t.socialAccountId as string,
+              status: t.status,
+              error: t.error ?? null,
+              published_at: t.publishedAt ?? null,
+            }));
+          if (rows.length > 0) await supabase.from("post_targets").insert(rows);
+        }
+        await supabase
+          .from("bulk_operations")
+          .update({ undone_at: res.operation.undoneAt })
+          .eq("id", op.id);
+        await refresh();
+      } else {
+        applyLocal(() => res.posts);
+        if (workspaceId) {
+          persistDemoBulkOperations(
+            workspaceId,
+            bulkOperations.map((o) => (o.id === op.id ? res.operation! : o)),
+          );
+        }
+        setBulkOperations((prev) =>
+          prev.map((o) => (o.id === op.id ? res.operation! : o)),
+        );
+      }
+      return true;
+    },
+    [bulkOperations, posts, workspaceId, applyLocal, refresh],
+  );
+
   const value = useMemo<PostsState>(
     () => ({
       posts,
+      bulkOperations,
+      activeBulkOperation,
       approvalRequired,
       setApprovalRequired,
       timezone,
@@ -513,10 +740,15 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       approvePost,
       rejectPost,
       reschedulePost,
+      bulkReschedule,
+      bulkDelete,
+      undoBulk,
       refresh,
     }),
     [
       posts,
+      bulkOperations,
+      activeBulkOperation,
       approvalRequired,
       setApprovalRequired,
       timezone,
@@ -534,6 +766,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       approvePost,
       rejectPost,
       reschedulePost,
+      bulkReschedule,
+      bulkDelete,
+      undoBulk,
       refresh,
     ],
   );

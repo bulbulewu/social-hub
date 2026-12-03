@@ -15,6 +15,7 @@ import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWa
 import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { EmptyState } from "../components/ui";
+import { BulkBar } from "../components/BulkBar";
 import { AiStudioSection } from "../components/AiStudio";
 import { PlannerSection } from "../components/Planner";
 import type { PageId } from "../lib/pages";
@@ -102,6 +103,14 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [notice, setNotice] = useState("");
+  // Phase 11 bulk operations: selected post ids for the BulkBar.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedPosts = useMemo(
+    () => posts.filter((p) => selectedIds.includes(p.id)),
+    [posts, selectedIds],
+  );
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -618,9 +627,25 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
       <PlannerSection />
 
       <section>
-        <h2 className="mb-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
-          {strings.composer.yourPosts} <span className="text-xs font-normal text-slate-500">({strings.demoDataLabel})</span>
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            {strings.composer.yourPosts} <span className="text-xs font-normal text-slate-500">({strings.demoDataLabel})</span>
+          </h2>
+          {canEdit && posts.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds((prev) => (prev.length === posts.length ? [] : posts.map((p) => p.id)))
+              }
+              className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium dark:border-slate-600"
+            >
+              {strings.bulkOps.selectAll}
+            </button>
+          )}
+        </div>
+        <div className="mb-3">
+          <BulkBar selected={selectedPosts} onClear={() => setSelectedIds([])} />
+        </div>
         {posts.length === 0 ? (
           <EmptyState title={strings.empty.title} description={strings.composer.noPosts} icon="✍️" />
         ) : (
@@ -629,6 +654,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
               <PostRow
                 key={post.id}
                 post={post}
+                selected={selectedIds.includes(post.id)}
+                onToggleSelect={() => toggleSelect(post.id)}
                 onEdit={() => {
                   setEditingPostId(post.id);
                   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -652,6 +679,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
 
 function PostRow({
   post,
+  selected,
+  onToggleSelect,
   onEdit,
   onDelete,
   onSubmit,
@@ -659,6 +688,8 @@ function PostRow({
   onReject,
 }: {
   post: Post;
+  selected: boolean;
+  onToggleSelect: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onSubmit: () => void;
@@ -672,7 +703,18 @@ function PostRow({
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="max-w-full whitespace-pre-wrap text-slate-800 dark:text-slate-100">{post.body}</p>
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          {canEdit && (
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={onToggleSelect}
+              aria-label={`${strings.bulkOps.title}: ${post.body.slice(0, 40)}`}
+              className="mt-1 shrink-0"
+            />
+          )}
+          <p className="max-w-full whitespace-pre-wrap text-slate-800 dark:text-slate-100">{post.body}</p>
+        </div>
         <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[post.status]}`}>
           {strings.postStatus[post.status]}
         </span>
