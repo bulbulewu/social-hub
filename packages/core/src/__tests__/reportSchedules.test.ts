@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildReportSchedule,
-  computeNextRun,
+  computeReportNextRun,
   formatsFor,
   isReportDue,
   planDelivery,
@@ -83,21 +83,21 @@ describe("validateReportSchedule", () => {
   });
 });
 
-describe("computeNextRun", () => {
+describe("computeReportNextRun", () => {
   it("daily: same hour today when not yet passed", () => {
     expect(
-      computeNextRun({ frequency: "daily", hourUtc: 2 }, new Date("2026-12-03T01:00:00Z")),
+      computeReportNextRun({ frequency: "daily", hourUtc: 2 }, new Date("2026-12-03T01:00:00Z")),
     ).toEqual(new Date("2026-12-03T02:00:00Z"));
   });
   it("daily: tomorrow when today's slot passed", () => {
     expect(
-      computeNextRun({ frequency: "daily", hourUtc: 2 }, new Date("2026-12-03T03:00:00Z")),
+      computeReportNextRun({ frequency: "daily", hourUtc: 2 }, new Date("2026-12-03T03:00:00Z")),
     ).toEqual(new Date("2026-12-04T02:00:00Z"));
   });
   it("weekly: next Monday from a Wednesday", () => {
     // 2026-12-03 is a Thursday; next Monday is 2026-12-07.
     expect(
-      computeNextRun(
+      computeReportNextRun(
         { frequency: "weekly", dayOfWeek: 1, hourUtc: 2 },
         new Date("2026-12-03T10:00:00Z"),
       ),
@@ -106,7 +106,7 @@ describe("computeNextRun", () => {
   it("weekly: today when the weekday matches and the hour is ahead", () => {
     // 2026-12-07 is a Monday.
     expect(
-      computeNextRun(
+      computeReportNextRun(
         { frequency: "weekly", dayOfWeek: 1, hourUtc: 2 },
         new Date("2026-12-07T01:00:00Z"),
       ),
@@ -114,7 +114,7 @@ describe("computeNextRun", () => {
   });
   it("weekly: next week when today's slot already passed", () => {
     expect(
-      computeNextRun(
+      computeReportNextRun(
         { frequency: "weekly", dayOfWeek: 1, hourUtc: 2 },
         new Date("2026-12-07T03:00:00Z"),
       ),
@@ -122,7 +122,7 @@ describe("computeNextRun", () => {
   });
   it("monthly: the 1st of next month when this month's slot passed", () => {
     expect(
-      computeNextRun(
+      computeReportNextRun(
         { frequency: "monthly", dayOfMonth: 1, hourUtc: 2 },
         new Date("2026-12-03T10:00:00Z"),
       ),
@@ -130,7 +130,7 @@ describe("computeNextRun", () => {
   });
   it("monthly: this month when the day is still ahead", () => {
     expect(
-      computeNextRun(
+      computeReportNextRun(
         { frequency: "monthly", dayOfMonth: 15, hourUtc: 2 },
         new Date("2026-12-03T10:00:00Z"),
       ),

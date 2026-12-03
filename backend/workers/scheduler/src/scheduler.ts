@@ -26,6 +26,13 @@
 import type { PostInput, ProviderErrorKind, SocialProvider, YouTubePrivacy } from "@social-hub/providers";
 import { validateForProvider } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
+import {
+  activateDueQueues,
+  syncQueueItems,
+  type ActivatedQueueItem,
+  type QueueDrainResult,
+  type QueueStore,
+} from "./queues";
 
 /** A lock older than this is treated as stale (crashed run) and reclaimable. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -71,6 +78,20 @@ export interface SchedulerOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Injectable clock (tests pass a fixed time). */
   now?: () => Date;
+  /**
+   * Content queues (Phase 11): when provided, due queues are drained
+   * before the due-post pass, so a queue's next item publishes in the
+   * same run. Omitted = queues untouched (backwards compatible).
+   */
+  queueStore?: QueueStore;
+  /**
+   * Items already activated by an earlier drain in this run (the
+   * Worker entry drains before building the provider registry, so
+   * the queue-activated posts are visible to the due peek). When
+   * given, runScheduler skips its own drain and only syncs these
+   * items after the publish pass.
+   */
+  preActivated?: ActivatedQueueItem[];
 }
 
 export interface TargetReport {
@@ -90,6 +111,9 @@ export interface SchedulerReport {
   failed: number;
   skipped: number;
   targets: TargetReport[];
+  /** Content-queue drain for this run (Phase 11; absent when no
+   *  queueStore was provided). */
+  queues?: QueueDrainResult;
 }
 
 export interface ProviderLookup {
@@ -122,6 +146,33 @@ export async function runScheduler(
   const now = options.now ? options.now() : new Date();
   const nowIso = now.toISOString();
 
+  // Content queues first (Phase 11): a due queue's next item becomes
+  // an ordinary scheduled post, so the due pass below picks it up in
+  // this same run. In dry-run mode the drain only reports.
+  let activated: ActivatedQueueItem[] = [];
+  let queueDrain: QueueDrainResult | undefined;
+  if (options.queueStore) {
+    if (options.preActivated) {
+      activated = options.preActivated;
+      queueDrain = {
+        due: activated.length,
+        activated,
+        entries: activated.map((a) => ({
+          queueId: a.queueId,
+          queueName: "",
+          outcome: "activated" as const,
+          postId: a.postId,
+        })),
+      };
+    } else {
+      queueDrain = await activateDueQueues(options.queueStore, {
+        dryRun,
+        now: () => now,
+      });
+      activated = queueDrain.activated;
+    }
+  }
+
   const due = await store.listDue(nowIso);
   const report: SchedulerReport = {
     ranAt: nowIso,
@@ -131,6 +182,7 @@ export async function runScheduler(
     failed: 0,
     skipped: 0,
     targets: [],
+    ...(queueDrain ? { queues: queueDrain } : {}),
   };
 
   for (const target of due) {
@@ -227,6 +279,14 @@ export async function runScheduler(
       report.failed += 1;
     }
     await updatePostStatus(store, target.postId);
+  }
+
+  // Content queues (Phase 11): roll scheduled items up to their
+  // post's outcome. Never in dry-run mode — nothing was scheduled.
+  // This runs even when this run activated nothing: an overlapping
+  // run may have published an item this run scheduled earlier.
+  if (options.queueStore && !dryRun) {
+    await syncQueueItems(store, options.queueStore);
   }
 
   return report;

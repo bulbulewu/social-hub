@@ -9,7 +9,7 @@
 // Drive automation in the app.
 import { useEffect, useState } from "react";
 import {
-  computeNextRun,
+  computeReportNextRun,
   type ReportSchedule,
   type ReportScheduleInput,
 } from "@social-hub/core";
@@ -333,7 +333,7 @@ export function ReportSchedulesSection({
       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
         {t.nextRun}:{" "}
         {fmtDate(
-          computeNextRun(
+          computeReportNextRun(
             { frequency, dayOfWeek, dayOfMonth, hourUtc },
             new Date(),
           ).toISOString(),

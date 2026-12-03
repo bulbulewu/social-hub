@@ -154,7 +154,7 @@ export function validateReportSchedule(
  * day always exists). If the slot today already passed, the next
  * occurrence is returned.
  */
-export function computeNextRun(
+export function computeReportNextRun(
   input: Pick<ReportScheduleInput, "frequency" | "dayOfWeek" | "dayOfMonth" | "hourUtc">,
   from = new Date(),
 ): Date {
@@ -281,7 +281,7 @@ export function buildReportSchedule(
   id: string,
   now = new Date(),
 ): ReportSchedule {
-  const nextRunAt = computeNextRun(input, now).toISOString();
+  const nextRunAt = computeReportNextRun(input, now).toISOString();
   const iso = now.toISOString();
   return {
     id,

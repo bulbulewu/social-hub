@@ -1,6 +1,7 @@
 import { useState, lazy, Suspense } from "react";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PostsProvider } from "./lib/posts";
+import { QueuesProvider } from "./lib/queuesStore";
 import { InboxProvider } from "./lib/inbox";
 import { SettingsProvider, useSettings } from "./lib/settings";
 import { BrandingProvider } from "./lib/branding";
@@ -15,6 +16,7 @@ import { ComposerPage } from "./pages/Composer";
 import { AnalyticsPage } from "./pages/Analytics";
 import { BioPage } from "./pages/Bio";
 import { CalendarPage } from "./pages/Calendar";
+import { QueuesPage } from "./pages/Queues";
 import { AutomationsPage } from "./pages/Automations";
 import { InboxPage } from "./pages/Inbox";
 import { SettingsPage } from "./pages/Settings";
@@ -110,6 +112,7 @@ function Shell() {
             {page === "analytics" && <AnalyticsPage />}
             {page === "bio" && <BioPage />}
             {page === "automations" && <AutomationsPage />}
+            {page === "queues" && <QueuesPage />}
             {page === "settings" && <SettingsPage />}
             {page === "updates" && <UpdatesPage />}
           </div>
@@ -126,11 +129,13 @@ export default function App() {
       <BrandingProvider>
       <AuthProvider>
         <PostsProvider>
+          <QueuesProvider>
           <InboxProvider>
             <UpdateProvider>
               <Shell />
             </UpdateProvider>
           </InboxProvider>
+          </QueuesProvider>
         </PostsProvider>
       </AuthProvider>
       </BrandingProvider>

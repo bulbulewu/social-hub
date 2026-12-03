@@ -14,6 +14,13 @@
 import { STALE_LOCK_MS, type DueTarget, type PostStore, type TargetStatus } from "./scheduler";
 import type { MediaInput, PlatformId, YouTubePrivacy } from "@social-hub/providers";
 import { isYouTubePrivacy } from "@social-hub/providers";
+import { zonedDateKey } from "@social-hub/core";
+import type {
+  DueQueue,
+  DueQueueItem,
+  QueueStore,
+} from "./queues";
+import type { QueueCadence } from "@social-hub/core";
 
 /**
  * The `media` JSONB on a post holds the web client's PostMediaItem
@@ -58,7 +65,7 @@ interface TargetRow {
   social_accounts: { provider: string } | null;
 }
 
-export class SupabaseStore implements PostStore {
+export class SupabaseStore implements PostStore, QueueStore {
   private readonly url: string;
   private readonly serviceKey: string;
 
@@ -186,4 +193,258 @@ export class SupabaseStore implements PostStore {
       body: JSON.stringify({ status: "failed" }),
     });
   }
+
+  // -- Content queues (Phase 11, migration 0010) ------------------------
+  // Same REST + claim conventions as the post store above. The Worker
+  // reads queues with the service role key, so RLS (workspace members
+  // only) does not apply here; the browser client never sees these
+  // rows except through its own RLS policies.
+
+  async listDueQueues(now: string): Promise<DueQueue[]> {
+    const staleCutoff = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+    const queues = await this.rest<QueueRow[]>(
+      `queues?select=id,workspace_id,name,platforms,cadence_type,time_of_day,interval_days,days_of_week,timezone,status,next_run_at,created_at,locked_at` +
+        `&status=eq.active` +
+        `&or=(next_run_at.is.null,next_run_at.lte.${encodeURIComponent(now)})` +
+        `&or=(locked_at.is.null,locked_at.lt.${encodeURIComponent(staleCutoff)})`,
+    );
+    if (queues.length === 0) return [];
+    const queueIds = queues.map((q) => q.id).join(",");
+    const items = await this.rest<QueueItemRow[]>(
+      `queue_items?select=id,queue_id,post_id,position,status&queue_id=in.(${queueIds})&status=eq.queued&order=position.asc`,
+    );
+    // Lowest-position queued item per queue (the REST order is
+    // global, so pick the first per queue in code).
+    const nextByQueue = new Map<string, QueueItemRow>();
+    for (const item of items) {
+      if (!nextByQueue.has(item.queue_id)) nextByQueue.set(item.queue_id, item);
+    }
+    const postIds = [...nextByQueue.values()].map((i) => i.post_id);
+    let postsById = new Map<string, QueuePostRow>();
+    let existingByPost = new Map<string, PlatformId[]>();
+    if (postIds.length > 0) {
+      const ids = postIds.join(",");
+      const posts = await this.rest<QueuePostRow[]>(
+        `posts?select=id,body,media,status,scheduled_at,youtube_privacy&id=in.(${ids})`,
+      );
+      postsById = new Map(posts.map((p) => [p.id, p]));
+      const targets = await this.rest<QueueTargetRow[]>(
+        `post_targets?select=post_id,social_accounts(provider)&post_id=in.(${ids})&status=eq.pending`,
+      );
+      for (const t of targets) {
+        const provider = t.social_accounts?.provider as PlatformId | undefined;
+        if (!provider) continue;
+        const list = existingByPost.get(t.post_id) ?? [];
+        list.push(provider);
+        existingByPost.set(t.post_id, list);
+      }
+    }
+    return queues.map((q) => {
+      const itemRow = nextByQueue.get(q.id);
+      let item: DueQueueItem | null = null;
+      if (itemRow) {
+        const post = postsById.get(itemRow.post_id);
+        if (post) {
+          const media = (post.media ?? [])
+            .map((m) => resolveMediaItem(this.url, m))
+            .filter((m): m is MediaInput => m !== null);
+          item = {
+            queueItemId: itemRow.id,
+            postId: post.id,
+            postStatus: post.status,
+            body: post.body,
+            media: media.length > 0 ? media : undefined,
+            youtubePrivacy: isYouTubePrivacy(post.youtube_privacy)
+              ? post.youtube_privacy
+              : undefined,
+            existingPlatforms: existingByPost.get(post.id) ?? [],
+          };
+        }
+      }
+      const cadence: QueueCadence = {
+        type: q.cadence_type,
+        timeOfDay: q.time_of_day,
+        ...(q.interval_days != null ? { intervalDays: q.interval_days } : {}),
+        ...(q.days_of_week != null ? { daysOfWeek: q.days_of_week } : {}),
+      };
+      return {
+        queueId: q.id,
+        workspaceId: q.workspace_id,
+        name: q.name,
+        platforms: (q.platforms ?? []) as PlatformId[],
+        cadence,
+        timezone: q.timezone,
+        // Day 0 for every_n_days: the queue's creation date in its timezone.
+        anchorDate: zonedDateKey(new Date(q.created_at), q.timezone),
+        nextRunAt: q.next_run_at,
+        item,
+      };
+    });
+  }
+
+  async claimQueue(queueId: string, attemptId: string): Promise<boolean> {
+    const staleCutoff = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+    const rows = await this.rest<QueueRow[]>(
+      `queues?id=eq.${queueId}&status=eq.active` +
+        `&or=(locked_at.is.null,locked_at.lt.${encodeURIComponent(staleCutoff)})`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          locked_at: new Date().toISOString(),
+          attempt_id: attemptId,
+        }),
+      },
+    );
+    return rows.length === 1;
+  }
+
+  async scheduleQueueItem(
+    queueItemId: string,
+    postId: string,
+    platforms: PlatformId[],
+    scheduledAt: string,
+  ): Promise<void> {
+    // Approval gate, enforced again at the write: only a post that is
+    // already 'scheduled' (approved) may have its scheduled_at moved.
+    // If the post was un-approved between the drain read and this
+    // write, zero rows match and we throw instead of publishing it.
+    const posts = await this.rest<{ id: string; workspace_id: string }[]>(
+      `posts?select=id,workspace_id&id=eq.${postId}&status=eq.scheduled`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ scheduled_at: scheduledAt }),
+      },
+    );
+    if (posts.length !== 1) {
+      throw new Error(
+        `queue item ${queueItemId}: post ${postId} is not scheduled (approval changed?) — refusing to publish`,
+      );
+    }
+    const workspaceId = posts[0]?.workspace_id;
+    // Create pending targets for the queue's platforms that lack one.
+    // Platforms with no connected social account are skipped here —
+    // the post still goes out on the connected ones.
+    const existing = await this.rest<QueueTargetRow[]>(
+      `post_targets?select=post_id,social_accounts(provider)&post_id=eq.${postId}&status=eq.pending`,
+    );
+    const have = new Set(
+      existing
+        .map((t) => t.social_accounts?.provider)
+        .filter((p): p is string => Boolean(p)),
+    );
+    const missing = platforms.filter((p) => !have.has(p));
+    if (missing.length > 0 && workspaceId) {
+      const accounts = await this.rest<{ id: string; provider: string }[]>(
+        `social_accounts?select=id,provider&workspace_id=eq.${workspaceId}&status=eq.active`,
+      );
+      const byProvider = new Map(accounts.map((a) => [a.provider, a.id]));
+      const rows = missing
+        .map((p) => byProvider.get(p))
+        .filter((id): id is string => Boolean(id))
+        .map((accountId) => ({
+          post_id: postId,
+          social_account_id: accountId,
+          status: "pending",
+        }));
+      if (rows.length > 0) {
+        await this.rest(`post_targets`, {
+          method: "POST",
+          body: JSON.stringify(rows),
+        });
+      }
+    }
+    await this.rest(`queue_items?id=eq.${queueItemId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "scheduled", error: null }),
+    });
+  }
+
+  async skipQueueItem(queueItemId: string, reason: string): Promise<void> {
+    await this.rest(`queue_items?id=eq.${queueItemId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "skipped", error: reason }),
+    });
+  }
+
+  async advanceQueue(
+    queueId: string,
+    nextRunAt: string | null,
+    lastRunAt: string,
+  ): Promise<void> {
+    await this.rest(`queues?id=eq.${queueId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        next_run_at: nextRunAt,
+        last_run_at: lastRunAt,
+        locked_at: null,
+        attempt_id: null,
+        // The cadence can no longer fire — pause instead of spinning
+        // every minute on a queue that will never be due again.
+        ...(nextRunAt === null ? { status: "paused" } : {}),
+      }),
+    });
+  }
+
+  async markQueueItemStatus(
+    queueItemId: string,
+    status: "published" | "failed",
+  ): Promise<void> {
+    await this.rest(`queue_items?id=eq.${queueItemId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, error: null }),
+    });
+  }
+
+  async listScheduledQueueItems(): Promise<
+    { queueId: string; queueItemId: string; postId: string }[]
+  > {
+    const rows = await this.rest<QueueItemRow[]>(
+      `queue_items?select=id,queue_id,post_id,position,status&status=eq.scheduled`,
+    );
+    return rows.map((r) => ({
+      queueId: r.queue_id,
+      queueItemId: r.id,
+      postId: r.post_id,
+    }));
+  }
+}
+
+interface QueueRow {
+  id: string;
+  workspace_id: string;
+  name: string;
+  platforms: string[];
+  cadence_type: "daily" | "every_n_days" | "times_per_week";
+  time_of_day: string;
+  interval_days: number | null;
+  days_of_week: number[] | null;
+  timezone: string;
+  status: "active" | "paused";
+  next_run_at: string | null;
+  created_at: string;
+  locked_at: string | null;
+}
+
+interface QueueItemRow {
+  id: string;
+  queue_id: string;
+  post_id: string;
+  position: number;
+  status: string;
+}
+
+interface QueuePostRow {
+  id: string;
+  body: string;
+  media:
+    | { url?: string; kind: "image" | "video"; altText?: string; storagePath?: string }[]
+    | null;
+  status: "draft" | "pending_approval" | "scheduled" | "published" | "failed";
+  scheduled_at: string | null;
+  youtube_privacy: string | null;
+}
+
+interface QueueTargetRow {
+  post_id: string;
+  social_accounts: { provider: string } | null;
 }

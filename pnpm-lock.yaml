@@ -396,6 +396,9 @@ importers:
 
   backend/workers/scheduler:
     dependencies:
+      '@social-hub/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
       '@social-hub/providers':
         specifier: workspace:*
         version: link:../../../packages/providers

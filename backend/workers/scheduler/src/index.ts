@@ -29,6 +29,7 @@
 import { createDefaultRegistry, ProviderRegistry } from "@social-hub/providers";
 import { runScheduler, type SchedulerReport } from "./scheduler";
 import { SupabaseStore } from "./supabaseStore";
+import { activateDueQueues } from "./queues";
 import {
   connectYouTubeProvider,
   handleYouTubeOAuthCallback,
@@ -130,8 +131,23 @@ export async function runOnce(env: Env, dryRun: boolean): Promise<SchedulerRepor
     );
   }
   const store = new SupabaseStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+  // Content queues (Phase 11) drain BEFORE the provider registry is
+  // built: a queue's next item becomes an ordinary scheduled post, so
+  // buildRegistry's due peek sees it and registers that platform's
+  // provider. Otherwise the item would be skipped for "no provider"
+  // in this run and only publish a minute later. In dry-run mode no
+  // pre-drain happens — runScheduler reports the would-be drain.
+  const now = new Date();
+  const preActivated = dryRun
+    ? undefined
+    : (await activateDueQueues(store, { now: () => now })).activated;
   const registry = await buildRegistry(env, store);
-  return runScheduler(store, registry, { dryRun });
+  return runScheduler(store, registry, {
+    dryRun,
+    queueStore: store,
+    ...(preActivated ? { preActivated } : {}),
+    now: () => now,
+  });
 }
 
 /**

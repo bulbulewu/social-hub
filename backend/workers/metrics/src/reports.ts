@@ -22,7 +22,7 @@
 import {
   aggregateMetrics,
   buildPdfReportData,
-  computeNextRun,
+  computeReportNextRun,
   formatsFor,
   isReportDue,
   metricsToCsv,
@@ -138,7 +138,7 @@ export async function runReportsJob(
   const due = schedules.filter((s) => isReportDue(s, now));
 
   for (const schedule of due) {
-    const nextRunAt = computeNextRun(schedule, new Date(now.getTime() + 60_000)).toISOString();
+    const nextRunAt = computeReportNextRun(schedule, new Date(now.getTime() + 60_000)).toISOString();
     const period = reportPeriodFor(schedule.frequency, now);
     const finish = async (
       status: ReportRunStatus,

@@ -13,7 +13,7 @@
 // so the download button still works without a Worker.
 import {
   buildReportSchedule,
-  computeNextRun,
+  computeReportNextRun,
   validateReportSchedule,
   type ReportArchive,
   type ReportSchedule,
@@ -169,7 +169,7 @@ export async function saveSchedule(
       destination_kind: input.destination.kind,
       destination_email: input.destination.kind === "email" ? input.destination.email.trim() : null,
       enabled: input.enabled ?? true,
-      next_run_at: computeNextRun(input, now).toISOString(),
+      next_run_at: computeReportNextRun(input, now).toISOString(),
     };
     if (existingId) {
       const { data, error } = await supabase

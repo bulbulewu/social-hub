@@ -107,7 +107,7 @@ export {
 export type { PdfTopPost, PdfPlatformRow, PdfReportData, BuildPdfReportInput } from "./pdfReport";
 export {
   buildReportSchedule,
-  computeNextRun,
+  computeReportNextRun,
   formatsFor,
   isReportDue,
   planDelivery,
@@ -192,3 +192,17 @@ export type {
   SentimentResult,
   SentimentSummary,
 } from "./sentiment";
+export {
+  computeNextRun,
+  daysBetween,
+  isValidTimeOfDay,
+  validateQueueCadence,
+  weekdayOf,
+  zonedDateKey,
+} from "./queues";
+export type {
+  QueueCadence,
+  QueueCadenceType,
+  QueueItemStatus,
+  QueueStatus,
+} from "./queues";
