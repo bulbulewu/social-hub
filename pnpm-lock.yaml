@@ -333,6 +333,15 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@20.0.3(canvas@2.11.2))(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
 
+  backend/workers/api:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.2
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(jsdom@20.0.3(canvas@2.11.2))(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4))
+
   backend/workers/api-watch:
     dependencies:
       '@social-hub/update-client':
