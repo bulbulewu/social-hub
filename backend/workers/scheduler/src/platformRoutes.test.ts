@@ -323,7 +323,7 @@ function fakeStore(targets: DueTarget[]): PostStore {
     async listTargetsForPost(postId: string) {
       return [...state.values()]
         .filter((t) => t.postId === postId)
-        .map((t) => ({ targetId: t.targetId, status: t.status as "pending" | "published" | "failed" }));
+        .map((t) => ({ targetId: t.targetId, platform: t.platform, status: t.status as "pending" | "published" | "failed" }));
     },
     async markPostPublished(): Promise<void> {},
     async markPostFailed(): Promise<void> {},

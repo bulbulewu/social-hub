@@ -27,9 +27,11 @@
 // Minimal Worker types are declared locally so this package needs no
 // @cloudflare/workers-types dependency.
 import { createDefaultRegistry, ProviderRegistry } from "@social-hub/providers";
+import { createWebhookNotifier } from "@social-hub/core";
 import { runScheduler, type SchedulerReport } from "./scheduler";
 import { SupabaseStore } from "./supabaseStore";
 import { activateDueQueues } from "./queues";
+import { handleWebhookTest } from "./webhookTest";
 import {
   connectYouTubeProvider,
   handleYouTubeOAuthCallback,
@@ -142,11 +144,16 @@ export async function runOnce(env: Env, dryRun: boolean): Promise<SchedulerRepor
     ? undefined
     : (await activateDueQueues(store, { now: () => now })).activated;
   const registry = await buildRegistry(env, store);
+  // Outbound webhooks (Phase 11, migration 0017): post.published /
+  // post.failed are dispatched per workspace after each post rolls
+  // up. A webhook failure never fails the publish (see scheduler.ts).
+  const webhooks = createWebhookNotifier(store, { baseDelayMs: 500 });
   return runScheduler(store, registry, {
     dryRun,
     queueStore: store,
     ...(preActivated ? { preActivated } : {}),
     now: () => now,
+    webhooks,
   });
 }
 
@@ -381,6 +388,45 @@ export default {
         400,
         cors,
       );
+    }
+    // Outbound webhooks — test send (Phase 11). POST /webhooks/test
+    // — {subscriptionId, workspaceId} + Bearer Supabase JWT ->
+    // {ok, httpStatus, attempts} or {error}. The Worker signs the
+    // test event with the stored secret and logs the attempt; the
+    // browser never sees the secret.
+    if (request.method === "POST" && url.pathname === "/webhooks/test") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const { subscriptionId, workspaceId } = (body ?? {}) as {
+        subscriptionId?: unknown;
+        workspaceId?: unknown;
+      };
+      if (
+        typeof subscriptionId !== "string" ||
+        !subscriptionId ||
+        typeof workspaceId !== "string" ||
+        !workspaceId
+      ) {
+        return json({ error: "subscriptionId and workspaceId are required" }, 400, cors);
+      }
+      if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return json({ error: "Supabase is not configured" }, 500, cors);
+      }
+      const store = new SupabaseStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+      const result = await handleWebhookTest(
+        env,
+        {
+          subscriptionId,
+          workspaceId,
+          authHeader: request.headers.get("Authorization"),
+        },
+        { store },
+      );
+      return json(result.body, result.status, cors);
     }
     if (request.method !== "POST" || url.pathname !== "/run") {
       return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404, cors);

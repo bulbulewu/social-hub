@@ -31,6 +31,7 @@ import { TokenConnectForm } from "../components/TokenConnectForm";
 import { CustomDomainCard } from "../components/CustomDomainCard";
 import { getAppUrl } from "../lib/appUrl";
 import { ShareLinksSection } from "../components/ShareLinksSection";
+import { WebhooksSettings } from "../components/WebhooksSettings";
 import { Card } from "../components/ui";
 import { clearUsage, loadUsageSummary, usageStorage, type UsageSummary } from "../lib/usage";
 import {
@@ -935,6 +936,8 @@ export function SettingsPage() {
         )}
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.mcp.readmeNote}</p>
       </Card>
+
+      <WebhooksSettings workspaceId={currentWorkspace?.id ?? null} />
 
       <Card title={strings.settings.sectionKeys}>
         <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{strings.settings.geminiKeyNote}</p>

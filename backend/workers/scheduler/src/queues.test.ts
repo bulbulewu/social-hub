@@ -169,7 +169,7 @@ class InMemoryStore implements PostStore, QueueStore {
   async listTargetsForPost(postId: string): Promise<TargetStatus[]> {
     return [...this.targets.values()]
       .filter((t) => t.postId === postId)
-      .map((t) => ({ targetId: t.targetId, status: t.status }));
+      .map((t) => ({ targetId: t.targetId, platform: t.platform, status: t.status }));
   }
 
   async markPostPublished(postId: string): Promise<void> {

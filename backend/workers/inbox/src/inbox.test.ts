@@ -555,3 +555,76 @@ describe("worker fetch — POST /reply auth gate", () => {
     expect(res.status).toBe(500);
   });
 });
+
+describe("handleIncoming outbound webhooks (Phase 11)", () => {
+  type Notified = { event: string; workspaceId: string; data: Record<string, unknown> };
+  function recordingNotifier() {
+    const notified: Notified[] = [];
+    return {
+      notified,
+      notifier: {
+        notify: async (event: string, workspaceId: string, data: Record<string, unknown>) => {
+          notified.push({ event, workspaceId, data });
+        },
+      },
+    };
+  }
+
+  it("notifies inbox.message_received once per new message", async () => {
+    const store = new MemoryInboxStore();
+    const { lookup } = mockSenders();
+    const { notified, notifier } = recordingNotifier();
+    const res = await handleIncoming(store, lookup, comment(), NOW, notifier as never);
+    expect(res.stored).toBe(true);
+    expect(notified).toHaveLength(1);
+    expect(notified[0].event).toBe("inbox.message_received");
+    expect(notified[0].workspaceId).toBe("ws_1");
+    expect(notified[0].data).toMatchObject({
+      messageId: "cmt_1",
+      provider: "facebook",
+      senderId: "psid_1",
+      body: "LINK please!",
+      channel: "comment",
+    });
+  });
+
+  it("does not notify for a redelivered (deduped) message", async () => {
+    const store = new MemoryInboxStore();
+    const { lookup } = mockSenders();
+    const { notified, notifier } = recordingNotifier();
+    await handleIncoming(store, lookup, comment(), NOW, notifier as never);
+    const second = await handleIncoming(store, lookup, comment(), NOW, notifier as never);
+    expect(second.stored).toBe(false);
+    expect(notified).toHaveLength(1);
+  });
+
+  it("a throwing notifier never breaks storing or the DM flow", async () => {
+    const store = new MemoryInboxStore();
+    const { lookup, sent } = mockSenders();
+    const res = await handleIncoming(store, lookup, comment(), NOW, {
+      notify: async () => {
+        throw new Error("webhook endpoint down");
+      },
+    });
+    expect(res.stored).toBe(true);
+    expect(res.dmSent).toBe(true);
+    expect(sent.length).toBe(1);
+  });
+
+  it("notifies even when no rule matches the message", async () => {
+    const store = new MemoryInboxStore();
+    const { lookup } = mockSenders();
+    const { notified, notifier } = recordingNotifier();
+    const res = await handleIncoming(
+      store,
+      lookup,
+      comment({ body: "Nice photo!" }),
+      NOW,
+      notifier as never,
+    );
+    expect(res.stored).toBe(true);
+    expect(res.dmSent).toBe(false);
+    expect(notified).toHaveLength(1);
+    expect(notified[0].event).toBe("inbox.message_received");
+  });
+});

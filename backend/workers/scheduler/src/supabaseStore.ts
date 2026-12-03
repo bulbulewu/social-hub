@@ -27,6 +27,11 @@ import {
   normalizeIntervalDays,
   type EvergreenCandidate,
 } from "./evergreen";
+import type {
+  WebhookDeliveryInput,
+  WebhookStore,
+  WebhookSubscription,
+} from "@social-hub/core";
 
 /**
  * The `media` JSONB on a post holds the web client's PostMediaItem
@@ -90,7 +95,7 @@ interface WorkspaceRow {
   evergreen_paused: boolean | null;
 }
 
-export class SupabaseStore implements PostStore, QueueStore {
+export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
   private readonly url: string;
   private readonly serviceKey: string;
 
@@ -211,9 +216,13 @@ export class SupabaseStore implements PostStore, QueueStore {
 
   async listTargetsForPost(postId: string): Promise<TargetStatus[]> {
     const rows = await this.rest<TargetRow[]>(
-      `post_targets?select=id,status&post_id=eq.${postId}`,
+      `post_targets?select=id,status,social_accounts(provider)&post_id=eq.${postId}`,
     );
-    return rows.map((r) => ({ targetId: r.id, status: r.status }));
+    return rows.map((r) => ({
+      targetId: r.id,
+      platform: r.social_accounts?.provider as PlatformId,
+      status: r.status,
+    }));
   }
 
   async markPostPublished(postId: string, publishedAt?: string): Promise<void> {
@@ -545,6 +554,41 @@ export class SupabaseStore implements PostStore, QueueStore {
       postId: r.post_id,
     }));
   }
+  // -- Outbound webhooks (Phase 11, migration 0017) --------------------
+  // Service role only: the browser never reads signing_secret (see the
+  // migration comment), so these queries run with the service key.
+  async listWebhookSubscriptions(workspaceId: string): Promise<WebhookSubscription[]> {
+    const rows = await this.rest<SubscriptionRow[]>(
+      `webhook_subscriptions?select=id,workspace_id,url,events,signing_secret,enabled,created_at&workspace_id=eq.${encodeURIComponent(workspaceId)}&enabled=eq.true&order=created_at.asc`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspace_id,
+      url: r.url,
+      events: (r.events ?? []).filter((e): e is WebhookSubscription["events"][number] =>
+        e === "post.published" || e === "post.failed" || e === "inbox.message_received",
+      ),
+      signingSecret: r.signing_secret,
+      enabled: r.enabled,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async recordWebhookDelivery(delivery: WebhookDeliveryInput): Promise<void> {
+    await this.rest("webhook_deliveries", {
+      method: "POST",
+      body: JSON.stringify({
+        subscription_id: delivery.subscriptionId,
+        workspace_id: delivery.workspaceId,
+        event: delivery.event,
+        payload: delivery.payload,
+        http_status: delivery.httpStatus,
+        attempts: delivery.attempts,
+        error: delivery.error ?? null,
+        delivered_at: delivery.deliveredAt,
+      }),
+    });
+  }
 }
 
 interface QueueRow {
@@ -585,4 +629,14 @@ interface QueuePostRow {
 interface QueueTargetRow {
   post_id: string;
   social_accounts: { provider: string } | null;
+}
+
+interface SubscriptionRow {
+  id: string;
+  workspace_id: string;
+  url: string;
+  events: string[] | null;
+  signing_secret: string;
+  enabled: boolean;
+  created_at: string;
 }

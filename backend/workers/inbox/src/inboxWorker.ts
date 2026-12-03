@@ -49,6 +49,7 @@ import {
   type IncomingComment,
   type InboxProvider,
   type RuleEngineState,
+  type WebhookNotifier,
 } from "@social-hub/core";
 import type { DirectMessageInput, DirectMessageResult } from "@social-hub/providers";
 
@@ -126,6 +127,13 @@ export async function handleIncoming(
   senders: DmSenderLookup,
   comment: IncomingComment,
   now: Date = new Date(),
+  // Outbound webhooks (Phase 11): notified once per NEW message
+  // (inbox.message_received). A webhook failure never throws into
+  // this flow — the message is stored and the rules run regardless.
+  // The production notifier resolves as soon as the dispatch is
+  // queued (ctx.waitUntil), so a slow receiver never delays Meta's
+  // 200; tests pass a notifier that awaits the real dispatch.
+  webhooks?: WebhookNotifier,
 ): Promise<HandleResult> {
   const stored = await store.insertMessage(comment);
   if (!stored) {
@@ -135,6 +143,23 @@ export async function handleIncoming(
       autoReply: { outcome: "no_send", reason: "dedupe" },
       dmSent: false,
     };
+  }
+
+  if (webhooks) {
+    try {
+      await webhooks.notify("inbox.message_received", comment.workspaceId, {
+        messageId: comment.id,
+        workspaceId: comment.workspaceId,
+        provider: comment.provider,
+        senderId: comment.senderId,
+        senderName: comment.senderName ?? null,
+        body: comment.body,
+        channel: comment.channel,
+        receivedAt: comment.receivedAt,
+      });
+    } catch {
+      // A webhook must never fail or block the inbox flow.
+    }
   }
 
   const [rules, optedOut, recent, todayCount, settings] = await Promise.all([
