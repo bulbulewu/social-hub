@@ -9,7 +9,34 @@ import { deleteDraft, loadDrafts, loadSettings, saveDraft, type SharedDraft } fr
 import { appMode } from "../../src/lib/auth";
 import "../../src/styles.css";
 
-const PLATFORMS = ["facebook", "instagram", "youtube", "tiktok", "x", "linkedin"] as const;
+// Phase 11: all 17 platforms. The original 6 keep their exact
+// behaviour (toggle into the draft's platform list). Reddit is shown
+// but DISABLED — Reddit closed new public Data API requests on
+// 2026-10-31, so the Reddit adapter stays demo-only and a popup
+// draft must never target it. (The extension has no i18n bundle —
+// like the rest of this popup, the note below stays in English;
+// the web app's Bangla/English strings live in apps/web/src/i18n.)
+const PLATFORMS = [
+  "facebook",
+  "instagram",
+  "youtube",
+  "tiktok",
+  "x",
+  "linkedin",
+  "pinterest",
+  "threads",
+  "bluesky",
+  "google_business",
+  "telegram",
+  "tumblr",
+  "vk",
+  "mastodon",
+  "vimeo",
+  "woocommerce",
+] as const;
+
+/** Shown, but never selectable. */
+const UNAVAILABLE_PLATFORMS = ["reddit"] as const;
 
 function Popup() {
   const [text, setText] = useState("");
@@ -63,7 +90,20 @@ function Popup() {
             {p}
           </button>
         ))}
+        {UNAVAILABLE_PLATFORMS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="chip"
+            disabled
+            aria-disabled="true"
+            title="Reddit is not available — its Data API closed to new requests, so this app never posts there."
+          >
+            {p} (unavailable)
+          </button>
+        ))}
       </div>
+      <p className="note">Reddit is unavailable — its Data API closed to new requests (Oct 31, 2026).</p>
       <button type="button" className="btn" disabled={!text.trim()} onClick={() => void save()}>
         Save draft
       </button>

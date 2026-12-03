@@ -143,9 +143,16 @@ async function runCanary(): Promise<void> {
   } else {
     console.log("canary: youtube skipped (no YOUTUBE_API_KEY)");
   }
-  // TikTok / X / LinkedIn: no free cheap read-only call without a
-  // dedicated token — skipped, never faked as ok.
-  for (const p of ["tiktok", "x", "linkedin"]) {
+  // Bluesky: the public AppView read needs no key — cheap and always on.
+  const bsky = await canaryCall(
+    "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=bsky.app",
+  );
+  results.push({ provider: "bluesky", ok: bsky.ok, checkedAt: nowIso, error: bsky.error });
+  // TikTok / X / LinkedIn / Mastodon / Threads / VK / Vimeo /
+  // Pinterest / Tumblr / Telegram / Google Business / WooCommerce:
+  // no free cheap read-only call without a dedicated token — skipped,
+  // never faked as ok. Reddit: never checked at all (demo-only).
+  for (const p of ["tiktok", "x", "linkedin", "mastodon", "threads", "vk", "vimeo", "pinterest", "tumblr", "telegram", "google_business", "woocommerce"]) {
     console.log(`canary: ${p} skipped (no token configured)`);
   }
   if (results.length === 0) {

@@ -1,11 +1,7 @@
-// Analytics page (Phase 5, Prompt 5.2; extended Phase 9, Prompt 9.1).
-//
-// Totals + top posts from the analytics rows, plus the Ask-Your-Data
-// chat panel (fixed read-only query set in @social-hub/ai — the model
-// never gets raw SQL access). Phase 9 adds: per-platform comparison,
-// best-time heatmap (7 days × 24 hours, from @social-hub/core),
-// CSV export, and keyword monitoring (official endpoints only —
-// today YouTube search; other platforms stay paused, never scraped).
+// Analytics page (Phase 5, Prompt 5.2; extended Phase 9, Prompt 9.1;
+// Phase 11: keyword monitoring covers all 17 platforms — live on
+// YouTube, Bluesky, Mastodon, Threads, VK and Vimeo via official
+// search; other platforms stay paused, never scraped).
 //
 // PDF export: one-click branded report via jsPDF (lazy-loaded on
 // click, never in the main bundle — see lib/pdfExport.ts). The data
@@ -29,10 +25,12 @@ import {
   type Competitor,
   type CompetitorInput,
   type KeywordMonitor,
+  type ListeningPlatform,
   type Mention,
   type MetricPlatform,
   type MetricSnapshot,
 } from "@social-hub/core";
+import { PLATFORM_IDS, PLATFORM_NAMES } from "@social-hub/providers";
 import { useSettings } from "../lib/settings";
 import { aiErrorMessage, useAi } from "../lib/ai";
 import { useAuth } from "../lib/auth";
@@ -410,7 +408,7 @@ export function AnalyticsPage() {
   const [pdfError, setPdfError] = useState("");
   const [monitors, setMonitors] = useState<KeywordMonitor[]>(loadMonitors);
   const [keyword, setKeyword] = useState("");
-  const [monitorPlatform, setMonitorPlatform] = useState<"youtube" | "any">("youtube");
+  const [monitorPlatform, setMonitorPlatform] = useState<ListeningPlatform | "any">("youtube");
   const [monitorError, setMonitorError] = useState("");
   const alerts = useMemo(() => matchMentions(monitors, DEMO_MENTIONS), [monitors]);
 
@@ -688,12 +686,16 @@ export function AnalyticsPage() {
           />
           <select
             value={monitorPlatform}
-            onChange={(e) => setMonitorPlatform(e.target.value as "youtube" | "any")}
+            onChange={(e) => setMonitorPlatform(e.target.value as ListeningPlatform | "any")}
             aria-label={strings.analytics.platform}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           >
-            <option value="youtube">YouTube</option>
-            <option value="any">Any (official only)</option>
+            {PLATFORM_IDS.map((p) => (
+              <option key={p} value={p}>
+                {PLATFORM_NAMES[p]}
+              </option>
+            ))}
+            <option value="any">{strings.analytics.monitorAny}</option>
           </select>
           <button
             type="button"
@@ -706,12 +708,13 @@ export function AnalyticsPage() {
         {monitorError && (
           <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{monitorError}</p>
         )}
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.analytics.listeningLiveNote}</p>
         <ul className="mt-3 space-y-2 text-sm">
           {monitors.map((m) => {
             const avail =
               m.platform === "any"
                 ? listeningAvailability("youtube")
-                : listeningAvailability(m.platform as "youtube" | "facebook" | "instagram" | "x" | "tiktok" | "linkedin");
+                : listeningAvailability(m.platform);
             return (
               <li key={m.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-100 pb-2 dark:border-slate-800">
                 <span className="text-slate-800 dark:text-slate-100">“{m.keyword}” · {m.platform}</span>

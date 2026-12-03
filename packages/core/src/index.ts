@@ -79,6 +79,8 @@ export {
 } from "./pdfReport";
 export type { PdfTopPost, PdfPlatformRow, PdfReportData, BuildPdfReportInput } from "./pdfReport";
 export {
+  LISTENING_LIVE_PLATFORMS,
+  isListeningAvailable,
   listeningAvailability,
   matchMentions,
   validateMonitor,

@@ -4,7 +4,7 @@
 // that target. Keyword listening matches YouTube mentions and stores
 // each new match once as an Inbox alert.
 import { describe, expect, it } from "vitest";
-import { MockProvider } from "@social-hub/providers";
+import { createDefaultRegistry, MockProvider, PLATFORM_IDS } from "@social-hub/providers";
 import {
   runMetricsJob,
   type MetricsStore,
@@ -138,5 +138,83 @@ describe("runMetricsJob", () => {
     const report = await runMetricsJob(store, { get: () => undefined }, { now: () => NOW });
     expect(report.alerts).toBe(0);
     expect(store.alerts).toHaveLength(0);
+  });
+
+  it("Phase 11: all 17 platforms — live-capable fetch, no-endpoint + Reddit report unavailable, never fake numbers", async () => {
+    const store = new MemoryStore();
+    store.targets = PLATFORM_IDS.map((platform, i) => ({
+      targetId: `t_all_${i}`,
+      postId: `p_all_${i}`,
+      workspaceId: "ws1",
+      platform,
+      externalId: `${platform}_post_${i}`,
+      date: "2026-12-03",
+      hour: 10,
+    }));
+    const registry = createDefaultRegistry();
+    for (const provider of registry.list()) await provider.connect();
+    const report = await runMetricsJob(store, registry, { now: () => NOW });
+    expect(report.targets).toBe(17);
+    // 11 live-capable platforms fetch (mock numbers, deterministic).
+    expect(report.fetched).toBe(11);
+    expect(report.failed).toBe(0);
+    expect(report.unavailable).toBe(6);
+    expect(store.snapshots).toHaveLength(11);
+    // No snapshot exists for a no-endpoint platform or Reddit.
+    const snapPlatforms = new Set(store.snapshots.map((s) => s.platform));
+    for (const p of ["linkedin", "tiktok", "google_business", "telegram", "woocommerce", "reddit"] as const) {
+      expect(snapPlatforms.has(p)).toBe(false);
+    }
+    for (const p of ["facebook", "youtube", "pinterest", "threads", "bluesky", "tumblr", "vk", "mastodon", "vimeo", "instagram", "x"] as const) {
+      expect(snapPlatforms.has(p)).toBe(true);
+    }
+    const unavailable = report.details.filter((d) => d.outcome === "unavailable");
+    expect(unavailable.map((d) => d.platform).sort()).toEqual(
+      ["google_business", "linkedin", "reddit", "telegram", "tiktok", "woocommerce"].sort(),
+    );
+    for (const d of unavailable) expect(d.reason).toBeTruthy();
+    const reddit = unavailable.find((d) => d.platform === "reddit");
+    expect(reddit?.reason).toContain("2026-10-31");
+  });
+
+  it("Phase 11: fetchMentions alerts Bluesky matches; a Reddit monitor never fetches", async () => {
+    const store = new MemoryStore();
+    store.targets = [];
+    store.monitors = [
+      { id: "m-bsky", workspaceId: "ws1", keyword: "winter sale", platform: "bluesky", enabled: true, createdAt: "2026-12-03" },
+      { id: "m-any", workspaceId: "ws1", keyword: "winter sale", platform: "any", enabled: true, createdAt: "2026-12-03" },
+      { id: "m-reddit", workspaceId: "ws1", keyword: "winter sale", platform: "reddit", enabled: true, createdAt: "2026-12-03" },
+      { id: "m-fb", workspaceId: "ws1", keyword: "winter sale", platform: "facebook", enabled: true, createdAt: "2026-12-03" },
+    ];
+    const fetched: string[] = [];
+    const report = await runMetricsJob(
+      store,
+      { get: () => undefined },
+      {
+        now: () => NOW,
+        fetchMentions: async (platform, keyword) => {
+          fetched.push(platform);
+          if (platform === "bluesky") {
+            return [
+              { id: "bsky_1", platform: "bluesky", keyword, author: "@shop", text: "Our winter sale is live!", publishedAt: "2026-12-03T01:00:00Z" },
+            ];
+          }
+          return [];
+        },
+      },
+    );
+    // Fetched for bluesky (direct monitor + the 'any' monitor) and
+    // for youtube (the 'any' monitor expands to every live platform,
+    // but only platforms with a fetcher return mentions). Never for
+    // reddit or facebook — no endpoint, no fetch, no scraping.
+    expect(fetched).not.toContain("reddit");
+    expect(fetched).not.toContain("facebook");
+    expect(fetched).toContain("bluesky");
+    // One alert: the direct Bluesky monitor claims the mention; the
+    // 'any' monitor sees the same mention id as already alerted, so
+    // it never alerts twice.
+    expect(report.alerts).toBe(1);
+    expect(store.alerts).toHaveLength(1);
+    expect(store.alerts.every((a) => a.platform === "bluesky")).toBe(true);
   });
 });

@@ -174,6 +174,20 @@ const PLATFORM_FEATURES: Record<string, { bn: string[]; en: string[] }> = {
   tiktok: { bn: ["TikTok পোস্ট (ড্রাফট মোড)"], en: ["TikTok posting (draft mode)"] },
   x: { bn: ["X পোস্ট"], en: ["X posting"] },
   linkedin: { bn: ["LinkedIn পোস্ট"], en: ["LinkedIn posting"] },
+  // Phase 11: the 11 Phase 10 platforms. Reddit's entry is honest
+  // about its state — the watcher only reads a public docs page; the
+  // Reddit adapter itself stays demo-only and is never called.
+  pinterest: { bn: ["Pinterest পিন প্রকাশ", "Pinterest মেট্রিক্স"], en: ["Pinterest pin publishing", "Pinterest metrics"] },
+  threads: { bn: ["Threads পোস্ট", "Threads মেট্রিক্স", "Threads লিসনিং"], en: ["Threads posting", "Threads metrics", "Threads listening"] },
+  bluesky: { bn: ["Bluesky পোস্ট", "Bluesky মেট্রিক্স", "Bluesky লিসনিং"], en: ["Bluesky posting", "Bluesky metrics", "Bluesky listening"] },
+  reddit: { bn: ["Reddit পোস্ট (ডেমো-শুধু, বন্ধ)"], en: ["Reddit posting (demo-only, unavailable)"] },
+  google_business: { bn: ["Google Business পোস্ট"], en: ["Google Business posting"] },
+  telegram: { bn: ["Telegram পোস্ট"], en: ["Telegram posting"] },
+  tumblr: { bn: ["Tumblr পোস্ট", "Tumblr মেট্রিক্স"], en: ["Tumblr posting", "Tumblr metrics"] },
+  vk: { bn: ["VK পোস্ট", "VK মেট্রিক্স", "VK লিসনিং"], en: ["VK posting", "VK metrics", "VK listening"] },
+  mastodon: { bn: ["Mastodon পোস্ট", "Mastodon মেট্রিক্স", "Mastodon লিসনিং"], en: ["Mastodon posting", "Mastodon metrics", "Mastodon listening"] },
+  vimeo: { bn: ["Vimeo ভিডিও আপলোড", "Vimeo মেট্রিক্স", "Vimeo লিসনিং"], en: ["Vimeo video upload", "Vimeo metrics", "Vimeo listening"] },
+  woocommerce: { bn: ["WooCommerce প্রোডাক্ট প্রকাশ"], en: ["WooCommerce product publishing"] },
 };
 
 /**
@@ -202,8 +216,8 @@ export function draftChangelogEntry(
     platform: change.platform,
     title_bn: `${change.label} পরিবর্তন হয়েছে`,
     title_en: `${change.label} changed`,
-    what_changed_bn: `অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: ${excerpt}`,
-    what_changed_en: `The official changelog page has new text: ${excerpt}`,
+    what_changed_bn: `অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: ${excerpt} (প্রভাবিত ফিচার: ${features.bn.join(", ")})`,
+    what_changed_en: `The official changelog page has new text: ${excerpt} (Affected features: ${features.en.join(", ")})`,
     what_to_do_bn: [
       "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
       "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।",
