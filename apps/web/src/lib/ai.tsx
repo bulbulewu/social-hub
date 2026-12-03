@@ -4,6 +4,12 @@
 // the rest of the app keeps working.
 import { useCallback, useEffect, useState } from "react";
 import { browserKeyStore, GeminiClient, GeminiError } from "@social-hub/ai";
+import { geminiUsageRecorder, usageStorage } from "./usage";
+
+// Phase 11 usage counting: every successful live Gemini call the
+// client makes is recorded once, locally (see lib/usage.ts). Demo
+// answers and failed calls never report.
+const recordGeminiCall = geminiUsageRecorder(usageStorage());
 
 const store = browserKeyStore();
 
@@ -17,7 +23,7 @@ export interface AiState {
 }
 
 export function useAi(): AiState {
-  const [client, setClient] = useState<GeminiClient>(() => new GeminiClient({}));
+  const [client, setClient] = useState<GeminiClient>(() => new GeminiClient({ onAiCall: recordGeminiCall }));
   const [hasKey, setHasKey] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -25,7 +31,7 @@ export function useAi(): AiState {
     let alive = true;
     void store.getKey().then((key) => {
       if (!alive) return;
-      setClient(new GeminiClient({ apiKey: key }));
+      setClient(new GeminiClient({ apiKey: key, onAiCall: recordGeminiCall }));
       setHasKey(key !== null);
       setLoading(false);
     });
@@ -37,13 +43,13 @@ export function useAi(): AiState {
   const saveKey = useCallback(async (key: string) => {
     await store.saveKey(key);
     const saved = await store.getKey();
-    setClient(new GeminiClient({ apiKey: saved }));
+    setClient(new GeminiClient({ apiKey: saved, onAiCall: recordGeminiCall }));
     setHasKey(saved !== null);
   }, []);
 
   const clearKey = useCallback(async () => {
     store.clearKey();
-    setClient(new GeminiClient({}));
+    setClient(new GeminiClient({ onAiCall: recordGeminiCall }));
     setHasKey(false);
   }, []);
 

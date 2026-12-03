@@ -125,7 +125,10 @@ export async function generatePlan(client: GeminiClient, input: PlannerInput): P
     return { days, source: "demo", model: "demo" };
   }
   const prompt = buildPlannerPrompt(input);
-  const res: AiResult = await client.generateTextWithRetry(prompt, { jsonSchema: PLAN_JSON_SCHEMA });
+  const res: AiResult = await client.generateTextWithRetry(prompt, {
+    jsonSchema: PLAN_JSON_SCHEMA,
+    usageFeature: "planner",
+  });
   const days = parsePlanResponse(res.text, input);
   return { days, source: "gemini", model: res.model || DEFAULT_MODEL };
 }

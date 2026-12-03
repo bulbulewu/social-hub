@@ -19,6 +19,7 @@ import {
   aggregateMetrics,
   buildComparisonRows,
   buildHeatmap,
+  buildKpiGoal,
   classifySentimentKeyword,
   COMPETITOR_PLATFORMS,
   listeningAvailability,
@@ -27,7 +28,14 @@ import {
   removeCompetitor,
   summarizeSentiment,
   validateCompetitor,
+  validateKpiGoalInput,
   validateMonitor,
+  goalsProgress,
+  KPI_METRICS,
+  type KpiCurrentStats,
+  type KpiGoal,
+  type KpiGoalStatus,
+  type KpiMetric,
   type Competitor,
   type CompetitorInput,
   type KeywordMonitor,
@@ -46,6 +54,13 @@ import {
   loadCompetitors,
   saveCompetitors,
 } from "../lib/competitors";
+import {
+  createKpiGoalToStore,
+  loadKpiGoals,
+  removeKpiGoalFromList,
+  saveKpiGoals,
+  updateKpiGoalInList,
+} from "../lib/kpiGoals";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { useBranding } from "../lib/branding";
 import { en as enStrings } from "../i18n";
@@ -353,10 +368,6 @@ function CompetitorsSection({
   );
 }
 
-// Phase 11: sentiment summary — counts + share of incoming inbox
-// messages by sentiment. Keyword analysis only (no key needed, and
-// the per-message Gemini re-analysis from the Inbox is in-memory);
-// the note says so plainly.
 function SentimentSummarySection() {
   const { strings } = useSettings();
   const { threads } = useInbox();
@@ -408,6 +419,282 @@ function SentimentSummarySection() {
   );
 }
 
+function GoalsSection({
+  workspaceId,
+  stats,
+  isDemo,
+}: {
+  workspaceId: string;
+  stats: KpiCurrentStats;
+  isDemo: boolean;
+}) {
+  const { strings } = useSettings();
+  const t = strings.kpiGoals;
+  const storage = useMemo(() => browserStorage(), []);
+  const [goals, setGoals] = useState<KpiGoal[]>(() => loadKpiGoals(storage, workspaceId));
+  const [metric, setMetric] = useState<KpiMetric>("reach");
+  const [target, setTarget] = useState("");
+  const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [periodEnd, setPeriodEnd] = useState("");
+  const [currentFollowers, setCurrentFollowers] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
+  const [note, setNote] = useState("");
+
+  const progress = useMemo(() => goalsProgress(goals, stats), [goals, stats]);
+  const metricLabel = (m: KpiMetric): string =>
+    m === "followers"
+      ? t.followers
+      : m === "reach"
+        ? t.reach
+        : m === "posts_per_week"
+          ? t.postsPerWeek
+          : t.engagementRate;
+  const statusLabel = (s: KpiGoalStatus): string =>
+    s === "achieved"
+      ? t.statusAchieved
+      : s === "on_track"
+        ? t.statusOnTrack
+        : s === "behind"
+          ? t.statusBehind
+          : t.statusNoData;
+  const statusClass = (s: KpiGoalStatus): string =>
+    s === "achieved"
+      ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+      : s === "on_track"
+        ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
+        : s === "behind"
+          ? "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200"
+          : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200";
+  const barClass = (s: KpiGoalStatus): string =>
+    s === "achieved" ? "bg-green-600" : s === "on_track" ? "bg-blue-600" : s === "behind" ? "bg-amber-500" : "bg-slate-300 dark:bg-slate-600";
+
+  const persist = (next: KpiGoal[]) => {
+    setGoals(next);
+    saveKpiGoals(storage, workspaceId, next);
+  };
+
+  const resetForm = () => {
+    setMetric("reach");
+    setTarget("");
+    setPeriodStart(new Date().toISOString().slice(0, 10));
+    setPeriodEnd("");
+    setCurrentFollowers("");
+    setEditingId(null);
+    setFormError("");
+  };
+
+  const saveGoal = () => {
+    const parsedTarget = Number(target);
+    const parsedCurrent = currentFollowers.trim() === "" ? null : Number(currentFollowers);
+    const input = {
+      metric,
+      target: parsedTarget,
+      periodStart,
+      periodEnd: periodEnd.trim() || null,
+      currentValue: metric === "followers" ? parsedCurrent : null,
+    };
+    if (editingId) {
+      const existing = goals.find((g) => g.id === editingId);
+      if (!existing) return;
+      const check = validateKpiGoalInput(
+        input,
+        goals.filter((g) => g.id !== editingId),
+      );
+      if (!check.ok) {
+        setFormError(errorMessage(check.error));
+        return;
+      }
+      const updated: KpiGoal = {
+        ...buildKpiGoal(input, workspaceId, editingId),
+        createdAt: existing.createdAt,
+      };
+      persist(updateKpiGoalInList(goals, updated));
+      resetForm();
+      setNote(t.updated);
+      return;
+    }
+    const created = createKpiGoalToStore(input, workspaceId, goals);
+    if (!created.ok) {
+      setFormError(errorMessage(created.error));
+      return;
+    }
+    persist([...goals, created.goal]);
+    resetForm();
+    setNote(t.added);
+  };
+
+  const errorMessage = (error: string): string =>
+    error === "target_invalid"
+      ? t.targetInvalid
+      : error === "period_invalid"
+        ? t.periodInvalid
+        : error === "current_invalid"
+          ? t.currentInvalid
+          : error === "duplicate_metric"
+            ? t.duplicateMetric
+            : t.targetInvalid;
+
+  const startEdit = (goal: KpiGoal) => {
+    setEditingId(goal.id);
+    setMetric(goal.metric);
+    setTarget(String(goal.target));
+    setPeriodStart(goal.periodStart);
+    setPeriodEnd(goal.periodEnd ?? "");
+    setCurrentFollowers(goal.currentValue === null ? "" : String(goal.currentValue));
+    setFormError("");
+    setNote("");
+  };
+
+  const removeOne = (id: string) => {
+    persist(removeKpiGoalFromList(goals, id));
+    if (editingId === id) resetForm();
+    setNote(t.removed);
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.title}</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+      {isDemo && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{t.demoNote}</p>}
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.storedNote}</p>
+      {metric === "followers" && (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.followersManualNote}</p>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <select
+          value={metric}
+          onChange={(e) => setMetric(e.target.value as KpiMetric)}
+          aria-label={t.metric}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        >
+          {KPI_METRICS.map((m) => (
+            <option key={m} value={m}>
+              {metricLabel(m)}
+            </option>
+          ))}
+        </select>
+        <input
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          placeholder={t.targetPlaceholder}
+          aria-label={t.target}
+          inputMode="decimal"
+          className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <input
+          type="date"
+          value={periodStart}
+          onChange={(e) => setPeriodStart(e.target.value)}
+          aria-label={t.periodStart}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <input
+          type="date"
+          value={periodEnd}
+          onChange={(e) => setPeriodEnd(e.target.value)}
+          aria-label={t.periodEnd}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+        />
+        {metric === "followers" && (
+          <input
+            value={currentFollowers}
+            onChange={(e) => setCurrentFollowers(e.target.value)}
+            placeholder={t.currentFollowersPlaceholder}
+            aria-label={t.currentFollowers}
+            inputMode="decimal"
+            className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+        )}
+        <button
+          type="button"
+          onClick={saveGoal}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          {editingId ? t.save : t.add}
+        </button>
+        {editingId && (
+          <button
+            type="button"
+            onClick={resetForm}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:underline dark:text-slate-300"
+          >
+            {t.cancel}
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        {t.periodStart} · {t.periodEnd} — {t.periodEndHint}
+      </p>
+      {formError && (
+        <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+          {formError}
+        </p>
+      )}
+      {note && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{note}</p>}
+
+      {goals.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{t.noGoals}</p>
+      ) : (
+        <ul className="mt-3 space-y-4">
+          {progress.map((p) => (
+            <li key={p.goal.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {metricLabel(p.goal.metric)} —{" "}
+                  {p.current === null ? "—" : p.current.toLocaleString()} / {p.target.toLocaleString()}
+                  {p.goal.metric === "engagement_rate" ? "%" : ""}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusClass(p.status)}`}
+                >
+                  {statusLabel(p.status)}
+                </span>
+              </div>
+              <div
+                className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+                role="progressbar"
+                aria-valuenow={Math.round(p.ratio * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`${metricLabel(p.goal.metric)} ${Math.round(p.percent)}%`}
+              >
+                <div className={`h-full ${barClass(p.status)}`} style={{ width: `${Math.max(2, p.ratio * 100)}%` }} />
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {Math.round(p.percent)}% ·{" "}
+                {p.status === "achieved"
+                  ? t.statusAchieved
+                  : p.status === "no_data"
+                    ? t.statusNoData
+                    : `${p.remaining.toLocaleString()} ${t.remaining}`}
+                {p.goal.periodEnd ? ` · ${p.goal.periodStart} – ${p.goal.periodEnd}` : ""}
+              </p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => startEdit(p.goal)}
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {t.edit}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeOne(p.goal.id)}
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:border-slate-600 dark:text-red-400 dark:hover:bg-slate-800"
+                >
+                  {t.remove}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function AnalyticsPage() {
   const { strings } = useSettings();
   const { client } = useAi();
@@ -439,6 +726,18 @@ export function AnalyticsPage() {
   const maxHeat = Math.max(0, ...heatmap.map((c) => c.avgEngagement));
   const reach = rows.reduce((s, r) => s + r.reach, 0);
   const engagement = rows.reduce((s, r) => s + engagementOf(r), 0);
+  // KPI goal inputs (Phase 11): from the same rows the page already
+  // shows. getAnalyticsRows() returns demo rows until live metrics
+  // land, so the Goals section labels them demo.
+  const kpiStats: KpiCurrentStats = useMemo(() => {
+    if (rows.length === 0) return { reach: null, postsPerWeek: null, engagementRate: null };
+    const dates = rows.map((r) => r.date).sort();
+    const max = new Date(`${dates[dates.length - 1] ?? ""}T00:00:00Z`).getTime();
+    const postsPerWeek = rows.filter(
+      (r) => (max - new Date(`${r.date}T00:00:00Z`).getTime()) / 86_400_000 <= 7,
+    ).length;
+    return { reach, postsPerWeek, engagementRate: summary.avgEngagementRate };
+  }, [rows, reach, summary]);
   const best = runQuery("best_time", rows);
   const topPosts = useMemo(
     () =>
@@ -590,6 +889,11 @@ export function AnalyticsPage() {
         </div>
         <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
         <SentimentSummarySection />
+        <GoalsSection
+          workspaceId={currentWorkspace?.id ?? "demo"}
+          stats={{ reach: null, postsPerWeek: null, engagementRate: null }}
+          isDemo
+        />
         <CompetitorsSection
           workspaceId={currentWorkspace?.id ?? "demo"}
           ownPosts={0}
@@ -641,6 +945,11 @@ export function AnalyticsPage() {
       </div>
 
       <SentimentSummarySection />
+      <GoalsSection
+        workspaceId={currentWorkspace?.id ?? "demo"}
+        stats={kpiStats}
+        isDemo
+      />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.perPlatform}</h2>
