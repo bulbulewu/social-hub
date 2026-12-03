@@ -20,6 +20,33 @@ export type {
   CsvParseResult,
   ScheduledPostDraft,
 } from "./bulk";
+export {
+  BULK_UNDO_WINDOW_MS,
+  PUBLISH_LOCK_STALE_MS,
+  applyBulkDelete,
+  applyBulkReschedule,
+  isPublishingNow,
+  isUndoExpired,
+  planBulkDelete,
+  planBulkReschedule,
+  pruneExpiredOperations,
+  snapshotPost,
+  snapshotPosts,
+  undoBulkOperation,
+  undoRemainingMs,
+} from "./bulkOps";
+export type {
+  BulkApplyResult,
+  BulkOperation,
+  BulkOperationKind,
+  BulkPlan,
+  BulkPostLike,
+  BulkPostSnapshot,
+  BulkRefusal,
+  BulkRefusalReason,
+  BulkTargetLike,
+  BulkUndoResult,
+} from "./bulkOps";
 
 export {
   DEFAULT_RSS_TEMPLATE,

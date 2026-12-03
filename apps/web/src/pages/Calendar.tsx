@@ -6,6 +6,7 @@
 import { useMemo, useState } from "react";
 import { useSettings } from "../lib/settings";
 import { usePosts } from "../lib/posts";
+import { BulkBar } from "../components/BulkBar";
 import { EmptyState } from "../components/ui";
 import { DEMO_PLATFORM_LABELS, type Post, type PostStatus } from "../lib/demo";
 import { utcToZonedParts, zonedDayKey, zonedWallToUtc } from "../lib/timezone";
@@ -42,34 +43,49 @@ function dayKey(d: Date, tz: string): string {
 
 function Chip({
   post,
+  selected,
+  onToggleSelect,
   onEdit,
 }: {
   post: Post;
+  selected: boolean;
+  onToggleSelect: () => void;
   onEdit: () => void;
 }) {
   const { strings } = useSettings();
-  const { timezone } = usePosts();
+  const { timezone, canEdit } = usePosts();
   const time = post.scheduledAt ? utcToZonedParts(post.scheduledAt, timezone).time : null;
   return (
-    <button
-      type="button"
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", post.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
-      onClick={onEdit}
-      title={`${strings.calendar.clickToEdit} — ${strings.postStatus[post.status]}`}
-      className={`w-full cursor-grab rounded-md px-1.5 py-1 text-left text-xs active:cursor-grabbing ${CHIP_STYLES[post.status]}`}
-    >
-      <span className="block truncate font-medium">
-        {time ? `${time} ` : ""}
-        {post.body.split("\n")[0]}
-      </span>
-      <span className="block truncate opacity-75">
-        {post.targets.map((t) => DEMO_PLATFORM_LABELS[t.platform]).join(", ")}
-      </span>
-    </button>
+    <div className="flex items-start gap-1">
+      {canEdit && (
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={onToggleSelect}
+          aria-label={`${strings.bulkOps.title}: ${post.body.split("\n")[0]?.slice(0, 40) ?? ""}`}
+          className="mt-1.5 shrink-0"
+        />
+      )}
+      <button
+        type="button"
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/plain", post.id);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onClick={onEdit}
+        title={`${strings.calendar.clickToEdit} — ${strings.postStatus[post.status]}`}
+        className={`w-full cursor-grab rounded-md px-1.5 py-1 text-left text-xs active:cursor-grabbing ${CHIP_STYLES[post.status]}`}
+      >
+        <span className="block truncate font-medium">
+          {time ? `${time} ` : ""}
+          {post.body.split("\n")[0]}
+        </span>
+        <span className="block truncate opacity-75">
+          {post.targets.map((t) => DEMO_PLATFORM_LABELS[t.platform]).join(", ")}
+        </span>
+      </button>
+    </div>
   );
 }
 
@@ -79,6 +95,14 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
   const [view, setView] = useState<"week" | "month">("month");
   const [cursor, setCursor] = useState(() => new Date());
   const [notice, setNotice] = useState("");
+  // Phase 11 bulk operations: selected post ids for the BulkBar.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedPosts = useMemo(
+    () => posts.filter((p) => selectedIds.includes(p.id)),
+    [posts, selectedIds],
+  );
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const today = useMemo(() => new Date(), []);
 
   const byDay = useMemo(() => {
@@ -176,7 +200,13 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
         </span>
         <div className="mt-1 space-y-1">
           {dayPosts.map((p) => (
-            <Chip key={p.id} post={p} onEdit={() => editPost(p)} />
+            <Chip
+              key={p.id}
+              post={p}
+              selected={selectedIds.includes(p.id)}
+              onToggleSelect={() => toggleSelect(p.id)}
+              onEdit={() => editPost(p)}
+            />
           ))}
         </div>
       </div>
@@ -209,6 +239,8 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           ))}
         </div>
       </div>
+
+      <BulkBar selected={selectedPosts} onClear={() => setSelectedIds([])} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -294,7 +326,12 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           <div className="flex flex-wrap gap-2">
             {unscheduled.map((p) => (
               <div key={p.id} className="w-56">
-                <Chip post={p} onEdit={() => editPost(p)} />
+                <Chip
+                  post={p}
+                  selected={selectedIds.includes(p.id)}
+                  onToggleSelect={() => toggleSelect(p.id)}
+                  onEdit={() => editPost(p)}
+                />
               </div>
             ))}
           </div>

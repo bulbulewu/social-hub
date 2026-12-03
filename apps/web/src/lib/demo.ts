@@ -66,6 +66,12 @@ export interface PostTarget {
   status: PostTargetStatus;
   error?: string | null;
   publishedAt?: string | null;
+  /**
+   * Scheduler claim (post_targets.locked_at, migration 0002): set
+   * while the Worker is publishing this target. Phase 11 bulk ops
+   * refuse to touch a post with a fresh lock. Null = not locked.
+   */
+  lockedAt?: string | null;
 }
 
 /**
