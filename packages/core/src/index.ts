@@ -63,6 +63,33 @@ export type {
   DmDecision,
 } from "./inbox";
 export {
+  buildKpiGoal,
+  currentValueForGoal,
+  goalProgress,
+  goalsProgress,
+  isKpiMetric,
+  KPI_METRICS,
+  removeKpiGoal,
+  validateKpiGoalInput,
+} from "./kpiGoals";
+export type {
+  KpiCurrentStats,
+  KpiGoal,
+  KpiGoalInput,
+  KpiGoalProgress,
+  KpiGoalStatus,
+  KpiGoalValidation,
+  KpiGoalValidationError,
+  KpiMetric,
+} from "./kpiGoals";
+export {
+  MAX_USAGE_ENTRIES,
+  USAGE_RETENTION_DAYS,
+  recordUsage,
+  summarizeUsage,
+} from "./usage";
+export type { UsageEntry, UsageFeature, UsagePeriodSummary, UsageProvider, UsageSummary } from "./usage";
+export {
   aggregateMetrics,
   buildHeatmap,
   engagementOfSnapshot,

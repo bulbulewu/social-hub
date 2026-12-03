@@ -171,6 +171,31 @@ export interface GenerateTextOptions {
   /** When set, the model must reply with JSON matching this schema. */
   jsonSchema?: GeminiJsonSchema;
   maxOutputTokens?: number;
+  /**
+   * Phase 11 usage counting: which feature this call belongs to, so
+   * the Usage display can split Gemini calls (caption / planner / …).
+   * Defaults to "other".
+   */
+  usageFeature?: AiUsageFeature;
+}
+
+/** Phase 11 usage counting — one completed, successful AI call. */
+export type AiUsageFeature =
+  | "caption"
+  | "hashtags"
+  | "rewrite"
+  | "ideas"
+  | "planner"
+  | "ask_data"
+  | "image"
+  | "translation"
+  | "other";
+
+export interface AiCallRecord {
+  provider: "gemini" | "pollinations";
+  feature: AiUsageFeature;
+  /** "gemini" for a real provider call; demo answers are never reported. */
+  source: "gemini";
 }
 
 interface GeminiPart {
@@ -253,6 +278,13 @@ export class GeminiClient {
    *  back to lite; image calls get longer because generation is slow. */
   private textTimeoutMs: number;
   private imageTimeoutMs: number;
+  /**
+   * Phase 11 usage counting: called once per SUCCESSFUL live Gemini
+   * call (text or image), with the feature that made it. Demo answers
+   * (no key) and failed calls never report — the Usage display counts
+   * real provider calls only. Optional; the client works without it.
+   */
+  private onAiCall?: (call: AiCallRecord) => void;
 
   constructor(opts: {
     apiKey?: string | null;
@@ -261,6 +293,7 @@ export class GeminiClient {
     sleep?: (ms: number) => Promise<void>;
     textTimeoutMs?: number;
     imageTimeoutMs?: number;
+    onAiCall?: (call: AiCallRecord) => void;
   } = {}) {
     this.apiKey = opts.apiKey?.trim() ? opts.apiKey.trim() : null;
     this.model = opts.model ?? DEFAULT_MODEL;
@@ -268,6 +301,7 @@ export class GeminiClient {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.textTimeoutMs = opts.textTimeoutMs ?? 30_000;
     this.imageTimeoutMs = opts.imageTimeoutMs ?? 120_000;
+    this.onAiCall = opts.onAiCall;
   }
 
   /**
@@ -350,6 +384,8 @@ export class GeminiClient {
     if (Object.keys(generationConfig).length > 0) body.generationConfig = generationConfig;
 
     const text = await this.callModel(this.model, body);
+    // Successful live call only — demo answers return above, failures throw.
+    this.onAiCall?.({ provider: "gemini", feature: opts.usageFeature ?? "other", source: "gemini" });
     return { text, model: this.model, source: "gemini" };
   }
 
@@ -425,6 +461,7 @@ export class GeminiClient {
           model: FALLBACK_MODEL,
           fetchFn: this.fetchFn,
           sleep: this.sleep,
+          onAiCall: this.onAiCall,
         });
         try {
           const res = await fallback.generateText(prompt, opts);
@@ -458,28 +495,32 @@ export class GeminiClient {
       return { text: demoCaption(options), model: "demo", source: "demo" };
     }
     const prompt = buildCaptionPrompt(options);
-    return this.generateTextWithRetry(prompt);
+    return this.generateTextWithRetry(prompt, { usageFeature: "caption" });
   }
 
   async suggestHashtags(topic: string, platform: string, language: AiLanguage = "bn"): Promise<AiResult> {
     if (!this.apiKey) {
       return { text: demoHashtags(topic, platform, language), model: "demo", source: "demo" };
     }
-    return this.generateTextWithRetry(buildHashtagPrompt(topic, platform, language));
+    return this.generateTextWithRetry(buildHashtagPrompt(topic, platform, language), {
+      usageFeature: "hashtags",
+    });
   }
 
   async rewrite(options: RewriteOptions): Promise<AiResult> {
     if (!this.apiKey) {
       return { text: demoRewrite(options), model: "demo", source: "demo" };
     }
-    return this.generateTextWithRetry(buildRewritePrompt(options));
+    return this.generateTextWithRetry(buildRewritePrompt(options), { usageFeature: "rewrite" });
   }
 
   async generateIdeas(topic: string, count = 5, language: AiLanguage = "bn"): Promise<AiResult> {
     if (!this.apiKey) {
       return { text: demoIdeas(topic, count, language), model: "demo", source: "demo" };
     }
-    return this.generateTextWithRetry(buildIdeasPrompt(topic, count, language));
+    return this.generateTextWithRetry(buildIdeasPrompt(topic, count, language), {
+      usageFeature: "ideas",
+    });
   }
 
   /**
@@ -504,10 +545,14 @@ export class GeminiClient {
       throw new GeminiError("invalid_response", "Image prompt is empty.");
     }
     try {
-      return await this.callImageModel(IMAGE_MODEL, prompt.trim(), opts.aspectRatio);
+      const result = await this.callImageModel(IMAGE_MODEL, prompt.trim(), opts.aspectRatio);
+      this.onAiCall?.({ provider: "gemini", feature: "image", source: "gemini" });
+      return result;
     } catch (e) {
       if (e instanceof GeminiError && e.kind === "not_found") {
-        return this.callImageModel(IMAGE_FALLBACK_MODEL, prompt.trim(), opts.aspectRatio);
+        const result = await this.callImageModel(IMAGE_FALLBACK_MODEL, prompt.trim(), opts.aspectRatio);
+        this.onAiCall?.({ provider: "gemini", feature: "image", source: "gemini" });
+        return result;
       }
       throw e;
     }

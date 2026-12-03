@@ -46,6 +46,7 @@ import { dataUrlByteSize, loadLibraryImages, removeLibraryImage, saveLibraryImag
 import { copyTextToClipboard } from "../lib/clipboard";
 import { GOOGLE_FLOW_URL } from "../lib/flow";
 import { DEFAULT_IMAGE_PROVIDER, imageProviderNeedsKey } from "../lib/imageProvider";
+import { pollinationsUsageRecorder, usageStorage } from "../lib/usage";
 import { saveStudioExport } from "../lib/studio";
 import { StudioEditor, type StudioExport } from "../components/StudioEditor";
 import type { PageId } from "../lib/pages";
@@ -247,9 +248,11 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     try {
       if (imageProvider === "pollinations") {
         // Free, no key — the anonymous Pollinations endpoint.
+        // Phase 11: a successful generation is counted once, locally.
         const res = await generatePollinationsImage(imagePromptForRatio(imageAspect, imagePrompt), {
           aspectRatio: imageAspect,
           fetchFn: fetchPollinationsHttp,
+          onCall: pollinationsUsageRecorder(usageStorage()),
         });
         setGeneratedImage({
           dataUrl: res.dataUrl,

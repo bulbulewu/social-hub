@@ -29,6 +29,7 @@ import {
 } from "../lib/platformConnect";
 import { TokenConnectForm } from "../components/TokenConnectForm";
 import { Card } from "../components/ui";
+import { clearUsage, loadUsageSummary, usageStorage, type UsageSummary } from "../lib/usage";
 import {
   generateMcpToken,
   hashMcpToken,
@@ -37,6 +38,104 @@ import {
   saveMcpTokenHash,
 } from "../lib/mcpToken";
 import type { PageId } from "../lib/pages";
+
+// AI usage display (Phase 11) — the honest equivalent of "AI
+// credits" for this BYOK app. There is no credit system to bill, so
+// this shows the AI calls the app actually made, counted locally in
+// this browser (lib/usage.ts): successful calls only, split by
+// provider (Gemini / Pollinations) and by feature. The counts are
+// local-only and are NOT a bill — the UI says so in plain language.
+const USAGE_FEATURE_ORDER = [
+  "caption",
+  "hashtags",
+  "rewrite",
+  "ideas",
+  "planner",
+  "ask_data",
+  "image",
+  "translation",
+  "other",
+] as const;
+
+function UsageSection() {
+  const { strings } = useSettings();
+  const t = strings.usage;
+  const [summary, setSummary] = useState<UsageSummary>(() => loadUsageSummary(usageStorage()));
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    setSummary(loadUsageSummary(usageStorage()));
+  }, []);
+  const reset = () => {
+    clearUsage(usageStorage());
+    setSummary(loadUsageSummary(usageStorage()));
+    setNote(t.resetDone);
+  };
+  const rows = [
+    { label: t.thisWeek, period: summary.thisWeek },
+    { label: t.thisMonth, period: summary.thisMonth },
+    { label: t.allTime, period: summary.allTime },
+  ];
+  const features = USAGE_FEATURE_ORDER.filter(
+    (f) => (summary.allTime.byFeature[f] ?? 0) > 0,
+  );
+  return (
+    <Card title={t.title} subtitle={t.subtitle}>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t.localNote}</p>
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.billingNote}</p>
+      {summary.allTime.total === 0 ? (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{t.noUsage}</p>
+      ) : (
+        <>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-96 text-sm">
+              <thead>
+                <tr className="text-left text-slate-500 dark:text-slate-400">
+                  <th className="py-1 pr-2" aria-label="period" />
+                  <th className="py-1 pr-2">{t.gemini}</th>
+                  <th className="py-1 pr-2">{t.pollinations}</th>
+                  <th className="py-1">{t.calls}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.label} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="py-2 pr-2 font-medium text-slate-800 dark:text-slate-100">{r.label}</td>
+                    <td className="py-2 pr-2">{r.period.gemini}</td>
+                    <td className="py-2 pr-2">{r.period.pollinations}</td>
+                    <td className="py-2">{r.period.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {features.length > 0 && (
+            <div className="mt-3">
+              <h4 className="text-sm font-medium text-slate-700 dark:text-slate-200">{t.byFeature}</h4>
+              <ul className="mt-1 space-y-1 text-sm text-slate-700 dark:text-slate-200">
+                {features.map((f) => (
+                  <li key={f} className="flex justify-between gap-2">
+                    <span>{t.features[f]}</span>
+                    <span>{summary.allTime.byFeature[f]}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={reset}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium dark:border-slate-600"
+        >
+          {t.reset}
+        </button>
+        {note && <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">{note}</p>}
+      </div>
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
@@ -656,6 +755,8 @@ export function SettingsPage() {
         </ol>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.gemini.storedNote}</p>
       </Card>
+
+      <UsageSection />
 
       <Card title={strings.mcp.title} subtitle={strings.mcp.subtitle}>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">

@@ -22,6 +22,8 @@ export type {
   AiSource,
   AiResult,
   AiImageResult,
+  AiUsageFeature,
+  AiCallRecord,
   ImageAspectRatio,
   AiFetchFn,
   AiHttpResponse,

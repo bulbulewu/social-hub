@@ -113,6 +113,12 @@ export async function generatePollinationsImage(
     seed?: number;
     fetchFn?: PollinationsFetchFn;
     signal?: AbortSignal;
+    /**
+     * Phase 11 usage counting: called once on a successful image
+     * fetch. Same shared counting contract as GeminiClient.onAiCall —
+     * the web app passes its local-storage recorder here.
+     */
+    onCall?: () => void;
   } = {},
 ): Promise<AiImageResult> {
   if (!prompt.trim()) {
@@ -146,6 +152,8 @@ export async function generatePollinationsImage(
   if (buffer.byteLength === 0) {
     throw new PollinationsError("empty_response", "Pollinations returned an empty image.");
   }
+  // Successful image fetch only — failures above never report.
+  opts.onCall?.();
   const mimeType = contentType.split(";")[0].trim();
   return {
     dataUrl: `data:${mimeType};base64,${arrayBufferToBase64(buffer)}`,

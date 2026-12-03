@@ -188,7 +188,7 @@ export async function answerQuestion(
     return { query, answer: result.summary, source: "demo", result };
   }
   const prompt = buildAskDataPrompt(question, result.summary);
-  const res = await client.generateTextWithRetry(prompt);
+  const res = await client.generateTextWithRetry(prompt, { usageFeature: "ask_data" });
   return { query, answer: res.text, source: "gemini", result };
 }
 
