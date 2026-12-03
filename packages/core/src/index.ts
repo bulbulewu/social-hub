@@ -129,3 +129,17 @@ export {
 } from "./bio";
 export type { BioLink, BioTheme, BioPage } from "./bio";
 export { qrPngDataUrl, qrSvg } from "./qr";
+export {
+  buildSentimentPrompt,
+  classifySentiment,
+  classifySentimentKeyword,
+  parseGeminiSentiment,
+  summarizeSentiment,
+  SENTIMENT_LABELS,
+} from "./sentiment";
+export type {
+  SentimentLabel,
+  SentimentSource,
+  SentimentResult,
+  SentimentSummary,
+} from "./sentiment";

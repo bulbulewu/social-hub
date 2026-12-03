@@ -1057,6 +1057,23 @@ export const bn = {
     live: "লাইভ",
     optional: "ঐচ্ছিক",
   },
+  // Phase 11: sentiment
+  sentiment: {
+    positive: "ইতিবাচক",
+    neutral: "নিরপেক্ষ",
+    negative: "নেতিবাচক",
+    sourceGemini: "AI (Gemini)",
+    sourceKeyword: "কীওয়ার্ড",
+    analyzeWithAi: "AI দিয়ে বিশ্লেষণ",
+    analyzing: "বিশ্লেষণ চলছে…",
+    aiError: "AI বিশ্লেষণ হয়নি — কীওয়ার্ড ফলাফল দেখানো হচ্ছে।",
+    aiNeedsKey: "AI বিশ্লেষণের জন্য সেটিংসে আপনার ফ্রি Gemini কী যোগ করুন।",
+    title: "মেসেজের অনুভূতি (সেন্টিমেন্ট)",
+    subtitle: "আসা কমেন্ট ও মেসেজ কেমন — ইতিবাচক, নিরপেক্ষ না নেতিবাচক।",
+    noMessages: "এখনো কোনো আসা মেসেজ নেই — সেন্টিমেন্ট এখানে দেখাবে।",
+    total: "মোট মেসেজ",
+    keywordNote: "কীওয়ার্ড দিয়ে বিশ্লেষণ — কোনো কী লাগে না। ইনবক্সে AI দিয়ে আবার বিশ্লেষণ করা যায়।",
+  },
   footer: {
     note: "Social Hub — ফ্রি, BYOK। আপনার কী ও অ্যাকাউন্ট আপনারই থাকবে।",
   },
