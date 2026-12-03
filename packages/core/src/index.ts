@@ -166,6 +166,8 @@ export type {
   DeliveryPlan,
 } from "./reportSchedules";
 export {
+  LISTENING_LIVE_PLATFORMS,
+  isListeningAvailable,
   listeningAvailability,
   matchMentions,
   validateMonitor,

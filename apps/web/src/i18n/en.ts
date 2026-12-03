@@ -538,17 +538,23 @@ export const en: Strings = {
     pdfPage: "Page",
     listening: "Keyword monitoring (listening)",
     listeningSubtitle:
-      "Only official search/mention endpoints are used. Today only YouTube search exists — monitors for other platforms are saved but stay paused; never scraped.",
+      "Only official search/mention endpoints are used. Live: YouTube, Bluesky, Mastodon, Threads, VK and Vimeo — monitors for other platforms are saved but stay paused; never scraped.",
     keyword: "Keyword",
     keywordPlaceholder: "e.g. winter sale",
     addMonitor: "Add monitor",
     monitorAdded: "Monitor added.",
     monitorKeywordRequired: "Enter a keyword.",
     monitorPaused: "Paused — no official search for this platform",
-    monitorLive: "Live — official YouTube search",
+    monitorLive: "Live — official search",
     alertsTitle: "Keyword alerts",
     noAlerts: "No alerts yet — demo mentions will appear here.",
-    demoMentionsNote: "Demo mentions — real mentions come when the nightly metrics job runs YouTube search (your own key needed).",
+    demoMentionsNote: "Demo mentions — real mentions come when the nightly metrics job runs an official search (YouTube needs your own key; Bluesky needs none).",
+    // Phase 11: platform coverage — metrics/listening now cover all 17 platforms.
+    monitorAny: "Any (official only)",
+    listeningLiveNote: "Live listening: YouTube, Bluesky, Mastodon, Threads, VK, Vimeo — official search only.",
+    metricsUnavailable:
+      "No metrics for this platform yet — it has no official per-post metrics endpoint (or Reddit, which is unavailable).",
+    redditUnavailable: "Reddit is unavailable — its Data API closed to new requests (Oct 31, 2026).",
     dayNames: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     competitors: {
       title: "Competitor benchmarking",

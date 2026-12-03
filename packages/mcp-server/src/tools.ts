@@ -104,7 +104,44 @@ export interface ToolContext {
   now?: () => Date;
 }
 
-const VALID_PLATFORMS = ["facebook", "instagram", "youtube", "tiktok", "x", "linkedin"];
+/**
+ * Platforms the MCP tools accept — all 17 except Reddit. Reddit is
+ * NEVER accepted here: new public Data API requests closed
+ * 2026-10-31, so the Reddit adapter stays demo-only and any tool
+ * call naming reddit is refused with a clear error (see
+ * REDDIT_UNAVAILABLE_ERROR), never silently dropped.
+ *
+ * NOTE: this list is hardcoded because the MCP server has no
+ * dependency on @social-hub/providers; keep it in sync with
+ * PLATFORM_IDS minus "reddit" (Phase 11).
+ */
+export const MCP_PLATFORMS = [
+  "facebook",
+  "instagram",
+  "youtube",
+  "tiktok",
+  "x",
+  "linkedin",
+  "pinterest",
+  "threads",
+  "bluesky",
+  "google_business",
+  "telegram",
+  "tumblr",
+  "vk",
+  "mastodon",
+  "vimeo",
+  "woocommerce",
+] as const;
+
+export const REDDIT_UNAVAILABLE_ERROR =
+  "reddit is not available: Reddit closed new public Data API requests on 2026-10-31, so the Reddit adapter is demo-only — drafts, scheduling and publishing for reddit are refused";
+
+const VALID_PLATFORMS: readonly string[] = MCP_PLATFORMS;
+
+function includesReddit(value: unknown): boolean {
+  return Array.isArray(value) && value.some((p) => p === "reddit");
+}
 
 function asRecord(args: unknown): Record<string, unknown> {
   return args && typeof args === "object" && !Array.isArray(args)
@@ -135,7 +172,7 @@ export function describeTools(): { name: ToolName; description: string; inputSch
   return [
     {
       name: "create_draft",
-      description: "Create a draft post. Body is required; platforms is an optional list of facebook|instagram|youtube|tiktok|x|linkedin.",
+      description: "Create a draft post. Body is required; platforms is an optional list of facebook|instagram|youtube|tiktok|x|linkedin|pinterest|threads|bluesky|google_business|telegram|tumblr|vk|mastodon|vimeo|woocommerce. Reddit is not available (Data API closed to new requests) and is refused.",
       inputSchema: { type: "object", properties: { body: { type: "string" }, platforms: { type: "array", items: { type: "string" } } }, required: ["body"] },
     },
     {
@@ -189,6 +226,11 @@ export function handleToolCall(
       ctx.log.record(name, false, "validation");
       return { ok: false, error: "body is required" };
     }
+    // Reddit is refused with its own error, never silently dropped.
+    if (includesReddit(a.platforms)) {
+      ctx.log.record(name, false, "reddit_unavailable");
+      return { ok: false, error: REDDIT_UNAVAILABLE_ERROR };
+    }
     const platforms = parsePlatforms(a.platforms);
     if (platforms === null) {
       ctx.log.record(name, false, "validation");
@@ -204,6 +246,11 @@ export function handleToolCall(
     if (!scheduledAt) {
       ctx.log.record(name, false, "validation");
       return { ok: false, error: "scheduledAt must be a future ISO timestamp" };
+    }
+    // Reddit is refused with its own error, never silently dropped.
+    if (includesReddit(a.platforms)) {
+      ctx.log.record(name, false, "reddit_unavailable");
+      return { ok: false, error: REDDIT_UNAVAILABLE_ERROR };
     }
     const platforms = parsePlatforms(a.platforms);
     if (platforms === null) {
@@ -294,6 +341,12 @@ export function handleToolCall(
     if (!draft || draft.status === "published") {
       ctx.log.record(name, false, "validation");
       return { ok: false, error: `no publishable draft with id ${a.id}` };
+    }
+    // A draft carrying reddit (e.g. created before Phase 11) is
+    // refused here too — it must never reach the scheduler.
+    if (draft.platforms.includes("reddit")) {
+      ctx.log.record(name, false, "reddit_unavailable");
+      return { ok: false, error: REDDIT_UNAVAILABLE_ERROR };
     }
     const handedOff: McpDraft = {
       ...draft,

@@ -35,6 +35,15 @@ export type {
   SocialProvider,
 } from "./types";
 export { PROVIDER_ACCESS, providerAccess } from "./access";
+// Phase 11: per-platform metrics availability (live-capable vs
+// not_available vs never/Reddit) — see ./metrics.ts.
+export {
+  METRICS_LIVE_CAPABLE_PLATFORMS,
+  METRICS_UNAVAILABLE_PLATFORMS,
+  isMetricsLiveCapable,
+  metricsAvailability,
+} from "./metrics";
+export type { MetricsAvailability, MetricsAvailabilityStatus } from "./metrics";
 export { FacebookProvider, GRAPH_VERSION, GRAPH_HOST, GRAPH_VIDEO_HOST } from "./facebook";
 export { InstagramProvider } from "./instagram";
 export {

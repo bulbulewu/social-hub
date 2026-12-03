@@ -98,6 +98,51 @@ describe("tools", () => {
     expect((res.data as { note?: string }).note).toContain("No metrics stored yet");
   });
 
+  it("Phase 11: all 16 non-Reddit platforms are accepted by the tools", () => {
+    const c = ctx();
+    const all = [
+      "facebook", "instagram", "youtube", "tiktok", "x", "linkedin",
+      "pinterest", "threads", "bluesky", "google_business", "telegram",
+      "tumblr", "vk", "mastodon", "vimeo", "woocommerce",
+    ];
+    const created = handleToolCall("create_draft", { body: "All platforms", platforms: all }, c);
+    expect(created.ok).toBe(true);
+    expect((created.data as { platforms: string[] }).platforms).toEqual(all);
+    const scheduled = handleToolCall(
+      "schedule_post",
+      { body: "All platforms", platforms: all, scheduledAt: "2026-11-29T10:00:00Z" },
+      c,
+    );
+    expect(scheduled.ok).toBe(true);
+  });
+
+  it("Phase 11: reddit is refused everywhere with a clear not-available error", () => {
+    const c = ctx();
+    const draft = handleToolCall("create_draft", { body: "x", platforms: ["reddit"] }, c);
+    expect(draft.ok).toBe(false);
+    expect(draft.error).toContain("not available");
+    expect(draft.error).toContain("2026-10-31");
+    const scheduled = handleToolCall(
+      "schedule_post",
+      { body: "x", platforms: ["facebook", "reddit"], scheduledAt: "2026-11-29T10:00:00Z" },
+      c,
+    );
+    expect(scheduled.ok).toBe(false);
+    expect(scheduled.error).toContain("not available");
+    // A draft that somehow already carries reddit can never publish.
+    const store = createMemoryStore();
+    const legacy = store.createDraft("legacy", ["reddit"]);
+    const cc = ctx({ store });
+    const refused = handleToolCall("publish_now", { id: legacy.id, confirm: true }, cc);
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain("not available");
+    expect(store.getDraft(legacy.id)?.status).toBe("draft");
+    // Unknown platforms are still refused (generic validation).
+    expect(
+      handleToolCall("create_draft", { body: "x", platforms: ["myspace"] }, c).ok,
+    ).toBe(false);
+  });
+
   it("rate limiter refuses the 31st call in a minute", () => {
     const c = ctx({ limiter: new RateLimiter(2) });
     expect(handleToolCall("list_scheduled", {}, c).ok).toBe(true);

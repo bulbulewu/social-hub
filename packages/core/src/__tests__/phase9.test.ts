@@ -86,14 +86,33 @@ describe("metricsToCsv", () => {
 });
 
 describe("listening", () => {
-  it("only YouTube has an official endpoint; others are not_available", () => {
-    expect(listeningAvailability("youtube").available).toBe(true);
+  it("covers all 17 platforms: 6 official endpoints, 10 not_available, Reddit never", () => {
+    // Official endpoints (researched against each platform's docs).
+    for (const p of ["youtube", "bluesky", "mastodon", "threads", "vk", "vimeo"] as const) {
+      const a = listeningAvailability(p);
+      expect(a.available).toBe(true);
+      expect(a.source).toBe("official");
+      expect(a.endpoint).toBeTruthy();
+    }
     expect(listeningAvailability("youtube").endpoint).toContain("youtube/v3/search");
-    for (const p of ["facebook", "instagram", "x", "tiktok", "linkedin"] as const) {
+    expect(listeningAvailability("bluesky").endpoint).toContain("app.bsky.feed.searchPosts");
+    expect(listeningAvailability("mastodon").endpoint).toContain("/api/v2/search");
+    expect(listeningAvailability("threads").note).toContain("threads_keyword_search");
+    expect(listeningAvailability("vk").endpoint).toContain("newsfeed.search");
+    expect(listeningAvailability("vimeo").endpoint).toContain("/videos");
+    // No free official keyword search — saved but paused, never scraped.
+    for (const p of ["facebook", "instagram", "x", "tiktok", "linkedin", "pinterest", "google_business", "telegram", "tumblr", "woocommerce"] as const) {
       const a = listeningAvailability(p);
       expect(a.available).toBe(false);
+      expect(a.source).toBe("not_available");
       expect(a.endpoint).toBeNull();
     }
+    // Reddit is never — not even a paused monitor with an endpoint.
+    const reddit = listeningAvailability("reddit");
+    expect(reddit.available).toBe(false);
+    expect(reddit.source).toBe("never");
+    expect(reddit.endpoint).toBeNull();
+    expect(reddit.note).toContain("2026-10-31");
   });
 
   it("matches keyword mentions case-insensitively, once per mention", () => {
@@ -111,6 +130,22 @@ describe("listening", () => {
     // Already-seen mention never alerts twice.
     expect(matchMentions(monitors, mentions, new Set(["v1"]))).toHaveLength(0);
     expect(validateMonitor({ keyword: "  ", platform: "any" }).ok).toBe(false);
+  });
+
+  it("an 'any' monitor also matches mentions from the new live platforms", () => {
+    const monitors = [
+      { id: "m1", workspaceId: "ws", keyword: "winter sale", platform: "any" as const, enabled: true, createdAt: "2026-12-03" },
+    ];
+    const mentions = [
+      { id: "bsky_1", platform: "bluesky" as const, keyword: "", author: "@shop", text: "Our winter sale is on!", publishedAt: "2026-12-03" },
+      { id: "mast_1", platform: "mastodon" as const, keyword: "", author: "@shop", text: "winter sale ends soon", publishedAt: "2026-12-03" },
+      { id: "fb_1", platform: "facebook" as const, keyword: "", author: "Shop", text: "winter sale!", publishedAt: "2026-12-03" },
+    ];
+    // Matching itself is platform-agnostic; the Worker only ever FETCHES
+    // from platforms with an official endpoint, so facebook mentions
+    // can never arrive — but a fetched mention matches either way.
+    const alerts = matchMentions(monitors, mentions);
+    expect(alerts.map((a) => a.platform).sort()).toEqual(["bluesky", "facebook", "mastodon"]);
   });
 });
 

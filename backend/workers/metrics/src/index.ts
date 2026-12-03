@@ -11,8 +11,9 @@
 //     Without it, both endpoints only answer dry-run requests (live
 //     runs need the secret).
 //   YOUTUBE_API_KEY — optional; the user's own Google Cloud key for
-//     keyword listening (YouTube search.list). Without it no mention
-//     is ever fetched.
+//     keyword listening (YouTube search.list). Without it no YouTube
+//     mention is ever fetched. Bluesky listening needs no key: its
+//     public AppView searchPosts endpoint is wired unconditionally.
 //   RESEND_API_KEY — optional; the user's own Resend key for emailed
 //     reports. WITHOUT it, email schedules are archived only and
 //     recorded as "email_not_configured" — nothing is ever sent.
@@ -22,10 +23,28 @@
 //   ALLOW_MOCK_METRICS=true — ONLY for local testing (MockProvider).
 //     Without it the Worker registers NO providers and fetches nothing.
 //
+// Phase 11: the metrics job itself covers all 17 platforms — a
+// target whose platform has no per-post endpoint (or Reddit, always)
+// reports `unavailable` with the reason, and live-capable targets
+// fetch through their adapter's official endpoint. What this entry
+// point does NOT do yet is register LIVE providers: live tokens live
+// in Supabase (platform_oauth_tokens) behind the scheduler Worker's
+// token loader (loadPlatformTokens / connectPlatformProvider), and
+// duplicating that loader here would drift. Until that loader is
+// shared, live runs register no providers — targets report "no
+// provider registered" instead of ever storing demo-fixture numbers
+// as live metrics. ALLOW_MOCK_METRICS covers local testing with the
+// full 17-platform mock registry.
+//
 // NOT DEPLOYED: no Cloudflare account exists.
 //   pnpm --filter @social-hub/metrics-worker test
 import { createDefaultRegistry, ProviderRegistry } from "@social-hub/providers";
-import { createYouTubeMentionFetcher, runMetricsJob, type MetricsReport } from "./metrics";
+import {
+  createBlueskyMentionFetcher,
+  createYouTubeMentionFetcher,
+  runMetricsJob,
+  type MetricsReport,
+} from "./metrics";
 import { createResendEmailSender, runReportsJob, type ReportsReport } from "./reports";
 import { SupabaseReportStore } from "./reportStore";
 import { SupabaseMetricsStore } from "./supabaseStore";
@@ -66,9 +85,21 @@ async function runOnce(env: Env, dryRun: boolean): Promise<MetricsReport> {
   const store = new SupabaseMetricsStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
   const registry: ProviderRegistry =
     env.ALLOW_MOCK_METRICS === "true" ? createDefaultRegistry() : new ProviderRegistry();
+  // Mention fetching, per platform (official endpoints only):
+  // YouTube is key-gated, Bluesky is public (no key). Mastodon,
+  // Threads, VK and Vimeo also have official search endpoints, but
+  // their fetchers need the user's connected token — they stay
+  // unwired until the scheduler's token loader is shared (see the
+  // header note); their monitors stay paused, never scraped.
+  const fetchYouTube = createYouTubeMentionFetcher(env.YOUTUBE_API_KEY);
+  const fetchBluesky = createBlueskyMentionFetcher();
   return runMetricsJob(store, registry, {
     dryRun,
-    fetchYouTubeMentions: createYouTubeMentionFetcher(env.YOUTUBE_API_KEY),
+    fetchMentions: async (platform, keyword) => {
+      if (platform === "youtube") return fetchYouTube(keyword);
+      if (platform === "bluesky") return fetchBluesky(keyword);
+      return [];
+    },
   });
 }
 

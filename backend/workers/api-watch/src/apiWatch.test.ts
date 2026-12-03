@@ -148,3 +148,60 @@ describe("canary", () => {
     expect(status.updatedAt).toBe(now);
   });
 });
+
+describe("Phase 11: config covers all 17 platforms", () => {
+  it("config.json has 16 sources (Meta covers facebook+instagram) with unique ids and https URLs", async () => {
+    const { readFileSync } = await import("node:fs");
+    const config = JSON.parse(
+      readFileSync(new URL("../config.json", import.meta.url), "utf8"),
+    ) as { sources: WatchSource[] };
+    expect(config.sources).toHaveLength(16);
+    const ids = new Set(config.sources.map((s) => s.id));
+    expect(ids.size).toBe(16);
+    const platforms = new Set(config.sources.flatMap((s) => s.affects));
+    // 17 platforms: meta-graph covers facebook+instagram, the rest 1:1.
+    expect(platforms.size).toBe(17);
+    for (const s of config.sources) {
+      expect(s.url.startsWith("https://")).toBe(true);
+      expect(s.affects.length).toBeGreaterThan(0);
+      expect(s.label).toBeTruthy();
+    }
+    // Every Phase 10 platform has a source.
+    for (const p of ["pinterest", "threads", "bluesky", "reddit", "google_business", "telegram", "tumblr", "vk", "mastodon", "vimeo", "woocommerce"]) {
+      expect(config.sources.some((s) => s.platform === p)).toBe(true);
+    }
+    // The Reddit source is watch-only: its label says so.
+    const reddit = config.sources.find((s) => s.platform === "reddit");
+    expect(reddit?.label).toContain("watch-only");
+  });
+
+  it("draftChangelogEntry names the new platforms' real features, including Reddit's demo-only state", () => {
+    const change = {
+      sourceId: "pinterest-api",
+      platform: "pinterest",
+      label: "Pinterest API v5 changelog",
+      url: "https://github.com/pinterest/api-description/releases",
+      oldHash: "aaa",
+      newHash: "bbb",
+      isBaseline: false,
+      oldExcerpt: "v5.15.0",
+      newExcerpt: "v5.16.0: media library asset endpoints added",
+    };
+    const draft = draftChangelogEntry(change, "2026-12-03T06:00:00Z", ["pinterest"]);
+    expect(draft.platform).toBe("pinterest");
+    expect(draft.affects).toContain("pinterest");
+    expect(draft.title_bn).toContain("Pinterest");
+    expect(draft.what_changed_en).toContain("media library");
+    expect(draft.what_changed_en).toContain("Pinterest pin publishing");
+    expect(draft.what_changed_bn).toContain("Pinterest পিন প্রকাশ");
+    const redditDraft = draftChangelogEntry(
+      { ...change, sourceId: "reddit-api-docs", platform: "reddit", label: "Reddit API docs (watch-only — no Data API calls, adapter stays demo-only)", url: "https://www.reddit.com/dev/api/", newExcerpt: "API docs updated" },
+      "2026-12-03T06:00:00Z",
+      ["reddit"],
+    );
+    expect(redditDraft.platform).toBe("reddit");
+    expect(redditDraft.what_changed_en).toBeTruthy();
+    expect(redditDraft.what_changed_en).toContain("demo-only, unavailable");
+    expect(redditDraft.what_changed_bn).toContain("ডেমো-শুধু");
+  });
+});
