@@ -18,6 +18,8 @@ export interface DemoWorkspace {
    * is recycled, whatever the per-post setting says.
    */
   evergreenPaused?: boolean;
+  /** Phase 11 kill switch: true = all scheduled publishing paused. */
+  publishingPaused?: boolean;
 }
 
 export interface DemoMember {

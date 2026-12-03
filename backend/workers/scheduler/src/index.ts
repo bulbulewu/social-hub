@@ -175,9 +175,19 @@ export async function buildRegistry(
     return registry;
   }
   const registry = new ProviderRegistry();
-  let due: { platform: string }[] = [];
+  let due: { platform: string; workspaceId: string }[] = [];
   try {
     due = await store.listDue(new Date().toISOString());
+    // Kill switch (Phase 11): never connect a provider for a paused
+    // workspace — no wasted quota or rate limit. This is only an
+    // optimisation: runScheduler re-checks the flag and is the real
+    // gate, so a failure here fails open to the old behaviour.
+    try {
+      const paused = new Set(await store.listPausedWorkspaceIds());
+      due = due.filter((t) => !paused.has(t.workspaceId));
+    } catch {
+      // Fall through with the unfiltered peek; runScheduler still skips.
+    }
   } catch (err) {
     console.error(
       "scheduler: due peek failed:",

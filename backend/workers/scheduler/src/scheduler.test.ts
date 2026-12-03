@@ -26,6 +26,7 @@ import {
 type TargetRow = {
   targetId: string;
   postId: string;
+  workspaceId: string;
   platform: PlatformId;
   accountId: string;
   body: string;
@@ -40,6 +41,7 @@ type TargetRow = {
 
 type PostRow = {
   postId: string;
+  workspaceId: string;
   status: "draft" | "pending_approval" | "scheduled" | "published" | "failed";
 };
 
@@ -47,21 +49,36 @@ type PostRow = {
 class InMemoryStore implements PostStore {
   readonly targets = new Map<string, TargetRow>();
   readonly posts = new Map<string, PostRow>();
+  /** Kill switch (Phase 11): workspaces with publishing paused. */
+  readonly pausedWorkspaces = new Set<string>();
   private clock: Date;
 
   constructor(now: Date) {
     this.clock = now;
   }
 
-  seedDue(count: number, platforms: PlatformId[]): void {
+  pauseWorkspace(workspaceId: string): void {
+    this.pausedWorkspaces.add(workspaceId);
+  }
+
+  resumeWorkspace(workspaceId: string): void {
+    this.pausedWorkspaces.delete(workspaceId);
+  }
+
+  async listPausedWorkspaceIds(): Promise<string[]> {
+    return [...this.pausedWorkspaces];
+  }
+
+  seedDue(count: number, platforms: PlatformId[], workspaceId = "ws_active"): void {
     for (let i = 0; i < count; i++) {
-      const postId = `post_${i}`;
-      const targetId = `target_${i}`;
+      const postId = `post_${workspaceId}_${i}`;
+      const targetId = `target_${workspaceId}_${i}`;
       const platform = platforms[i % platforms.length] as PlatformId;
-      this.posts.set(postId, { postId, status: "scheduled" });
+      this.posts.set(postId, { postId, workspaceId, status: "scheduled" });
       this.targets.set(targetId, {
         targetId,
         postId,
+        workspaceId,
         platform,
         accountId: `acc_${platform}`,
         body: `Scheduled post ${i}`,
@@ -89,6 +106,7 @@ class InMemoryStore implements PostStore {
       out.push({
         targetId: t.targetId,
         postId: t.postId,
+        workspaceId: t.workspaceId,
         platform: t.platform,
         accountId: t.accountId,
         body: t.body,
@@ -235,7 +253,7 @@ describe("scheduler exactly-once harness", () => {
     expect(report.targets[0]?.attempts).toBe(3);
     const mock = registry.get("x") as MockProvider;
     expect(mock.publishedCount).toBe(1);
-    expect(mock.attemptsFor("target_0")).toBe(3);
+    expect(mock.attemptsFor("target_ws_active_0")).toBe(3);
   });
 
   it("retries a rate limit, honouring retryAfterMs, then publishes once", async () => {
@@ -308,8 +326,8 @@ describe("scheduler exactly-once harness", () => {
     expect(report.failed).toBe(1);
     expect(report.targets[0]?.attempts).toBe(1);
     expect(report.targets[0]?.error).toContain("validation");
-    expect(store.targets.get("target_0")?.status).toBe("failed");
-    expect(store.posts.get("post_0")?.status).toBe("failed");
+    expect(store.targets.get("target_ws_active_0")?.status).toBe("failed");
+    expect(store.posts.get("post_ws_active_0")?.status).toBe("failed");
   });
 
   it("skips a target with no registered provider and leaves it pending", async () => {
@@ -325,7 +343,7 @@ describe("scheduler exactly-once harness", () => {
       now: () => now,
     });
     expect(report.skipped).toBe(1);
-    expect(store.targets.get("target_0")?.status).toBe("pending");
+    expect(store.targets.get("target_ws_active_0")?.status).toBe("pending");
   });
 
   it("a target already claimed by another run is skipped, not published", async () => {
@@ -333,7 +351,7 @@ describe("scheduler exactly-once harness", () => {
     const store = new InMemoryStore(now);
     store.seedDue(1, ["facebook"]);
     // Simulate an overlapping run that already holds the claim.
-    await store.claimTarget("target_0", "other-run");
+    await store.claimTarget("target_ws_active_0", "other-run");
     const registry = createDefaultRegistry();
     await connectAll(registry);
 
@@ -350,7 +368,7 @@ describe("scheduler exactly-once harness", () => {
     const now = new Date("2026-11-28T10:00:00Z");
     const store = new InMemoryStore(now);
     store.seedDue(1, ["facebook"]);
-    const row = store.targets.get("target_0");
+    const row = store.targets.get("target_ws_active_0");
     if (row) row.lockedAt = new Date(Date.now() - STALE_LOCK_MS - 1000).toISOString();
     const registry = createDefaultRegistry();
     await connectAll(registry);
@@ -360,6 +378,136 @@ describe("scheduler exactly-once harness", () => {
       now: () => now,
     });
     expect(report.published).toBe(1);
-    expect(store.targets.get("target_0")?.status).toBe("published");
+    expect(store.targets.get("target_ws_active_0")?.status).toBe("published");
+  });
+});
+
+describe("kill switch — per-workspace publishing pause (Phase 11)", () => {
+  it("skips a paused workspace entirely: no claims, no publishes, due posts stay scheduled", async () => {
+    const now = new Date("2026-12-03T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(2, ["facebook", "x"], "ws_paused");
+    store.seedDue(2, ["facebook", "x"], "ws_active");
+    store.pauseWorkspace("ws_paused");
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+    });
+
+    expect(report.pausedWorkspaces).toEqual(["ws_paused"]);
+    expect(report.due).toBe(4);
+    expect(report.published).toBe(2);
+    expect(report.skipped).toBe(2);
+    expect(report.failed).toBe(0);
+    // The paused targets were never claimed or published: still
+    // pending, unlocked, posts still scheduled — nothing dropped.
+    for (const t of store.targets.values()) {
+      if (t.workspaceId === "ws_paused") {
+        expect(t.status).toBe("pending");
+        expect(t.lockedAt).toBeNull();
+        expect(store.posts.get(t.postId)?.status).toBe("scheduled");
+      } else {
+        expect(t.status).toBe("published");
+      }
+    }
+    const pausedEntries = report.targets.filter(
+      (t) => t.error === "workspace publishing paused",
+    );
+    expect(pausedEntries).toHaveLength(2);
+    expect(pausedEntries.every((t) => t.outcome === "skipped")).toBe(true);
+    // Only the active workspace's targets reached a provider.
+    const totalCalls = registry
+      .list()
+      .reduce((sum, p) => sum + (p as MockProvider).totalPublishCalls, 0);
+    expect(totalCalls).toBe(2);
+  });
+
+  it("resumes after unpause without dropping due posts", async () => {
+    const now = new Date("2026-12-03T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["facebook"], "ws_paused");
+    store.pauseWorkspace("ws_paused");
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+
+    const pausedRun = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+    });
+    expect(pausedRun.published).toBe(0);
+    expect(pausedRun.skipped).toBe(1);
+    expect(store.targets.get("target_ws_paused_0")?.status).toBe("pending");
+    expect(store.posts.get("post_ws_paused_0")?.status).toBe("scheduled");
+
+    store.resumeWorkspace("ws_paused");
+    const resumedRun = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+    });
+    expect(resumedRun.pausedWorkspaces).toEqual([]);
+    expect(resumedRun.published).toBe(1);
+    expect(store.targets.get("target_ws_paused_0")?.status).toBe("published");
+    expect(store.posts.get("post_ws_paused_0")?.status).toBe("published");
+  });
+
+  it("pauses everything when all workspaces are paused — nothing claimed or published", async () => {
+    const now = new Date("2026-12-03T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(3, PLATFORMS, "ws_a");
+    store.seedDue(3, PLATFORMS, "ws_b");
+    store.pauseWorkspace("ws_a");
+    store.pauseWorkspace("ws_b");
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+    });
+    expect(report.published).toBe(0);
+    expect(report.skipped).toBe(6);
+    expect(report.pausedWorkspaces).toEqual(["ws_a", "ws_b"]);
+    const totalCalls = registry
+      .list()
+      .reduce((sum, p) => sum + (p as MockProvider).totalPublishCalls, 0);
+    expect(totalCalls).toBe(0);
+    for (const t of store.targets.values()) {
+      expect(t.status).toBe("pending");
+      expect(t.lockedAt).toBeNull();
+    }
+    for (const post of store.posts.values()) {
+      expect(post.status).toBe("scheduled");
+    }
+  });
+
+  it("queues and evergreen recycles flow through the same gate: a paused workspace's due targets never publish", async () => {
+    // Queues / evergreen recycles create ordinary scheduled posts whose
+    // targets go through listDue + runScheduler — the kill switch sits
+    // at that single choke point, so no separate drain can bypass it.
+    // This test proves the gate with due targets from two workspaces
+    // while the run is a dry run: paused targets are skipped even
+    // before the dry-run branch, so a dry run also shows the pause.
+    const now = new Date("2026-12-03T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["x"], "ws_paused");
+    store.seedDue(1, ["x"], "ws_active");
+    store.pauseWorkspace("ws_paused");
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+
+    const report = await runScheduler(store, registry, {
+      dryRun: true,
+      sleep: async () => {},
+      now: () => now,
+    });
+    expect(report.targets.find((t) => t.postId === "post_ws_paused_0")?.outcome).toBe(
+      "skipped",
+    );
+    expect(report.targets.find((t) => t.postId === "post_ws_active_0")?.outcome).toBe(
+      "dry-run",
+    );
   });
 });

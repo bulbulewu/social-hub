@@ -143,6 +143,7 @@ class EvergreenStore implements PostStore {
       out.push({
         targetId: t.targetId,
         postId: t.postId,
+        workspaceId: post.workspaceId,
         platform: t.platform,
         accountId: t.accountId,
         body: t.body,
@@ -151,6 +152,11 @@ class EvergreenStore implements PostStore {
       });
     }
     return out;
+  }
+
+  /** Kill switch (Phase 11): nothing paused in this harness. */
+  async listPausedWorkspaceIds(): Promise<string[]> {
+    return [];
   }
 
   async listDueEvergreen(now: string): Promise<EvergreenCandidate[]> {
@@ -366,6 +372,7 @@ describe("evergreen recycling through runScheduler", () => {
     // their absence (recycled stays 0, nothing throws).
     const store: PostStore = {
       listDue: async () => [],
+      listPausedWorkspaceIds: async () => [],
       claimTarget: async () => false,
       markPublished: async () => {},
       markFailed: async () => {},

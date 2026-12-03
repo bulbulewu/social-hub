@@ -123,6 +123,7 @@ class InMemoryStore implements PostStore, QueueStore {
       out.push({
         targetId: t.targetId,
         postId: t.postId,
+        workspaceId: "ws_1",
         platform: t.platform,
         accountId: t.accountId,
         body: post.body,
@@ -131,6 +132,11 @@ class InMemoryStore implements PostStore, QueueStore {
       });
     }
     return out;
+  }
+
+  /** Kill switch (Phase 11): nothing paused in this harness. */
+  async listPausedWorkspaceIds(): Promise<string[]> {
+    return [];
   }
 
   async claimTarget(targetId: string, attemptId: string): Promise<boolean> {

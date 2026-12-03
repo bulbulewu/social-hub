@@ -142,7 +142,31 @@ function UsageSection() {
 
 export function SettingsPage() {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
-  const { user, mode, members, inviteMember, currentWorkspace } = useAuth();
+  const { user, mode, members, inviteMember, currentWorkspace, setPublishingPaused } = useAuth();
+  // Phase 11 kill switch: one toggle per workspace that pauses ALL
+  // scheduled publishing. Pausing asks for confirmation first — it
+  // halts everything — while resuming is a single deliberate click.
+  // Only owners and editors may toggle (migration 0016).
+  const canToggleKillSwitch =
+    currentWorkspace?.role === "owner" || currentWorkspace?.role === "editor";
+  const [ksConfirming, setKsConfirming] = useState(false);
+  const [ksBusy, setKsBusy] = useState(false);
+  const [ksMsg, setKsMsg] = useState("");
+  const [ksError, setKsError] = useState("");
+  const applyKillSwitch = async (paused: boolean) => {
+    setKsBusy(true);
+    setKsError("");
+    setKsMsg("");
+    const err = await setPublishingPaused(paused);
+    setKsBusy(false);
+    if (err) {
+      setKsError(strings.killSwitch.saveError);
+      return;
+    }
+    setKsConfirming(false);
+    setKsMsg(paused ? strings.killSwitch.pausedMessage : strings.killSwitch.resumedMessage);
+  };
+
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"owner" | "editor" | "approver" | "viewer">("editor");
   const [inviteMsg, setInviteMsg] = useState("");
@@ -465,6 +489,95 @@ export function SettingsPage() {
           {inviteMsg && (
             <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
               {inviteMsg}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-4 rounded-xl border border-red-300 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
+          <h3 className="text-sm font-medium text-red-900 dark:text-red-100">
+            {strings.killSwitch.title}
+          </h3>
+          <p className="mt-1 text-sm font-medium">
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                currentWorkspace?.publishingPaused
+                  ? "bg-red-600 text-white"
+                  : "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+              }`}
+            >
+              {currentWorkspace?.publishingPaused
+                ? strings.killSwitch.statusOn
+                : strings.killSwitch.statusOff}
+            </span>
+          </p>
+          <p className="mt-2 text-sm text-red-900 dark:text-red-100">{strings.killSwitch.warning}</p>
+          <p className="mt-1 text-xs text-red-800 dark:text-red-200">{strings.killSwitch.resumeNote}</p>
+          {!currentWorkspace ? (
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {strings.branding.workspaceNoWorkspace}
+            </p>
+          ) : !canToggleKillSwitch ? (
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              {strings.killSwitch.notAllowed}
+            </p>
+          ) : ksConfirming ? (
+            <div className="mt-3">
+              <p className="text-sm font-medium text-red-900 dark:text-red-100">
+                {strings.killSwitch.confirmTitle}
+              </p>
+              <p className="mt-1 text-sm text-red-900 dark:text-red-100">
+                {strings.killSwitch.confirmText}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void applyKillSwitch(true)}
+                  disabled={ksBusy}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {ksBusy ? strings.killSwitch.saving : strings.killSwitch.confirmYes}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKsConfirming(false)}
+                  disabled={ksBusy}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium dark:border-slate-600 disabled:opacity-50"
+                >
+                  {strings.killSwitch.confirmCancel}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3">
+              {currentWorkspace.publishingPaused ? (
+                <button
+                  type="button"
+                  onClick={() => void applyKillSwitch(false)}
+                  disabled={ksBusy}
+                  className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
+                >
+                  {ksBusy ? strings.killSwitch.saving : strings.killSwitch.resumeButton}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setKsConfirming(true)}
+                  disabled={ksBusy}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {strings.killSwitch.pauseButton}
+                </button>
+              )}
+            </div>
+          )}
+          {ksError && (
+            <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">
+              {ksError}
+            </p>
+          )}
+          {ksMsg && (
+            <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
+              {ksMsg}
             </p>
           )}
         </div>

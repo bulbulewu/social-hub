@@ -1434,6 +1434,32 @@ export const en: Strings = {
     noUndo: "Nothing to undo.",
     pickTimeFirst: "Pick a new date and time first.",
   },
+  // Phase 11: kill switch — per-workspace pause for all scheduled publishing.
+  killSwitch: {
+    title: "Pause publishing (kill switch)",
+    statusOn: "Publishing paused",
+    statusOff: "Publishing on",
+    warning:
+      "Turning this on stops ALL scheduled publishing for this workspace right now — scheduled posts, queues and evergreen recycles, everything. Nothing new will publish.",
+    resumeNote:
+      "Nothing is deleted while paused — scheduled posts stay scheduled, and they publish on the next run once you resume.",
+    pauseButton: "Pause publishing",
+    resumeButton: "Resume publishing",
+    confirmTitle: "Really pause all publishing?",
+    confirmText:
+      "No scheduled post from this workspace will publish until you resume. Posts already published are not affected.",
+    confirmYes: "Yes, pause it",
+    confirmCancel: "No, keep publishing",
+    pausedMessage: "Publishing paused. Scheduled posts were not deleted — they will publish once you resume.",
+    resumedMessage: "Publishing resumed. Scheduled posts will publish on the next run.",
+    saveError: "Could not save — please try again.",
+    notAllowed: "Only a workspace owner or editor can pause or resume publishing.",
+    bannerTitle: "Publishing is paused for this workspace",
+    bannerText:
+      "Scheduled posts are not publishing — they are waiting. Resume publishing and they will go out on the next run.",
+    bannerAction: "Resume in Settings",
+    saving: "Saving…",
+  },
   common: {
     cancel: "Cancel",
     save: "Save",
