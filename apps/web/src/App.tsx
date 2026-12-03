@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PostsProvider } from "./lib/posts";
 import { QueuesProvider } from "./lib/queuesStore";
@@ -7,6 +7,7 @@ import { SettingsProvider, useSettings } from "./lib/settings";
 import { BrandingProvider } from "./lib/branding";
 import { UpdateProvider, useUpdates } from "./lib/updates";
 import type { PageId } from "./lib/pages";
+import { isPageId } from "./lib/pages";
 import { Sidebar } from "./components/Sidebar";
 import { CreateWorkspaceModal, TopBar } from "./components/TopBar";
 import { DemoBanner } from "./components/ui";
@@ -48,6 +49,52 @@ function Shell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [wsModalOpen, setWsModalOpen] = useState(false);
 
+  // Browser Back/Forward support (2026-12-03): the app is a SPA with
+  // no URL routing, so every internal page change pushes a history
+  // entry carrying the page id (the URL never changes). Back/Forward
+  // then restore the previous page from history state instead of
+  // exiting the app to about:blank. On initial load with no history
+  // state, Back exiting the app is normal browser behavior.
+  const pageRef = useRef<PageId>("dashboard");
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    // Do not seed history state on the OAuth callback or public share
+    // pages — those entries are managed by the callback pages
+    // themselves, and Back from a share link should leave the page.
+    const path = window.location.pathname;
+    const onSpecialPath =
+      path === YOUTUBE_CALLBACK_PATH ||
+      OAUTH_PLATFORMS.some((p) => path === platformCallbackPath(p)) ||
+      parseSharePath(path) !== null;
+    if (!onSpecialPath) {
+      window.history.replaceState({ page: "dashboard" }, "");
+    }
+    const onPopState = (event: PopStateEvent) => {
+      const next = (event.state as { page?: unknown } | null)?.page;
+      if (isPageId(next)) {
+        pageRef.current = next;
+        setPage(next);
+      }
+      // No valid page in state (e.g. the entry before the app loaded):
+      // do nothing and let the browser leave the app, as normal.
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // The single navigation entry point for the whole Shell: every
+  // Sidebar / TopBar / in-page navigation goes through here so it
+  // pushes a history entry. Clicking the current page pushes nothing
+  // (pageRef also guards rapid double-clicks).
+  const navigate = (next: PageId) => {
+    if (next === pageRef.current) return;
+    pageRef.current = next;
+    setPage(next);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ page: next }, "");
+    }
+  };
+
   // OAuth callback pages live outside the normal page switch: Google
   // redirects here after the user consents (Vercel rewrites the path to
   // index.html — see vercel.json). This check comes before the auth gate
@@ -56,7 +103,7 @@ function Shell() {
     typeof window !== "undefined" &&
     window.location.pathname === YOUTUBE_CALLBACK_PATH
   ) {
-    return <YouTubeCallbackPage onNavigate={setPage} />;
+    return <YouTubeCallbackPage onNavigate={navigate} />;
   }
 
   // Same pattern for the Phase 10 OAuth platforms (Tumblr, Pinterest,
@@ -67,7 +114,7 @@ function Shell() {
       (p) => window.location.pathname === platformCallbackPath(p),
     );
     if (callbackPlatform) {
-      return <OAuthCallbackPage platform={callbackPlatform} onNavigate={setPage} />;
+      return <OAuthCallbackPage platform={callbackPlatform} onNavigate={navigate} />;
     }
   }
 
@@ -89,24 +136,24 @@ function Shell() {
 
   return (
     <div className="flex h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <Sidebar page={page} onNavigate={setPage} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar page={page} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setSidebarOpen(true)} onCreateWorkspace={() => setWsModalOpen(true)} onNavigate={setPage} />
+        <TopBar onMenu={() => setSidebarOpen(true)} onCreateWorkspace={() => setWsModalOpen(true)} onNavigate={navigate} />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-5xl space-y-4">
             {mode === "demo" && <DemoBanner />}
-            {page === "dashboard" && <DashboardPage onNavigate={setPage} />}
-            {page === "composer" && <ComposerPage onNavigate={setPage} />}
-            {page === "calendar" && <CalendarPage onNavigate={setPage} />}
+            {page === "dashboard" && <DashboardPage onNavigate={navigate} />}
+            {page === "composer" && <ComposerPage onNavigate={navigate} />}
+            {page === "calendar" && <CalendarPage onNavigate={navigate} />}
             {page === "inbox" && <InboxPage />}
             {page === "media" && (
               <Suspense fallback={<p className="text-sm text-slate-500">{strings.common.loading}</p>}>
-                <MediaPage onNavigate={setPage} />
+                <MediaPage onNavigate={navigate} />
               </Suspense>
             )}
             {page === "video" && (
               <Suspense fallback={<p className="text-sm text-slate-500">{strings.common.loading}</p>}>
-                <VideoPage onNavigate={setPage} />
+                <VideoPage onNavigate={navigate} />
               </Suspense>
             )}
             {page === "analytics" && <AnalyticsPage />}

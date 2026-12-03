@@ -92,8 +92,10 @@ export function OAuthCallbackPage({
   const t = strings.providers.oauthCallback;
   const backToSettings = () => {
     // Leave the callback path first — otherwise Shell would render
-    // this page again on the next render.
-    window.history.replaceState({}, "", "/");
+    // this page again on the next render. Mark the entry as the
+    // dashboard so browser Back from Settings returns there (the
+    // app's history entries carry { page }, see App.tsx).
+    window.history.replaceState({ page: "dashboard" }, "", "/");
     onNavigate("settings");
   };
   return (
