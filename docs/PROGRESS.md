@@ -2303,8 +2303,299 @@ token-scraping or third-party wrapper integration.
   `15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ` all confirmed. Tag v0.2.0
   was NOT moved (still at f922762).
 
+## Phase 11 — Missing ViralDashboard features (2026-12-03)
+
+Re-audit 2026-12-02 22:32 (live viraldashboard.io vs code): 12/69
+features full (4 proven live), 36 partial, 21 missing. User approved
+2026-12-03 06:32: "add all the buildable features". Built as 15
+feature branches (`phase11/<slug>`, one commit each) plus the Phase 10
+leftovers branch, all merged into main (head `594a681`, pushed
+2026-12-03). **Full verification on merged main: 991 tests passed,
+12 skipped (pre-existing), 0 failed; typecheck 17/17 packages, 0
+errors; web build passes (PWA precache 20 entries); extension build
+passes (470 KB).** Migrations 0010–0019 are code-only — apply in the
+Supabase dashboard SQL Editor in order (direct Postgres from this VM
+is impossible: egress proxy breaks SSL). No secrets in code or commits.
+
+- [x] **11.1 Content queues.** `packages/core/src/queues.ts`
+      (timezone-aware cadence math: daily / every-N-days / times-per-week,
+      `computeNextRun`), migration `0010_queues.sql` (`queues` +
+      `queue_items`, RLS), scheduler drains due queues before the due
+      pass (only already-approved `scheduled` posts; drafts /
+      `pending_approval` marked `skipped`; exactly-once via claim
+      locks), Queues page + route/nav. Needs migration 0010 + scheduler
+      redeploy (done 2026-12-03) to go live.
+- [x] **11.2 Evergreen recycling.** Migration `0011_evergreen.sql`
+      (posts: `is_evergreen`, `recycle_interval_days` 1–365 default 30,
+      `evergreen_paused`, `last_published_at`; workspaces master
+      `evergreen_paused`). Scheduler re-queues due evergreen posts
+      through the normal publish path (no re-approval; dry-run
+      support; failed recycle marks post `failed`). Composer checkbox
+      + interval picker (7/14/30/60/90 days); Calendar evergreen list
+      with next recycle dates, Pause/Resume, master toggle. Needs
+      migration 0011 + scheduler redeploy (done 2026-12-03).
+- [x] **11.3 AI layout suggestions.** Creative Studio section:
+      2–4 ranked layouts per platform (IG/FB/YouTube/X/TikTok) with
+      one-click Apply via existing `resizeDesign`; Gemini ideas
+      (mocked JSON mode) with preset-based fallback that works with no
+      key (no key → `[]`, never faked). Mocked tests only.
+- [x] **11.4 Sentiment analysis.** `packages/core/src/sentiment.ts`:
+      Gemini BYOK classification with local Bangla/English keyword
+      fallback (negation-aware), score −1…+1; badges on inbox
+      threads/messages (with source label) + "Analyze with AI" button
+      per thread; sentiment summary in Analytics. Computed on the fly
+      — no migration, no Worker change. Gemini path mocked only.
+- [x] **11.5 AI translation.** `packages/ai/src/translate.ts`: 30
+      target languages; `GeminiClient.translateCaption` (hashtag/name/
+      tone preservation in prompt; no-key throws `no_key`, never
+      faked); Composer AI Studio translate section with language
+      picker, editable translated-text alternative, "Use translation
+      in post" (appends, never silently overwrites), clear no-key
+      notice. Mocked tests only. Hashtag/name preservation is
+      prompt-enforced, not code-enforced.
+- [x] **11.6 KPI goals + usage display.** Migration
+      `0012_kpi_goals.sql` (`kpi_goals`, one goal per metric, RLS).
+      Goals: followers, reach, posts/week, engagement rate with
+      achieved/on_track/behind/no_data status (pace-based); Analytics
+      Goals section with progress bars; followers progress uses a
+      hand-entered current value (never invented). Usage display
+      (honest BYOK replacement for "AI credits"): shared
+      `recordAiUsage` helper wired into Gemini + Pollinations call
+      sites (counts successful live calls only); Settings Usage
+      section (week/month/all-time per provider, by-feature
+      breakdown, clear button) stating counts are local-only, not a
+      bill. Until migration 0012 is applied goals live in localStorage
+      only; usage counts are per-browser localStorage, not synced.
+- [x] **11.7 Scheduled report delivery.** Migration
+      `0013_report_schedules.sql` (`report_schedules` +
+      `report_archives`, RLS). Pure schedule logic (daily/weekly/
+      monthly, UTC, period math); metrics Worker job (nightly 02:00
+      UTC cron + `POST /run-reports`) generating branded PDF
+      (dependency-free renderer, Bengali transliterated) / CSV from
+      the metrics table. Delivery: (a) in-app archive — implemented
+      (private `report-archives` Storage bucket, downloadable list);
+      (b) email — implemented conditionally via Resend API only,
+      sends only when both an email destination and `RESEND_API_KEY`
+      are configured, otherwise archives and records
+      `email_not_configured`; (c) Drive — documented-only by design
+      (no Drive OAuth; UI shows 3 manual steps). SMTP is NOT
+      implemented (Workers have no SMTP client). Still needed:
+      migration 0013 applied; **`report-archives` bucket created in
+      the Supabase dashboard** (scheduled-report uploads fail without
+      it); metrics Worker redeploy (done 2026-12-03); email needs
+      `RESEND_API_KEY` + `REPORT_FROM_EMAIL` secrets.
+- [x] **11.8 AI auto-replies, test mode.** Core: `AutomationRule`
+      gains `autoReplyMode: "test" | "live"` + `aiReply`;
+      `evaluateAutoReply`/`applyAutoReplyDecision`; test-mode returns
+      `would_send`, never touches engine state (no cap burn, no
+      dedupe); live `send` only when all gates pass. Migration
+      `0014_auto_reply_log.sql` (code-only): `auto_reply_log` table;
+      `workspaces.live_auto_replies_enabled` (default false) +
+      `live_auto_replies_confirmed_at`;
+      `automation_rules.auto_reply_mode` (default `'test'`).
+      Existing rule rows backfilled to `'live'` (they were live Phase 8
+      Comment-to-DM rules) but still need the workspace opt-in before
+      anything sends again. Inbox Worker uses `evaluateAutoReply`;
+      test-mode logs `would_send`, never calls DM sender; live
+      without opt-in logs `blocked`. UI: Inbox Auto-replies section
+      (two-step live enable: toggle → warning + confirm; test-mode
+      log; per-rule sent/would-send counts vs cap); Automations rule
+      form mode selector (Test default) + "Draft DM with AI". Guards:
+      live send requires rule mode live + workspace opt-in + Phase 8
+      checks (opt-out, dedupe, 1 DM/sender/24h, 20/day cap). Needs
+      migration 0014 + inbox Worker redeploy (done 2026-12-03).
+- [x] **11.9 Bulk operations + 1-hour rollback.**
+      `packages/core/src/bulkOps.ts`: snapshot-first bulk
+      reschedule/delete with exact restore (deleted posts
+      re-inserted); published-post delete refused unless explicitly
+      confirmed; posts the scheduler is publishing refused; undo
+      window exactly 1 hour with live mm:ss countdown banner. Shared
+      `BulkBar` UI in Composer + Calendar with pre-confirm summaries.
+      Migration `0015_bulk_snapshots.sql` (`bulk_operations`, RLS).
+      No Worker redeploy needed (web + DB only). Demo mode works
+      fully without the migration.
+- [x] **11.10 Per-workspace kill switch.** Scheduler gate:
+      `runScheduler` reads paused workspace IDs first, before any
+      claim, skips every target (no claim, no provider call); skipped
+      targets stay `pending`, posts stay `scheduled`, publish on next
+      run after resume — nothing dropped. `buildRegistry` also
+      filters paused workspaces from its due peek. Migration
+      `0016_kill_switch.sql`: `workspaces.publishing_paused` +
+      `SECURITY DEFINER` function `set_workspace_publishing_paused`
+      (owner/editor can toggle without widening UPDATE policy; web app
+      always calls the RPC). Settings red kill-switch section with
+      confirm step for pausing; `PausedBanner` on Dashboard +
+      Composer; approvers/viewers see owner/editor-only note. Needs
+      migration 0016 + scheduler redeploy (done 2026-12-03).
+- [x] **11.11 Outbound webhooks.** Migration `0017_webhooks.sql`
+      (`webhook_subscriptions` + `webhook_deliveries`, RLS). Shared
+      core `packages/core/src/webhooks.ts`: events `post.published`,
+      `post.failed`, `inbox.message_received` (+ `webhook.test`);
+      HMAC-SHA256 signing (`X-Social-Hub-Signature`,
+      `X-Social-Hub-Event`, `X-Social-Hub-Timestamp`, 5-min replay
+      guard, constant-time compare); retries 5xx/429/network up to 3
+      attempts with exponential backoff; `dispatchWebhooks` never
+      throws. Scheduler fires once per post on rollup to
+      published/failed (deduped per run); new `POST /webhooks/test`
+      route (JWT + workspace membership check, returns `{ok,
+      httpStatus, attempts}`). Inbox Worker notifies once per newly
+      stored message (never on dedupe redelivery; `ctx.waitUntil` so
+      Meta's 200 is never delayed). Settings Webhooks card:
+      add/remove, event checkboxes, signing secret shown once with
+      copy, delivery log, test-send button. Caveat: signing secret
+      lives in `webhook_subscriptions.signing_secret` with RLS
+      member-read (a workspace member querying directly could read
+      it; web app never selects the column; stronger hardening would
+      be a separate server-only secrets table — noted in migration
+      comment). Needs migration 0017 + scheduler + inbox Worker
+      redeploys (done 2026-12-03). All mocked fetch, no real webhook
+      sent.
+- [x] **11.12 + 11.13 REST API Worker + scoped API keys.** Migration
+      `0018_api_keys.sql` (`api_keys` table — SHA-256 hash + 12-char
+      prefix `shub_…` only, scopes `read:posts`/`write:posts`/
+      `publish`/`analytics`, no delete policy, revocation only). New
+      Worker `social-hub-api` in `backend/workers/api/`
+      (`@social-hub/api-worker`): endpoints mirror MCP server's 6
+      tools + list accounts (`POST /v1/drafts`, `POST /v1/posts`,
+      `GET /v1/posts/scheduled`, `GET /v1/metrics`, `POST
+      /v1/posts/:id/reschedule`, `POST /v1/posts/:id/publish-now`
+      with `{confirm:true}`, hands off to scheduler — never publishes
+      directly; `GET /v1/accounts`; `/` + `/health` no auth). Bearer
+      auth with scope enforcement (401/403/400/404/429), 60 req/min
+      per key. Key generation is client-side (WebCrypto SHA-256,
+      shown once). Settings "REST API keys" card: generate/list/
+      revoke. **DEPLOYED LIVE 2026-12-03 ~01:04:
+      `https://social-hub-api.bulbulworka1.workers.dev`** — health 200
+      `{"ok":true,"service":"social-hub-api","version":"0.2.0"}`,
+      unauthenticated `GET /v1/accounts` → 401. Migration 0018
+      code-only — until applied, key creation fails and authenticated
+      calls 500. Deploy helper `deploy_workers.py` extended with
+      `social-hub-api` + `SOCIAL_HUB_REPO`/`SOCIAL_HUB_DOTENV` env
+      overrides.
+- [x] **11.14 Client-facing dashboards.** Migration
+      `0019_share_links.sql` (`share_links` table — token hash only,
+      + `SECURITY DEFINER` function `get_shared_dashboard` returning
+      only `{workspaceName, linkName, summary, scheduledPosts}`).
+      Public `/share/:token` route (checked before the auth gate):
+      summary cards, per-platform table, scheduled-posts list; no
+      nav, no write actions, no token shown; invalid/revoked/disabled
+      → plain "link unavailable" page. Settings management
+      (owner-only): create, copy-once, revoke (immediate). Security
+      limits: tokens never stored (only hash), so a link can be copied
+      only once at creation; migration never run on a real DB — verify
+      `get_shared_dashboard` returns null for bad hashes when
+      applying; demo-mode links only work in the creator's browser;
+      pages never rendered in a browser (no Playwright run). Needs
+      migration 0019 applied.
+- [x] **11.15 Custom domain.** NOT a code feature for this
+      single-instance app: `docs/CUSTOM_DOMAIN.md` (Bangla+English:
+      own a domain → Vercel dashboard → project → Settings → Domains
+      → add DNS record Vercel shows (A for apex, CNAME to
+      `cname.vercel-dns.com` for subdomains) → wait for propagation +
+      automatic HTTPS; troubleshooting table; free on Vercel Hobby;
+      explicit "what the app does NOT do") + Settings
+      `CustomDomainCard` after white-label card: current app URL
+      (`VITE_APP_URL` or default
+      `https://social-hub-murex-psi.vercel.app`), 5-step summary,
+      no-automation note, link to guide. No DNS automation, no domain
+      purchase, no Worker redeploy, no migration.
+- [x] **Phase 10 leftovers — platform coverage (all 17).** Metrics:
+      new `packages/providers/src/metrics.ts`
+      (`metricsAvailability()` — single source of truth, grounded in
+      each adapter's own `doGetMetrics()`). Live-capable (official
+      per-post endpoint, needs the user's connected credential):
+      facebook, instagram, youtube, x, pinterest, threads, bluesky,
+      tumblr, vk, mastodon, vimeo. Not_available (no endpoint; honest
+      zeros): linkedin, tiktok, google_business, telegram,
+      woocommerce. Never: reddit. Metrics Worker short-circuits
+      no-endpoint/Reddit targets to a new `unavailable` outcome
+      (no provider call, no snapshot, never a fake number); report
+      gains an `unavailable` count. Live path still registers no
+      providers (live tokens live behind the scheduler's token loader;
+      duplicating it would drift — follow-up: share the scheduler's
+      `loadPlatformTokens`/`connectPlatformProvider` with the metrics
+      worker to go live). Listening: `ListeningPlatform` is now all
+      17. Official endpoints (verified against docs): youtube
+      (`search.list`, key + quota), bluesky
+      (`app.bsky.feed.searchPosts`, public AppView, no key), mastodon
+      (`/api/v2/search`, token + `read:search`, instance-dependent),
+      threads (keyword search, `threads_keyword_search` permission —
+      own-posts-only until approved, 2,200 queries/24h), vk
+      (`newsfeed.search`, token), vimeo (`/videos?query=`, token).
+      Not_available (10): facebook, instagram, x (search not on free
+      tier), tiktok, linkedin, pinterest, google_business, telegram,
+      tumblr (tag search only), woocommerce. Never: reddit. Metrics
+      worker listening generalized to per-platform `fetchMentions`;
+      live-wired: YouTube (key-gated) + Bluesky (public). MCP tools:
+      `MCP_PLATFORMS` = all 16 non-Reddit platforms; reddit refused
+      everywhere with `REDDIT_UNAVAILABLE_ERROR` (mentions
+      2026-10-31). Extension popup: 16 selectable chips + Reddit
+      shown disabled ("reddit (unavailable)"). api-watch: 5 → 16
+      sources (Meta covers facebook+instagram); Reddit is a
+      watch-only public docs page, labelled as such — no Data API
+      calls; Bluesky public canary added (no key needed). No Worker
+      redeployed by this branch (metrics Worker redeploy above covers
+      it), no migration.
+
+**NOT built by design** (not applicable to this free BYOK app):
+revenue share / sub-account billing (no billing exists), SLA
+tracking, SSO/SAML, employee advocacy, white-label mobile app
+(ViralDashboard's own is "coming soon" too; the Android app stays
+the Social Hub app), transparent AI credits (no credit system —
+11.6's usage display is the replacement).
+
+**Merge notes (coordinator, 2026-12-03).** 15 branches merged one by
+one into main (`phase11-merge` worktree, fast-forwarded, head
+`594a681`). Real collisions fixed at merge time: (1) both queues
+(11.1) and report scheduling (11.7) exported `computeNextRun` from
+`@social-hub/core` — the report one is now
+`computeReportNextRun` (6 files); (2) kill switch (11.10) made
+`PostStore.listPausedWorkspaceIds()` required and added
+`DueTarget.workspaceId` — the queues/evergreen test stores gained
+the method (returns `[]`) and the fixtures gained `workspaceId`;
+(3) webhooks (11.11) refactored `updatePostStatus` to return
+`{status, platforms}` and added `settlePost` — merged with
+evergreen's `last_published_at` stamp (`markPostPublished(postId,
+nowIso)`); (4) webhooks tests in `scheduler.test.ts` updated to the
+kill-switch store's `post_ws_active_*` / `ws_active` ids; (5) shared
+`TargetStatus` now requires `platform` — evergreen/queues test
+stores' `listTargetsForPost` fixed. Every merge was re-verified with
+the affected packages' tests + typecheck before committing. The
+shared `~/workspace/social-hub` checkout still holds mixed
+uncommitted batch-1 leftovers on `phase11/layout-suggestions` — the
+branches (now all merged) are the source of truth; reset it to
+`origin/main` before using it again.
+
+**Worker redeploys (2026-12-03, from merged main `594a681`):**
+scheduler 302,261 bytes, inbox 151,167 bytes, metrics 146,957
+bytes — all verified by the deploy script (`verified:
+id=social-hub-<name>`). Read-only health check after redeploy: all
+three Worker roots answer HTTP 404 (no GET / route by design) and
+the inbox webhook with a wrong verify token answers 403 — Workers
+live with the new code. No test post was published. NOTE: the first
+deploy attempt ran without `SOCIAL_HUB_REPO` set and deployed the
+stale shared checkout (`~/workspace/social-hub`,
+`phase11/layout-suggestions`) for the scheduler, and failed the
+inbox bundle — re-run from the merge worktree with
+`SOCIAL_HUB_REPO` + `SOCIAL_HUB_DOTENV` fixed all three. Always set
+both env vars when deploying from a worktree.
+
+**Still to apply (parent, via Supabase dashboard SQL Editor, in
+order):** migrations 0010–0019 (`backend/supabase/migrations/`),
+then create the private `report-archives` Storage bucket. Until
+then the Phase 11 features run in localStorage/demo mode or fail
+gracefully (API keys 500, report email archives-only, goals
+local-only).
+
 ## Next
 
+- **Phase 11 follow-ups (2026-12-03):** apply migrations 0010–0019
+  in the Supabase dashboard SQL Editor (in order), then create the
+  private `report-archives` Storage bucket — until then the Phase 11
+  features run in localStorage/demo mode or fail gracefully (see
+  "Phase 11" above). Follow-up for metrics live: share the
+  scheduler's `loadPlatformTokens`/`connectPlatformProvider` with
+  the metrics Worker so live-capable platforms report real numbers.
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
   public GitHub repo `social-hub` (the user must do this — the Muse
   GitHub App cannot create repos), push this code, apply migrations
