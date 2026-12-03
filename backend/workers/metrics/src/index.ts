@@ -1,15 +1,24 @@
-// Cloudflare Worker entry — nightly metrics + listening (Phase 9).
+// Cloudflare Worker entry — nightly metrics + listening (Phase 9),
+// plus scheduled report delivery (Phase 11).
 //
 // Cron Trigger (wrangler.toml): every night 02:00 UTC. Also exposes a
-// manual POST /run endpoint (?dry_run=1 to simulate).
+// manual POST /run endpoint (?dry_run=1 to simulate) and POST
+// /run-reports for scheduled reports (same auth).
 //
 // SECRETS (Worker secrets only — never in the repo):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY — the Supabase project.
-//   METRICS_SECRET — Bearer token for POST /run. Without it, /run only
-//     answers dry-run requests (live runs need the secret).
+//   METRICS_SECRET — Bearer token for POST /run and POST /run-reports.
+//     Without it, both endpoints only answer dry-run requests (live
+//     runs need the secret).
 //   YOUTUBE_API_KEY — optional; the user's own Google Cloud key for
 //     keyword listening (YouTube search.list). Without it no mention
 //     is ever fetched.
+//   RESEND_API_KEY — optional; the user's own Resend key for emailed
+//     reports. WITHOUT it, email schedules are archived only and
+//     recorded as "email_not_configured" — nothing is ever sent.
+//   REPORT_FROM_EMAIL — optional; the From address on report emails
+//     (default: reports@socialhub.local — set a verified sender in
+//     Resend before enabling email delivery).
 //   ALLOW_MOCK_METRICS=true — ONLY for local testing (MockProvider).
 //     Without it the Worker registers NO providers and fetches nothing.
 //
@@ -17,6 +26,8 @@
 //   pnpm --filter @social-hub/metrics-worker test
 import { createDefaultRegistry, ProviderRegistry } from "@social-hub/providers";
 import { createYouTubeMentionFetcher, runMetricsJob, type MetricsReport } from "./metrics";
+import { createResendEmailSender, runReportsJob, type ReportsReport } from "./reports";
+import { SupabaseReportStore } from "./reportStore";
 import { SupabaseMetricsStore } from "./supabaseStore";
 
 export interface Env {
@@ -26,6 +37,8 @@ export interface Env {
   YOUTUBE_API_KEY?: string;
   ALLOW_MOCK_METRICS?: string;
   DRY_RUN?: string;
+  RESEND_API_KEY?: string;
+  REPORT_FROM_EMAIL?: string;
 }
 
 interface ScheduledEvent {
@@ -59,20 +72,49 @@ async function runOnce(env: Env, dryRun: boolean): Promise<MetricsReport> {
   });
 }
 
+// Scheduled reports (Phase 11) run in the same nightly job, after
+// the metrics pull — a reports failure must never fail the metrics
+// run, so the caller catches and logs it. Email needs RESEND_API_KEY;
+// without it the job archives only (see reports.ts).
+async function runReportsOnce(env: Env, dryRun: boolean): Promise<ReportsReport> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error(
+      "Metrics worker is not configured: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as Worker secrets.",
+    );
+  }
+  const store = new SupabaseReportStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
+  return runReportsJob(store, {
+    dryRun,
+    emailSender: env.RESEND_API_KEY
+      ? createResendEmailSender(env.RESEND_API_KEY, env.REPORT_FROM_EMAIL ?? "reports@socialhub.local")
+      : undefined,
+  });
+}
+
 export default {
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     const dryRun = env.DRY_RUN === "true";
     ctx.waitUntil(
-      runOnce(env, dryRun).catch((err: unknown) => {
-        console.error("metrics job failed:", err instanceof Error ? err.message : err);
-      }),
+      (async () => {
+        try {
+          await runOnce(env, dryRun);
+        } catch (err: unknown) {
+          console.error("metrics job failed:", err instanceof Error ? err.message : err);
+        }
+        // Reports run after metrics; a reports failure is logged, never fatal.
+        try {
+          await runReportsOnce(env, dryRun);
+        } catch (err: unknown) {
+          console.error("reports job failed:", err instanceof Error ? err.message : err);
+        }
+      })(),
     );
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== "/run") {
-      return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404);
+    if (request.method !== "POST" || (url.pathname !== "/run" && url.pathname !== "/run-reports")) {
+      return json({ error: "Use POST /run or POST /run-reports (add ?dry_run=1 to simulate)." }, 404);
     }
     const dryRun = url.searchParams.get("dry_run") === "1";
     if (env.METRICS_SECRET) {
@@ -86,6 +128,10 @@ export default {
       return json({ error: "METRICS_SECRET is not configured — only ?dry_run=1 is allowed" }, 401);
     }
     try {
+      if (url.pathname === "/run-reports") {
+        const report = await runReportsOnce(env, dryRun);
+        return json(report);
+      }
       const report = await runOnce(env, dryRun);
       return json(report);
     } catch (err) {
