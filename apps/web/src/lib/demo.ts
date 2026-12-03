@@ -12,6 +12,12 @@ export interface DemoWorkspace {
   id: string;
   name: string;
   role: "owner" | "editor" | "approver" | "viewer";
+  /**
+   * Phase 11 evergreen master toggle (workspaces.evergreen_paused,
+   * migration 0011): when true, no evergreen post in this workspace
+   * is recycled, whatever the per-post setting says.
+   */
+  evergreenPaused?: boolean;
 }
 
 export interface DemoMember {
@@ -86,6 +92,18 @@ export interface Post {
    * the provider falls back to its legacy rule.
    */
   youtubePrivacy?: YouTubePrivacy | null;
+  /**
+   * Phase 11 evergreen (`posts.is_evergreen`,
+   * `posts.recycle_interval_days`, `posts.evergreen_paused`,
+   * `posts.last_published_at`, migration 0011). An evergreen post is
+   * re-posted every `recycleIntervalDays` days after it last
+   * published; a paused post is skipped. Null/undefined = not
+   * evergreen (or no publish yet, for lastPublishedAt).
+   */
+  isEvergreen?: boolean;
+  recycleIntervalDays?: number | null;
+  evergreenPaused?: boolean | null;
+  lastPublishedAt?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

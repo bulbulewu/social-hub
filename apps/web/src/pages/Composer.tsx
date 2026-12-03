@@ -12,6 +12,7 @@ import { takeStudioExport, studioExportToMedia } from "../lib/studio";
 import { appMode, supabase } from "../lib/supabase";
 import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Post, type PostMediaItem, type PostStatus } from "../lib/demo";
 import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
+import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { EmptyState } from "../components/ui";
 import { AiStudioSection } from "../components/AiStudio";
@@ -95,6 +96,9 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   // YouTube is selected; stored on the post (posts.youtube_privacy)
   // and honoured by the scheduler Worker.
   const [youtubePrivacy, setYoutubePrivacy] = useState<YouTubePrivacy>("private");
+  // Phase 11 evergreen: re-post every N days after publishing.
+  const [isEvergreen, setIsEvergreen] = useState(false);
+  const [recycleIntervalDays, setRecycleIntervalDays] = useState(30);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [notice, setNotice] = useState("");
@@ -128,6 +132,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setSelected(editingPost.targets.map((t) => t.platform));
     setMedia(editingPost.media);
     setYoutubePrivacy(editingPost.youtubePrivacy ?? "private");
+    setIsEvergreen(editingPost.isEvergreen ?? false);
+    setRecycleIntervalDays(editingPost.recycleIntervalDays ?? 30);
     if (editingPost.scheduledAt) {
       const parts = utcToZonedParts(editingPost.scheduledAt, timezone);
       setDate(parts.date);
@@ -145,6 +151,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setSelected(["facebook"]);
     setMedia([]);
     setYoutubePrivacy("private");
+    setIsEvergreen(false);
+    setRecycleIntervalDays(30);
     setDate("");
     setTime("");
     setNotice("");
@@ -209,15 +217,17 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     const err = valid();
     if (err) return setNotice(err);
     if (editingPost) {
-      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy }, selected);
+      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy, isEvergreen, recycleIntervalDays }, selected);
       setNotice(strings.composer.postUpdated);
       cancelEdit();
       return;
     }
-    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy }, false);
+    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy, isEvergreen, recycleIntervalDays }, false);
     setBody("");
     setMedia([]);
     setYoutubePrivacy("private");
+    setIsEvergreen(false);
+    setRecycleIntervalDays(30);
     setNotice(strings.composer.draftSaved);
   };
 
@@ -227,7 +237,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     if (editingPost) {
       await updatePost(
         editingPost.id,
-        { body: body.trim(), media, scheduledAt, youtubePrivacy },
+        { body: body.trim(), media, scheduledAt, youtubePrivacy, isEvergreen, recycleIntervalDays },
         selected,
       );
       setNotice(strings.composer.postUpdated);
@@ -236,12 +246,14 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     }
     const needsApproval = approvalRequired && !canApprove;
     await createPost(
-      { body: body.trim(), platforms: selected, media, scheduledAt, youtubePrivacy },
+      { body: body.trim(), platforms: selected, media, scheduledAt, youtubePrivacy, isEvergreen, recycleIntervalDays },
       needsApproval,
     );
     setBody("");
     setMedia([]);
     setYoutubePrivacy("private");
+    setIsEvergreen(false);
+    setRecycleIntervalDays(30);
     setDate("");
     setTime("");
     setNotice(
@@ -523,6 +535,40 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           {scheduledAt ? ` · ${formatInZone(scheduledAt, timezone, lang)}` : ""}
         </p>
 
+        {/* Phase 11 evergreen: re-post every N days after publishing. */}
+        <fieldset className="mt-4 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+            <input
+              type="checkbox"
+              checked={isEvergreen}
+              onChange={(e) => setIsEvergreen(e.target.checked)}
+            />
+            {strings.evergreen.label}
+          </label>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {strings.evergreen.hint}
+          </p>
+          {isEvergreen && (
+            <div className="mt-2 flex items-center gap-2">
+              <label htmlFor="evergreen-interval" className="text-sm text-slate-700 dark:text-slate-200">
+                {strings.evergreen.intervalLabel}
+              </label>
+              <select
+                id="evergreen-interval"
+                value={recycleIntervalDays}
+                onChange={(e) => setRecycleIntervalDays(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              >
+                {EVERGREEN_INTERVAL_OPTIONS.map((days) => (
+                  <option key={days} value={days}>
+                    {days} {strings.evergreen.intervalDays}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </fieldset>
+
         {canApprove && (
           <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
             <input
@@ -621,6 +667,8 @@ function PostRow({
 }) {
   const { strings, lang } = useSettings();
   const { canApprove, canEdit, timezone } = usePosts();
+  // Phase 11: next recycle date for evergreen posts.
+  const nextRecycle = post.isEvergreen ? nextRecycleAtForPost(post) : null;
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -641,6 +689,16 @@ function PostRow({
           {post.targets
             .map((t) => `${DEMO_PLATFORM_LABELS[t.platform]}: ${strings.targetStatus[t.status]}`)
             .join(" · ")}
+        </p>
+      )}
+      {post.isEvergreen && (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          ♻ {strings.evergreen.title} · {(post.recycleIntervalDays ?? 30)}{" "}
+          {strings.evergreen.intervalDays}
+          {post.evergreenPaused ? ` · ${strings.evergreen.paused}` : ""}
+          {nextRecycle
+            ? ` · ${strings.evergreen.nextRecycle}: ${formatInZone(nextRecycle.toISOString(), timezone, lang)}`
+            : ` · ${strings.evergreen.neverPublished}`}
         </p>
       )}
       <div className="mt-3 flex flex-wrap gap-2">

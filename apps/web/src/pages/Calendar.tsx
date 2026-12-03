@@ -8,7 +8,8 @@ import { useSettings } from "../lib/settings";
 import { usePosts } from "../lib/posts";
 import { EmptyState } from "../components/ui";
 import { DEMO_PLATFORM_LABELS, type Post, type PostStatus } from "../lib/demo";
-import { utcToZonedParts, zonedDayKey, zonedWallToUtc } from "../lib/timezone";
+import { evergreenPosts, nextRecycleAtForPost } from "../lib/evergreen";
+import { formatInZone, utcToZonedParts, zonedDayKey, zonedWallToUtc } from "../lib/timezone";
 import type { PageId } from "../lib/pages";
 
 const CHIP_STYLES: Record<PostStatus, string> = {
@@ -75,7 +76,16 @@ function Chip({
 
 export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { strings, lang } = useSettings();
-  const { posts, timezone, setEditingPostId, reschedulePost } = usePosts();
+  const {
+    posts,
+    timezone,
+    setEditingPostId,
+    reschedulePost,
+    canEdit,
+    workspaceEvergreenPaused,
+    setWorkspaceEvergreenPaused,
+    setEvergreenPaused,
+  } = usePosts();
   const [view, setView] = useState<"week" | "month">("month");
   const [cursor, setCursor] = useState(() => new Date());
   const [notice, setNotice] = useState("");
@@ -102,6 +112,9 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
     () => posts.filter((p) => !p.scheduledAt),
     [posts],
   );
+
+  // Phase 11 evergreen: published posts that recycle every N days.
+  const evergreen = useMemo(() => evergreenPosts(posts), [posts]);
 
   const editPost = (post: Post) => {
     setEditingPostId(post.id);
@@ -300,6 +313,80 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           </div>
         </section>
       )}
+
+      {/* Phase 11 evergreen: list + next recycle date + pause controls. */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          ♻ {strings.evergreen.title}
+        </h2>
+        <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+          {strings.evergreen.subtitle}
+        </p>
+        {canEdit && (
+          <label className="mb-3 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+            <input
+              type="checkbox"
+              checked={workspaceEvergreenPaused}
+              onChange={(e) => void setWorkspaceEvergreenPaused(e.target.checked)}
+            />
+            {strings.evergreen.masterLabel}
+          </label>
+        )}
+        {workspaceEvergreenPaused && (
+          <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+            {strings.evergreen.masterOn}
+          </p>
+        )}
+        {!workspaceEvergreenPaused && evergreen.length > 0 && (
+          <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+            {strings.evergreen.masterOff}
+          </p>
+        )}
+        {evergreen.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">{strings.evergreen.empty}</p>
+        ) : (
+          <ul className="space-y-2">
+            {evergreen.map((p) => {
+              const next = nextRecycleAtForPost(p);
+              const due = next !== null && next.getTime() <= Date.now();
+              return (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700"
+                >
+                  <button
+                    type="button"
+                    onClick={() => editPost(p)}
+                    className="min-w-0 flex-1 text-left"
+                    title={strings.calendar.clickToEdit}
+                  >
+                    <span className="block truncate font-medium text-slate-800 dark:text-slate-100">
+                      {p.body.split("\n")[0]}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {(p.recycleIntervalDays ?? 30)} {strings.evergreen.intervalDays}
+                      {" · "}
+                      {next
+                        ? `${strings.evergreen.nextRecycle}: ${formatInZone(next.toISOString(), timezone, lang)}${due ? ` (${strings.evergreen.dueNow})` : ""}`
+                        : strings.evergreen.neverPublished}
+                      {p.evergreenPaused ? ` · ${strings.evergreen.paused}` : ""}
+                    </span>
+                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => void setEvergreenPaused(p.id, !(p.evergreenPaused ?? false))}
+                      className="shrink-0 rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium dark:border-slate-600"
+                    >
+                      {p.evergreenPaused ? strings.evergreen.resume : strings.evergreen.pause}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       {posts.length === 0 && (
         <EmptyState
