@@ -696,6 +696,26 @@ export const en: Strings = {
     workspaceStoredNote:
       "In demo mode this stays in this browser (localStorage); live it moves to Supabase in the same shape.",
   },
+  // Phase 11: custom domain
+  customDomain: {
+    title: "Custom domain",
+    subtitle: "Use your own domain for this app — a Vercel setting, no code change needed.",
+    intro:
+      "Your app currently runs on the URL below. To use your own domain (for example app.your-domain.com), add it in the Vercel dashboard — the app itself changes nothing.",
+    currentUrlLabel: "Current app URL",
+    stepsTitle: "How to connect your domain",
+    steps: [
+      "Buy or own a domain from any registrar (or use a subdomain of a domain you own).",
+      "Open the Vercel dashboard → the social-hub project → Settings → Domains, and add your domain.",
+      "Add the DNS record Vercel shows you at your registrar — an A record for an apex domain, or a CNAME to cname.vercel-dns.com for a subdomain.",
+      "Wait for DNS propagation (usually under an hour, up to 48 hours) — Vercel issues the HTTPS certificate automatically.",
+      "Open https://your-domain and check the login page loads with HTTPS and your brand name/logo.",
+    ],
+    notDoneTitle: "What the app does NOT do",
+    notDoneNote:
+      "No DNS automation, no domain purchase, and no code change. A custom domain is a deployment setting in Vercel — and branding stays single-instance: one install, one brand, one domain.",
+    docsLinkLabel: "Full guide: docs/CUSTOM_DOMAIN.md",
+  },
   updates: {
     title: "Updates",
     subtitle: "App updates and platform API change news.",
