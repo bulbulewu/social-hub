@@ -1,0 +1,43 @@
+# Social Hub REST API Worker — Cloudflare Worker (Phase 11, features 12 + 13)
+name = "social-hub-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-28"
+
+# No cron: this Worker only answers HTTPS requests.
+#
+# Endpoints (all JSON; every /v1/* route needs
+# `Authorization: Bearer shub_…`):
+#   GET  /                health — no auth
+#   GET  /health          health — no auth
+#   GET  /v1/accounts         scope read:posts — connected accounts
+#   POST /v1/drafts           scope write:posts — create a draft
+#   POST /v1/posts            scope write:posts — schedule a draft or a new post
+#   GET  /v1/posts/scheduled scope read:posts — list scheduled posts
+#   GET  /v1/metrics          scope analytics — latest metrics snapshots
+#   POST /v1/posts/:id/reschedule  scope write:posts — move a scheduled post
+#   POST /v1/posts/:id/publish-now scope publish — due immediately
+#     (requires { confirm: true }; the post is handed to the scheduler,
+#     exactly like the MCP server's publish_now — this Worker never
+#     posts to a platform directly)
+#
+# Errors are JSON { error, code }: 401 bad/missing key, 403 insufficient
+# scope, 400 validation, 404 not found, 429 rate limit (60 req/min/key).
+#
+# Secrets — set with `wrangler secret put <NAME>`; NEVER in this repo:
+#   SUPABASE_URL                e.g. https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY   service role key (bypasses RLS on purpose:
+#                               the Worker looks a key up by hash alone and
+#                               reads/writes the key's workspace)
+#
+# Deploy (see ~/workspace/custom-connectors/custom.cloudflare/bin/
+# deploy_workers.py — it knows this worker as "social-hub-api"):
+#   SUPABASE_SERVICE_ROLE_KEY='<key>' python3 deploy_workers.py social-hub-api
+#
+# Health check (read-only, no key needed):
+#   curl "https://social-hub-api.<subdomain>.workers.dev/health"
+#   curl "https://social-hub-api.<subdomain>.workers.dev/v1/accounts"
+#     -> 401 { "error": "missing or invalid Authorization header", ... }
+#
+# Tests (no account or Supabase project needed — mocked fetch;
+# see src/index.test.ts):
+#   pnpm --filter @social-hub/api-worker test

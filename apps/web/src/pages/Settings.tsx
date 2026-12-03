@@ -41,6 +41,15 @@ import {
   revokeMcpToken,
   saveMcpTokenHash,
 } from "../lib/mcpToken";
+import {
+  API_SCOPES,
+  createApiKey,
+  listApiKeys,
+  revokeApiKey,
+  type ApiKeyRow,
+  type ApiKeysDb,
+  type ApiScope,
+} from "../lib/apiKeys";
 import type { PageId } from "../lib/pages";
 
 // AI usage display (Phase 11) — the honest equivalent of "AI
@@ -386,6 +395,83 @@ export function SettingsPage() {
     setMcpHash(null);
     setMcpToken("");
     setMcpMsg(strings.mcp.revoked);
+  };
+
+  // REST API keys (Phase 11): only the hash is stored in Supabase.
+  const [apiKeys, setApiKeys] = useState<ApiKeyRow[]>([]);
+  const [apiKeyName, setApiKeyName] = useState("");
+  const [apiKeyScopes, setApiKeyScopes] = useState<ApiScope[]>(["read:posts"]);
+  const [newApiKey, setNewApiKey] = useState("");
+  const [apiKeyMsg, setApiKeyMsg] = useState("");
+  const [apiKeysBusy, setApiKeysBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
+      setApiKeys([]);
+      return;
+    }
+    let cancelled = false;
+    void listApiKeys(supabase as unknown as ApiKeysDb, currentWorkspace.id).then((rows) => {
+      if (!cancelled) setApiKeys(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentWorkspace]);
+
+  const toggleApiScope = (scope: ApiScope) => {
+    setApiKeyScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
+    );
+  };
+
+  const generateApiKey = async () => {
+    if (!supabase || !currentWorkspace) return;
+    if (!apiKeyName.trim()) {
+      setApiKeyMsg(strings.apiKeys.nameRequired);
+      return;
+    }
+    if (apiKeyScopes.length === 0) {
+      setApiKeyMsg(strings.apiKeys.scopeRequired);
+      return;
+    }
+    setApiKeysBusy(true);
+    const res = await createApiKey(supabase as unknown as ApiKeysDb, {
+      workspaceId: currentWorkspace.id,
+      name: apiKeyName,
+      scopes: apiKeyScopes,
+    });
+    setApiKeysBusy(false);
+    if (!res.ok) {
+      setApiKeyMsg(strings.apiKeys.createFailed);
+      return;
+    }
+    setApiKeys((prev) => [res.row, ...prev]);
+    setNewApiKey(res.key);
+    setApiKeyName("");
+    setApiKeyMsg("");
+  };
+
+  const revokeApiKeyRow = async (keyId: string) => {
+    if (!supabase) return;
+    const ok = await revokeApiKey(supabase as unknown as ApiKeysDb, keyId);
+    if (!ok) {
+      setApiKeyMsg(strings.apiKeys.createFailed);
+      return;
+    }
+    setApiKeys((prev) =>
+      prev.map((k) => (k.id === keyId ? { ...k, revoked_at: new Date().toISOString() } : k)),
+    );
+    setApiKeyMsg(strings.apiKeys.revokedMsg);
+  };
+
+  const copyApiKey = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setApiKeyMsg(strings.apiKeys.copied);
+    } catch {
+      setApiKeyMsg("");
+    }
   };
 
   const copyText = async (text: string) => {
@@ -938,6 +1024,114 @@ export function SettingsPage() {
       </Card>
 
       <WebhooksSettings workspaceId={currentWorkspace?.id ?? null} />
+      <Card title={strings.apiKeys.title} subtitle={strings.apiKeys.subtitle}>
+        {!isSupabaseConfigured || !currentWorkspace ? (
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{strings.apiKeys.needsLive}</p>
+        ) : (
+          <>
+            <label className="mt-2 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.apiKeys.name}
+              <input
+                type="text"
+                value={apiKeyName}
+                onChange={(e) => setApiKeyName(e.target.value)}
+                placeholder={strings.apiKeys.namePlaceholder}
+                maxLength={100}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900"
+              />
+            </label>
+            <p className="mt-3 text-sm font-medium text-slate-700 dark:text-slate-200">{strings.apiKeys.scopes}</p>
+            <div className="mt-1 flex flex-wrap gap-3">
+              {API_SCOPES.map((scope) => (
+                <label key={scope} className="flex items-center gap-1.5 text-sm text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={apiKeyScopes.includes(scope)}
+                    onChange={() => toggleApiScope(scope)}
+                  />
+                  {strings.apiKeys[
+                    scope === "read:posts"
+                      ? "scopeRead"
+                      : scope === "write:posts"
+                        ? "scopeWrite"
+                        : scope === "publish"
+                          ? "scopePublish"
+                          : "scopeAnalytics"
+                  ]}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.apiKeys.scopeHint}</p>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => void generateApiKey()}
+                disabled={apiKeysBusy}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {strings.apiKeys.generate}
+              </button>
+            </div>
+            {newApiKey && (
+              <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">{strings.apiKeys.keyShownOnce}</p>
+                <p className="mt-2 break-all font-mono text-sm text-slate-900 dark:text-slate-100">{newApiKey}</p>
+                <button
+                  type="button"
+                  onClick={() => void copyApiKey(newApiKey)}
+                  className="mt-2 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                >
+                  {strings.apiKeys.copyKey}
+                </button>
+              </div>
+            )}
+            {apiKeyMsg && (
+              <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
+                {apiKeyMsg}
+              </p>
+            )}
+            <ul className="mt-4 space-y-3">
+              {apiKeys.length === 0 && (
+                <li className="text-sm text-slate-500 dark:text-slate-400">{strings.apiKeys.noKeys}</li>
+              )}
+              {apiKeys.map((key) => (
+                <li
+                  key={key.id}
+                  className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{key.name}</p>
+                    {key.revoked_at ? (
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-950 dark:text-red-300">
+                        {strings.apiKeys.revoked}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void revokeApiKeyRow(key.id)}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:underline dark:text-red-400"
+                      >
+                        {strings.apiKeys.revoke}
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 break-all font-mono text-xs text-slate-600 dark:text-slate-300">
+                    {key.key_prefix}…
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {key.scopes.join(", ")} · {strings.apiKeys.created}{" "}
+                    {new Date(key.created_at).toLocaleDateString()} · {strings.apiKeys.lastUsed}{" "}
+                    {key.last_used_at
+                      ? new Date(key.last_used_at).toLocaleDateString()
+                      : strings.apiKeys.neverUsed}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.apiKeys.docsNote}</p>
+          </>
+        )}
+      </Card>
 
       <Card title={strings.settings.sectionKeys}>
         <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{strings.settings.geminiKeyNote}</p>
