@@ -45,6 +45,7 @@ import {
 } from "../lib/competitors";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { useBranding } from "../lib/branding";
+import { ReportSchedulesSection } from "../components/ReportSchedules";
 import { en as enStrings } from "../i18n";
 import { Card, EmptyState } from "../components/ui";
 
@@ -531,6 +532,11 @@ export function AnalyticsPage() {
           </div>
         </div>
         <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
+        <ReportSchedulesSection
+          workspaceId={currentWorkspace?.id ?? "demo"}
+          demoCsvText={metricsToCsv([])}
+          demoCsvFilename="social-hub-metrics.csv"
+        />
         <CompetitorsSection
           workspaceId={currentWorkspace?.id ?? "demo"}
           ownPosts={0}
@@ -673,6 +679,12 @@ export function AnalyticsPage() {
         ownPosts={rows.length}
         ownReach={reach}
         ownEngagement={engagement}
+      />
+
+      <ReportSchedulesSection
+        workspaceId={currentWorkspace?.id ?? "demo"}
+        demoCsvText={metricsToCsv(snapshots)}
+        demoCsvFilename="social-hub-metrics.csv"
       />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">

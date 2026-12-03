@@ -79,6 +79,28 @@ export {
 } from "./pdfReport";
 export type { PdfTopPost, PdfPlatformRow, PdfReportData, BuildPdfReportInput } from "./pdfReport";
 export {
+  buildReportSchedule,
+  computeNextRun,
+  formatsFor,
+  isReportDue,
+  planDelivery,
+  reportArchiveFilename,
+  reportPeriodFor,
+  reportStoragePath,
+  validateReportSchedule,
+} from "./reportSchedules";
+export type {
+  ReportArchive,
+  ReportDestination,
+  ReportFormat,
+  ReportFrequency,
+  ReportRunStatus,
+  ReportSchedule,
+  ReportScheduleInput,
+  ReportScheduleValidationError,
+  DeliveryPlan,
+} from "./reportSchedules";
+export {
   listeningAvailability,
   matchMentions,
   validateMonitor,
