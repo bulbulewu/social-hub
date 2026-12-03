@@ -42,6 +42,7 @@
 // Minimal Worker types are declared locally so this package needs no
 // @cloudflare/workers-types dependency (same as the scheduler).
 import { FacebookProvider, InstagramProvider } from "@social-hub/providers";
+import { createWebhookNotifier, type WebhookNotifier } from "@social-hub/core";
 import { parseMetaWebhook, verifyMetaSignature } from "./verify";
 import {
   handleIncoming,
@@ -63,6 +64,10 @@ export interface Env {
   META_IG_USER_ID?: string;
   /** Bearer token for POST /reply (manual inbox replies). Required. */
   INBOX_REPLY_SECRET?: string;
+}
+
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -104,7 +109,7 @@ function buildSenders(env: Env): { lookup: DmSenderLookup; connectAll: () => Pro
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     // -- Manual reply (Phase 9 follow-up) -------------------------------
@@ -188,6 +193,20 @@ export default {
     await connectAll();
     const supabaseStore = store as SupabaseInboxStore;
 
+    // Outbound webhooks (Phase 11, migration 0017): inbox.message_received
+    // is dispatched per new message. The notifier resolves as soon as
+    // the dispatch is queued via ctx.waitUntil, so a slow receiver
+    // never delays Meta's 200; a webhook failure never fails the
+    // inbox flow (see inboxWorker.ts).
+    const realNotifier = createWebhookNotifier(supabaseStore, { baseDelayMs: 500 });
+    const webhooks: WebhookNotifier = {
+      notify: async (event, workspaceId, data) => {
+        const dispatch = realNotifier.notify(event, workspaceId, data);
+        if (ctx) ctx.waitUntil(dispatch);
+        else await dispatch;
+      },
+    };
+
     // Resolve each entry's account id to a workspace, then handle its
     // comments/messages. Unknown accounts (Page never connected in the
     // app) are skipped — never stored under a wrong workspace.
@@ -207,6 +226,8 @@ export default {
           store,
           senders,
           { ...comment, workspaceId },
+          new Date(),
+          webhooks,
         );
         results.push({ externalId: comment.id, stored: result.stored, dmSent: result.dmSent, reason: result.decision.reason });
       }

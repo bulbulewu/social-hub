@@ -296,6 +296,7 @@ function fakeStore(targets: DueTarget[]): PostStore {
         .map((t) => ({
           targetId: t.targetId,
           postId: t.postId,
+          workspaceId: t.workspaceId,
           platform: t.platform,
           accountId: t.accountId,
           body: t.body,
@@ -319,7 +320,7 @@ function fakeStore(targets: DueTarget[]): PostStore {
     async listTargetsForPost(postId: string) {
       return [...state.values()]
         .filter((t) => t.postId === postId)
-        .map((t) => ({ targetId: t.targetId, status: t.status as "pending" | "published" | "failed" }));
+        .map((t) => ({ targetId: t.targetId, platform: t.platform, status: t.status as "pending" | "published" | "failed" }));
     },
     async markPostPublished(): Promise<void> {},
     async markPostFailed(): Promise<void> {},
@@ -330,6 +331,7 @@ function dueTarget(platform: DueTarget["platform"], targetId = `target_${platfor
   return {
     targetId,
     postId: `post_${platform}`,
+    workspaceId: "ws_1",
     platform,
     accountId: "acc_1",
     body: "Hello world",

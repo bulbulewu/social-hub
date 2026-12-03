@@ -14,6 +14,11 @@
 // NOT treated as sent, so a redelivery can retry.
 import type { AutomationRule, AutomationRun, IncomingComment, InboxProvider } from "@social-hub/core";
 import type { InboxStore } from "./inboxWorker";
+import type {
+  WebhookDeliveryInput,
+  WebhookStore,
+  WebhookSubscription,
+} from "@social-hub/core";
 
 interface MessageRow {
   workspace_id: string;
@@ -54,7 +59,7 @@ interface OptOutRow {
   sender_id: string;
 }
 
-export class SupabaseInboxStore implements InboxStore {
+export class SupabaseInboxStore implements InboxStore, WebhookStore {
   private readonly url: string;
   private readonly serviceKey: string;
 
@@ -212,4 +217,50 @@ export class SupabaseInboxStore implements InboxStore {
       body: JSON.stringify({ status: "replied" }),
     });
   }
+
+  // -- Outbound webhooks (Phase 11, migration 0017) --------------------
+  // Same shape as the scheduler's SupabaseStore: service role only,
+  // the browser never reads signing_secret (see the migration comment).
+  async listWebhookSubscriptions(workspaceId: string): Promise<WebhookSubscription[]> {
+    const rows = await this.rest<SubscriptionRow[]>(
+      `webhook_subscriptions?select=id,workspace_id,url,events,signing_secret,enabled,created_at&workspace_id=eq.${encodeURIComponent(workspaceId)}&enabled=eq.true&order=created_at.asc`,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      workspaceId: r.workspace_id,
+      url: r.url,
+      events: (r.events ?? []).filter((e): e is WebhookSubscription["events"][number] =>
+        e === "post.published" || e === "post.failed" || e === "inbox.message_received",
+      ),
+      signingSecret: r.signing_secret,
+      enabled: r.enabled,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async recordWebhookDelivery(delivery: WebhookDeliveryInput): Promise<void> {
+    await this.rest("webhook_deliveries", {
+      method: "POST",
+      body: JSON.stringify({
+        subscription_id: delivery.subscriptionId,
+        workspace_id: delivery.workspaceId,
+        event: delivery.event,
+        payload: delivery.payload,
+        http_status: delivery.httpStatus,
+        attempts: delivery.attempts,
+        error: delivery.error ?? null,
+        delivered_at: delivery.deliveredAt,
+      }),
+    });
+  }
+}
+
+interface SubscriptionRow {
+  id: string;
+  workspace_id: string;
+  url: string;
+  events: string[] | null;
+  signing_secret: string;
+  enabled: boolean;
+  created_at: string;
 }

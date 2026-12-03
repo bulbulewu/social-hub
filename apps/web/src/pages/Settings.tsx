@@ -28,6 +28,7 @@ import {
   type TokenPlatformId,
 } from "../lib/platformConnect";
 import { TokenConnectForm } from "../components/TokenConnectForm";
+import { WebhooksSettings } from "../components/WebhooksSettings";
 import { Card } from "../components/ui";
 import {
   generateMcpToken,
@@ -712,6 +713,8 @@ export function SettingsPage() {
         )}
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.mcp.readmeNote}</p>
       </Card>
+
+      <WebhooksSettings workspaceId={currentWorkspace?.id ?? null} />
 
       <Card title={strings.settings.sectionKeys}>
         <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{strings.settings.geminiKeyNote}</p>

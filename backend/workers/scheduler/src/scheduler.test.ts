@@ -89,6 +89,7 @@ class InMemoryStore implements PostStore {
       out.push({
         targetId: t.targetId,
         postId: t.postId,
+        workspaceId: "ws_1",
         platform: t.platform,
         accountId: t.accountId,
         body: t.body,
@@ -130,7 +131,7 @@ class InMemoryStore implements PostStore {
   async listTargetsForPost(postId: string): Promise<TargetStatus[]> {
     return [...this.targets.values()]
       .filter((t) => t.postId === postId)
-      .map((t) => ({ targetId: t.targetId, status: t.status }));
+      .map((t) => ({ targetId: t.targetId, platform: t.platform, status: t.status }));
   }
 
   async markPostPublished(postId: string): Promise<void> {
@@ -361,5 +362,141 @@ describe("scheduler exactly-once harness", () => {
     });
     expect(report.published).toBe(1);
     expect(store.targets.get("target_0")?.status).toBe("published");
+  });
+});
+
+describe("scheduler outbound webhooks (Phase 11)", () => {
+  type Notified = { event: string; workspaceId: string; data: Record<string, unknown> };
+  function recordingNotifier() {
+    const notified: Notified[] = [];
+    return {
+      notified,
+      notifier: {
+        notify: async (event: string, workspaceId: string, data: Record<string, unknown>) => {
+          notified.push({ event, workspaceId, data });
+        },
+      },
+    };
+  }
+
+  it("notifies post.published once per post, with platforms", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(2, ["facebook", "instagram"]);
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+    const { notified, notifier } = recordingNotifier();
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+      webhooks: notifier as never,
+    });
+    expect(report.published).toBe(2);
+    expect(notified).toHaveLength(2);
+    expect(notified[0].event).toBe("post.published");
+    expect(notified[0].workspaceId).toBe("ws_1");
+    expect(notified[0].data.postId).toBe("post_0");
+    expect(notified[0].data.platforms).toEqual(["facebook"]);
+    expect(notified[0].data.publishedAt).toBe(now.toISOString());
+  });
+
+  it("notifies post.failed with the error when a post fails", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["youtube"]);
+    const registry = createDefaultRegistry();
+    registry.register(
+      new MockProvider("youtube", {
+        latencyMs: 0,
+        behavior: { mode: "fail", kind: "validation", message: "Title is required" },
+      }),
+    );
+    await connectAll(registry);
+    const { notified, notifier } = recordingNotifier();
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+      webhooks: notifier as never,
+    });
+    expect(report.failed).toBe(1);
+    expect(notified).toHaveLength(1);
+    expect(notified[0].event).toBe("post.failed");
+    expect(String(notified[0].data.error)).toContain("validation");
+    expect(notified[0].data.platforms).toEqual(["youtube"]);
+  });
+
+  it("a throwing notifier never fails or blocks the publish", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["facebook"]);
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+      webhooks: {
+        notify: async () => {
+          throw new Error("webhook endpoint down");
+        },
+      },
+    });
+    expect(report.published).toBe(1);
+    expect(store.posts.get("post_0")?.status).toBe("published");
+    expect(store.targets.get("target_0")?.status).toBe("published");
+  });
+
+  it("a multi-target post notifies exactly once", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    // Two targets for the SAME post: seedDue makes one target per
+    // post, so add a second target to post_0 by hand.
+    store.seedDue(1, ["facebook"]);
+    store.targets.set("target_1", {
+      targetId: "target_1",
+      postId: "post_0",
+      platform: "instagram",
+      accountId: "acc_instagram",
+      body: "Scheduled post 0",
+      media: [{ url: "https://example.invalid/clip.mp4", kind: "video" }],
+      scheduledAt: new Date(now.getTime() - 60_000).toISOString(),
+      status: "pending",
+      lockedAt: null,
+      attemptId: null,
+      error: null,
+      externalId: null,
+    });
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+    const { notified, notifier } = recordingNotifier();
+
+    const report = await runScheduler(store, registry, {
+      sleep: async () => {},
+      now: () => now,
+      webhooks: notifier as never,
+    });
+    expect(report.published).toBe(2);
+    expect(notified).toHaveLength(1);
+    expect(notified[0].event).toBe("post.published");
+    expect(notified[0].data.platforms).toEqual(["facebook", "instagram"]);
+  });
+
+  it("a dry run notifies nothing", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["facebook"]);
+    const registry = createDefaultRegistry();
+    await connectAll(registry);
+    const { notified, notifier } = recordingNotifier();
+
+    await runScheduler(store, registry, {
+      dryRun: true,
+      sleep: async () => {},
+      now: () => now,
+      webhooks: notifier as never,
+    });
+    expect(notified).toHaveLength(0);
   });
 });

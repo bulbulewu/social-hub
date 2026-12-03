@@ -26,6 +26,7 @@
 import type { PostInput, ProviderErrorKind, SocialProvider, YouTubePrivacy } from "@social-hub/providers";
 import { validateForProvider } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
+import type { WebhookNotifier } from "@social-hub/core";
 
 /** A lock older than this is treated as stale (crashed run) and reclaimable. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -33,6 +34,8 @@ export const STALE_LOCK_MS = 10 * 60 * 1000;
 export interface DueTarget {
   targetId: string;
   postId: string;
+  /** Workspace the post belongs to — webhooks are dispatched per workspace. */
+  workspaceId: string;
   platform: PlatformId;
   accountId: string;
   body: string;
@@ -45,6 +48,7 @@ export interface DueTarget {
 
 export interface TargetStatus {
   targetId: string;
+  platform: PlatformId;
   status: "pending" | "published" | "failed";
 }
 
@@ -71,6 +75,13 @@ export interface SchedulerOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Injectable clock (tests pass a fixed time). */
   now?: () => Date;
+  /**
+   * Outbound webhooks (Phase 11): notified once per post when it
+   * rolls up to published / failed. The notifier never throws into
+   * the run — a failed webhook cannot fail a publish (see
+   * notifyPostEvent below) — and it is skipped entirely when absent.
+   */
+  webhooks?: WebhookNotifier;
 }
 
 export interface TargetReport {
@@ -132,6 +143,47 @@ export async function runScheduler(
     skipped: 0,
     targets: [],
   };
+  // Posts already webhook-notified in this run: a multi-target post
+  // rolls up once (when its last target settles), and updatePostStatus
+  // would otherwise re-fire on every later target of the same post.
+  const notifiedPosts = new Set<string>();
+
+  /**
+   * Roll the post status up from its targets, and — on a terminal
+   * transition — fire the outbound webhook exactly once for the post.
+   * A webhook failure (or a notifier that throws) is swallowed here:
+   * the publish already happened, and the report must say so.
+   */
+  async function settlePost(
+    postId: string,
+    workspaceId: string,
+    error?: string,
+  ): Promise<void> {
+    const { status, platforms } = await updatePostStatus(store, postId);
+    if (!status || notifiedPosts.has(postId)) return;
+    notifiedPosts.add(postId);
+    if (!options.webhooks) return;
+    try {
+      if (status === "published") {
+        await options.webhooks.notify("post.published", workspaceId, {
+          postId,
+          workspaceId,
+          platforms,
+          publishedAt: nowIso,
+        });
+      } else {
+        await options.webhooks.notify("post.failed", workspaceId, {
+          postId,
+          workspaceId,
+          platforms,
+          error: error ?? "publish failed",
+          failedAt: nowIso,
+        });
+      }
+    } catch {
+      // A webhook must never fail or block the publish flow.
+    }
+  }
 
   for (const target of due) {
     const entry: TargetReport = {
@@ -186,7 +238,7 @@ export async function runScheduler(
       entry.attempts = 0;
       entry.error = validation.error;
       report.failed += 1;
-      await updatePostStatus(store, target.postId);
+      await settlePost(target.postId, target.workspaceId, validation.error);
       continue;
     }
 
@@ -226,19 +278,29 @@ export async function runScheduler(
       entry.error = lastError;
       report.failed += 1;
     }
-    await updatePostStatus(store, target.postId);
+    await settlePost(target.postId, target.workspaceId, published ? undefined : lastError);
   }
 
   return report;
 }
 
-/** After a target settles, roll the post status up from its targets. */
-async function updatePostStatus(store: PostStore, postId: string): Promise<void> {
+/** After a target settles, roll the post status up from its targets.
+ *  Returns the terminal status the post reached (if any) plus the
+ *  platforms its targets cover, for the webhook payload. */
+async function updatePostStatus(
+  store: PostStore,
+  postId: string,
+): Promise<{ status: "published" | "failed" | null; platforms: PlatformId[] }> {
   const targets = await store.listTargetsForPost(postId);
-  if (targets.length === 0) return;
+  if (targets.length === 0) return { status: null, platforms: [] };
+  const platforms = [...new Set(targets.map((t) => t.platform))];
   if (targets.every((t) => t.status === "published")) {
     await store.markPostPublished(postId);
-  } else if (targets.every((t) => t.status !== "pending")) {
-    await store.markPostFailed(postId);
+    return { status: "published", platforms };
   }
+  if (targets.every((t) => t.status !== "pending")) {
+    await store.markPostFailed(postId);
+    return { status: "failed", platforms };
+  }
+  return { status: null, platforms };
 }
