@@ -1,4 +1,10 @@
 {
-  "updatedAt": null,
-  "providers": []
+  "updatedAt": "2026-12-03T19:07:17.278Z",
+  "providers": [
+    {
+      "id": "bluesky",
+      "status": "ok",
+      "checkedAt": "2026-12-03T19:07:17.278Z"
+    }
+  ]
 }
