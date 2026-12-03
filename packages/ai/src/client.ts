@@ -69,7 +69,9 @@ import {
   buildIdeasPrompt,
   buildLayoutPrompt,
   buildRewritePrompt,
+  buildTranslatePrompt,
 } from "./prompts.js";
+import { isSupportedTranslationLanguage, type TranslationLanguage } from "./translate.js";
 
 export const GEMINI_KEY_URL = "https://aistudio.google.com/app/apikey";
 
@@ -107,6 +109,7 @@ export interface AiResult {
 
 export type GeminiErrorKind =
   | "no_key"
+  | "invalid_input"
   | "quota"
   | "auth"
   | "not_found"
@@ -570,6 +573,37 @@ export class GeminiClient {
       maxOutputTokens: 512,
     });
     return parseLayoutResponse(res.text, input.presets);
+  }
+
+  /**
+   * Translate a caption into another language (Phase 11). Unlike the
+   * caption/idea features this has NO demo fallback: a translation
+   * must never be faked, so with no key it THROWS GeminiError
+   * ("no_key") and the UI shows "add your key" instead — there is no
+   * local translation engine in the app. Empty text or an unsupported
+   * target language throws "invalid_input" before any HTTP call.
+   * Hashtags, names and tone are preserved via the prompt (see
+   * buildTranslatePrompt); the translated text is returned as-is and
+   * the UI shows it as an editable alternative, never overwriting
+   * the original caption silently.
+   */
+  async translateCaption(text: string, targetLanguage: TranslationLanguage): Promise<AiResult> {
+    if (!text.trim()) {
+      throw new GeminiError("invalid_input", "Caption text is empty — nothing to translate.");
+    }
+    if (!isSupportedTranslationLanguage(targetLanguage)) {
+      throw new GeminiError(
+        "invalid_input",
+        `Unsupported translation language: ${String(targetLanguage)}.`,
+      );
+    }
+    if (!this.apiKey) {
+      throw new GeminiError(
+        "no_key",
+        "No Gemini API key is set. Translation needs a Gemini key — there is no local translation engine.",
+      );
+    }
+    return this.generateTextWithRetry(buildTranslatePrompt(text, targetLanguage));
   }
 
   /**

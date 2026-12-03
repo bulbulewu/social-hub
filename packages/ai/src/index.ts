@@ -42,11 +42,20 @@ export {
   buildCaptionPrompt,
   buildHashtagPrompt,
   buildRewritePrompt,
+  buildTranslatePrompt,
   buildIdeasPrompt,
   buildLayoutPrompt,
   buildPlannerPrompt,
   buildAskDataPrompt,
 } from "./prompts.js";
+export {
+  SUPPORTED_TRANSLATION_LANGUAGES,
+  isSupportedTranslationLanguage,
+  translationLanguage,
+  translationLanguageLabel,
+  translationLanguageName,
+} from "./translate.js";
+export type { TranslationLanguage, TranslationLanguageEntry } from "./translate.js";
 export {
   DEMO_LABEL_BN,
   DEMO_LABEL_EN,

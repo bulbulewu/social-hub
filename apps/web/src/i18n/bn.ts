@@ -1027,6 +1027,19 @@ export const bn = {
     networkError: "ইন্টারনেটে পৌঁছানো যাচ্ছে না — সংযোগ দেখুন।",
     genericError: "AI থেকে উত্তর আসেনি — আবার চেষ্টা করুন।",
     demoResult: "ডেমো লেখা — আসল Gemini নয়",
+    // Phase 11: translation
+    translateTitle: "ক্যাপশন অনুবাদ",
+    translateHint:
+      "ক্যাপশনটি অন্য ভাষায় অনুবাদ করুন — হ্যাশট্যাগ ও নাম একই থাকবে। অনুবাদটি আলাদা দেখাবে; মূল লেখা বদলাবে না।",
+    translateLanguage: "অনুবাদের ভাষা",
+    translate: "অনুবাদ করুন",
+    translating: "অনুবাদ হচ্ছে…",
+    translateEmpty: "অনুবাদ করতে প্রথমে ক্যাপশন লিখুন।",
+    translateNoKey:
+      "অনুবাদ করতে আপনার ফ্রি Gemini কী লাগবে — অ্যাপে কোনো অফলাইন অনুবাদ ইঞ্জিন নেই। সেটিংসে কী যোগ করুন।",
+    translationResult: "অনুবাদ",
+    useTranslation: "অনুবাদটি পোস্টে ব্যবহার করুন",
+    discardTranslation: "বাতিল করুন",
   },
   planner: {
     title: "৩০-দিনের কন্টেন্ট প্ল্যানার",

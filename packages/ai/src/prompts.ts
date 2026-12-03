@@ -3,6 +3,7 @@
 // version in both places when a template changes.
 // These strings are sent to Gemini only; they never contain a key.
 import type { AiLanguage, CaptionOptions, RewriteOptions } from "./client.js";
+import { translationLanguageName, type TranslationLanguage } from "./translate.js";
 
 export const PROMPT_VERSION = "v1";
 
@@ -52,6 +53,18 @@ export function buildRewritePrompt(o: RewriteOptions): string {
     `Language: ${LANG_NAME[o.language ?? "bn"]}.`,
     "Write only the rewritten text, no explanation.",
     `Text:\n${o.text}`,
+  ].join("\n");
+}
+
+export function buildTranslatePrompt(text: string, targetLanguage: TranslationLanguage): string {
+  return [
+    `Translate the following social media caption into ${translationLanguageName(targetLanguage)}.`,
+    "Keep the meaning and the tone of the original.",
+    "Keep every hashtag exactly as written — do not translate hashtag words.",
+    "Keep person, brand and place names unchanged.",
+    "Keep emojis as they are.",
+    "Reply with only the translated caption, no explanation.",
+    `Text:\n${text}`,
   ].join("\n");
 }
 
