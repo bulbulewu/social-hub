@@ -19,11 +19,13 @@ import {
   aggregateMetrics,
   buildComparisonRows,
   buildHeatmap,
+  classifySentimentKeyword,
   COMPETITOR_PLATFORMS,
   listeningAvailability,
   matchMentions,
   metricsToCsv,
   removeCompetitor,
+  summarizeSentiment,
   validateCompetitor,
   validateMonitor,
   type Competitor,
@@ -36,6 +38,7 @@ import {
 import { useSettings } from "../lib/settings";
 import { aiErrorMessage, useAi } from "../lib/ai";
 import { useAuth } from "../lib/auth";
+import { useInbox } from "../lib/inbox";
 import { getAnalyticsRows } from "../lib/analytics";
 import {
   browserStorage,
@@ -350,6 +353,61 @@ function CompetitorsSection({
   );
 }
 
+// Phase 11: sentiment summary — counts + share of incoming inbox
+// messages by sentiment. Keyword analysis only (no key needed, and
+// the per-message Gemini re-analysis from the Inbox is in-memory);
+// the note says so plainly.
+function SentimentSummarySection() {
+  const { strings } = useSettings();
+  const { threads } = useInbox();
+  const t = strings.sentiment;
+  const summary = useMemo(() => {
+    const results = threads.flatMap((thread) =>
+      thread.messages
+        .filter((m) => m.direction === "in")
+        .map((m) => classifySentimentKeyword(m.body)),
+    );
+    return summarizeSentiment(results);
+  }, [threads]);
+  const rows = [
+    { label: t.positive, count: summary.positive, share: summary.share.positive, bar: "bg-green-500" },
+    { label: t.neutral, count: summary.neutral, share: summary.share.neutral, bar: "bg-slate-400" },
+    { label: t.negative, count: summary.negative, share: summary.share.negative, bar: "bg-red-500" },
+  ];
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.title}</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+      {summary.total === 0 ? (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{t.noMessages}</p>
+      ) : (
+        <>
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            {t.total}: {summary.total}
+          </p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {rows.map((r) => (
+              <li key={r.label} className="flex items-center gap-3">
+                <span className="w-24 text-slate-800 dark:text-slate-100">{r.label}</span>
+                <span className="h-3 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <span
+                    className={`block h-full rounded-full ${r.bar}`}
+                    style={{ width: `${Math.round(r.share * 100)}%` }}
+                  />
+                </span>
+                <span className="w-20 text-right text-slate-500 dark:text-slate-400">
+                  {r.count} ({Math.round(r.share * 100)}%)
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.keywordNote}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function AnalyticsPage() {
   const { strings } = useSettings();
   const { client } = useAi();
@@ -531,6 +589,7 @@ export function AnalyticsPage() {
           </div>
         </div>
         <EmptyState title={strings.empty.title} description={strings.askData.noRows} icon="📊" />
+        <SentimentSummarySection />
         <CompetitorsSection
           workspaceId={currentWorkspace?.id ?? "demo"}
           ownPosts={0}
@@ -580,6 +639,8 @@ export function AnalyticsPage() {
           value={`${(summary.avgEngagementRate * 100).toFixed(1)}%`}
         />
       </div>
+
+      <SentimentSummarySection />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{strings.analytics.perPlatform}</h2>

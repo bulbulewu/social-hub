@@ -1108,6 +1108,23 @@ export const en: Strings = {
     live: "Live",
     optional: "Optional",
   },
+  // Phase 11: sentiment
+  sentiment: {
+    positive: "Positive",
+    neutral: "Neutral",
+    negative: "Negative",
+    sourceGemini: "AI (Gemini)",
+    sourceKeyword: "Keyword",
+    analyzeWithAi: "Analyze with AI",
+    analyzing: "Analyzing…",
+    aiError: "AI analysis failed — showing the keyword result.",
+    aiNeedsKey: "Add your free Gemini key in Settings to analyze with AI.",
+    title: "Message sentiment",
+    subtitle: "How incoming comments and messages feel — positive, neutral or negative.",
+    noMessages: "No incoming messages yet — sentiment will appear here.",
+    total: "Total messages",
+    keywordNote: "Keyword analysis — no key needed. Re-analyze with AI from the Inbox.",
+  },
   footer: {
     note: "Social Hub — free, BYOK. Your keys and accounts stay yours.",
   },

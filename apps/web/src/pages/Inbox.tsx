@@ -14,11 +14,48 @@
 // sits in the thread until a human approves it — Approve only puts the
 // text into the reply box; nothing is ever auto-sent.
 import { useMemo, useState } from "react";
+import {
+  classifySentiment,
+  classifySentimentKeyword,
+  type SentimentLabel,
+  type SentimentResult,
+} from "@social-hub/core";
 import { appMode } from "../lib/supabase";
 import { useAi } from "../lib/ai";
 import { useInbox, useInboxUserId, type InboxThread } from "../lib/inbox";
 import { useSettings } from "../lib/settings";
 import { Card } from "../components/ui";
+
+/** Small sentiment badge: label + which path produced it (Gemini / keyword). */
+function SentimentBadge({
+  result,
+  positive,
+  neutral,
+  negative,
+  sourceGemini,
+  sourceKeyword,
+}: {
+  result: SentimentResult;
+  positive: string;
+  neutral: string;
+  negative: string;
+  sourceGemini: string;
+  sourceKeyword: string;
+}) {
+  const label: SentimentLabel = result.label;
+  const text = label === "positive" ? positive : label === "negative" ? negative : neutral;
+  const color =
+    label === "positive"
+      ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
+      : label === "negative"
+        ? "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
+        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200";
+  return (
+    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${color}`}>
+      {text} · {result.source === "gemini" ? sourceGemini : sourceKeyword}
+    </span>
+  );
+}
 
 export function InboxPage() {
   const { strings } = useSettings();
@@ -46,6 +83,51 @@ export function InboxPage() {
   const [simResult, setSimResult] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
+  // Phase 11: sentiment — Gemini results per message id (in-memory
+  // only, computed on the fly); anything without an override shows
+  // the keyword result, labelled as such.
+  const [aiSentiments, setAiSentiments] = useState<Record<string, SentimentResult>>({});
+  const [sentimentBusy, setSentimentBusy] = useState(false);
+  const [sentimentError, setSentimentError] = useState("");
+
+  // Keyword sentiment for every inbound message, recomputed when
+  // threads change (cheap, synchronous, no key needed).
+  const keywordSentiments = useMemo(() => {
+    const map = new Map<string, SentimentResult>();
+    for (const t of threads) {
+      for (const m of t.messages) {
+        if (m.direction === "in") map.set(m.id, classifySentimentKeyword(m.body));
+      }
+    }
+    return map;
+  }, [threads]);
+
+  const sentimentFor = (messageId: string): SentimentResult | undefined =>
+    aiSentiments[messageId] ?? keywordSentiments.get(messageId);
+
+  const analyzeThreadSentiment = async (thread: InboxThread) => {
+    if (sentimentBusy) return;
+    setSentimentBusy(true);
+    setSentimentError("");
+    try {
+      const inbound = thread.messages.filter((m) => m.direction === "in");
+      const next: Record<string, SentimentResult> = {};
+      for (const m of inbound) {
+        next[m.id] = await classifySentiment(m.body, async (prompt) => {
+          const res = await aiClient.generateText(prompt);
+          return res.text;
+        });
+      }
+      setAiSentiments((prev) => ({ ...prev, ...next }));
+    } catch {
+      // classifySentiment already falls back to keyword per message;
+      // reaching here means something else failed — keyword badges
+      // stay visible, and the note says so.
+      setSentimentError(strings.sentiment.aiError);
+    } finally {
+      setSentimentBusy(false);
+    }
+  };
   const [newReplyTitle, setNewReplyTitle] = useState("");
   const [newReplyBody, setNewReplyBody] = useState("");
 
@@ -183,6 +265,22 @@ export function InboxPage() {
                   <span className="mt-1 block truncate text-slate-600 dark:text-slate-300">
                     {t.messages[t.messages.length - 1]?.body}
                   </span>
+                  {(() => {
+                    const lastIn = [...t.messages].reverse().find((m) => m.direction === "in");
+                    const s = lastIn ? sentimentFor(lastIn.id) : undefined;
+                    return s ? (
+                      <span className="mt-1 block">
+                        <SentimentBadge
+                          result={s}
+                          positive={strings.sentiment.positive}
+                          neutral={strings.sentiment.neutral}
+                          negative={strings.sentiment.negative}
+                          sourceGemini={strings.sentiment.sourceGemini}
+                          sourceKeyword={strings.sentiment.sourceKeyword}
+                        />
+                      </span>
+                    ) : null;
+                  })()}
                   {t.assignedTo && (
                     <span className="mt-1 block text-xs text-slate-500">
                       {strings.inbox.assigned}: {t.assignedTo === myId ? strings.inbox.assignedToMe : t.assignedTo}
@@ -210,11 +308,48 @@ export function InboxPage() {
                   >
                     <p className="text-xs opacity-70">{m.senderName}</p>
                     <p>{m.body}</p>
+                    {m.direction === "in" &&
+                      (() => {
+                        const s = sentimentFor(m.id);
+                        return s ? (
+                          <p className="mt-1">
+                            <SentimentBadge
+                              result={s}
+                              positive={strings.sentiment.positive}
+                              neutral={strings.sentiment.neutral}
+                              negative={strings.sentiment.negative}
+                              sourceGemini={strings.sentiment.sourceGemini}
+                              sourceKeyword={strings.sentiment.sourceKeyword}
+                            />
+                          </p>
+                        ) : null;
+                      })()}
                     {m.demo && (
                       <p className="mt-1 text-xs opacity-70">{strings.demoDataLabel}</p>
                     )}
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void analyzeThreadSentiment(selected)}
+                  disabled={sentimentBusy || !hasKey}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs dark:border-slate-600 dark:text-slate-200 disabled:opacity-50"
+                >
+                  {sentimentBusy ? strings.sentiment.analyzing : strings.sentiment.analyzeWithAi}
+                </button>
+                {!hasKey && (
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {strings.sentiment.aiNeedsKey}
+                  </span>
+                )}
+                {sentimentError && (
+                  <span role="alert" className="text-xs text-red-700 dark:text-red-300">
+                    {sentimentError}
+                  </span>
+                )}
               </div>
 
               {selected.tags.length > 0 && (
