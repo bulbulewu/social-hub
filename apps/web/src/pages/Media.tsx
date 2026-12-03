@@ -17,9 +17,15 @@ import {
   IMAGE_ASPECT_RATIOS,
   imagePromptForRatio,
   isImageAspectRatio,
+  isLayoutPlatformId,
+  LAYOUT_PLATFORM_IDS,
+  layoutCandidatesFor,
   listTemplates,
   loadTemplate,
+  mergeLayoutSuggestions,
   newLayerId,
+  presetLayoutSuggestions,
+  resizeDesign,
   searchStockPhotos,
   StockError,
   TEMPLATES,
@@ -28,6 +34,9 @@ import {
   type Design,
   type DesignLayer,
   type KeyValueStorage,
+  type LayoutPlatformId,
+  type LayoutRuleId,
+  type LayoutSuggestion,
   type StockPhoto,
   type StockProviderId,
 } from "@social-hub/media";
@@ -119,6 +128,59 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     provider: "pollinations" | "gemini";
   } | null>(null);
   const [library, setLibrary] = useState<LibraryImage[]>(() => loadLibraryImages(browserStorage, workspaceId));
+
+  // Phase 11: layout suggestions — platform + content in, 2–4 ranked
+  // layouts out. Preset suggestions work with no key; Gemini ideas are
+  // merged in front when the user's key is set.
+  const [layoutPlatform, setLayoutPlatform] = useState<LayoutPlatformId>("instagram");
+  const [layoutText, setLayoutText] = useState("");
+  const [layoutHasImage, setLayoutHasImage] = useState(false);
+  const [layoutSuggestions, setLayoutSuggestions] = useState<LayoutSuggestion[] | null>(null);
+  const [layoutBusy, setLayoutBusy] = useState(false);
+
+  // Content of the open design, used when the text field is empty.
+  const designText = useMemo(
+    () =>
+      design?.layers.find((l): l is Extract<DesignLayer, { kind: "text" }> => l.kind === "text")?.text ?? "",
+    [design],
+  );
+  const designHasImage = useMemo(() => design?.layers.some((l) => l.kind === "image") ?? false, [design]);
+
+  const runLayoutSuggestions = async () => {
+    const content = {
+      text: layoutText.trim() || designText,
+      hasImage: layoutHasImage || designHasImage,
+    };
+    const preset = presetLayoutSuggestions(layoutPlatform, content);
+    setLayoutSuggestions(preset);
+    setNotice("");
+    if (!hasGeminiKey) return;
+    setLayoutBusy(true);
+    try {
+      const ideas = await client.suggestLayouts({
+        platform: layoutPlatform,
+        presets: layoutCandidatesFor(layoutPlatform),
+        text: content.text || undefined,
+        hasImage: content.hasImage,
+        language: lang,
+      });
+      setLayoutSuggestions(mergeLayoutSuggestions(preset, ideas));
+    } catch {
+      // Gemini failed (quota/auth/network) — preset suggestions stay.
+      setNotice(t.layoutError);
+    } finally {
+      setLayoutBusy(false);
+    }
+  };
+
+  const applyLayout = (suggestion: LayoutSuggestion) => {
+    if (design) {
+      setDesign(resizeDesign(design, suggestion.preset));
+    } else {
+      setDesign(createEmptyDesign(suggestion.preset, t.newDesign));
+    }
+    setNotice(t.layoutApplied);
+  };
 
   // Reload the Brand Kit + library when the workspace changes.
   useEffect(() => {
@@ -357,6 +419,20 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     "4:3": t.imageAspect43,
     "3:4": t.imageAspect34,
   };
+  const layoutReasonText: Record<LayoutRuleId, string> = {
+    "feed-portrait": t.layoutReasonFeedPortrait,
+    "story-vertical": t.layoutReasonStoryVertical,
+    "thumbnail-wide": t.layoutReasonThumbnailWide,
+    "square-feed": t.layoutReasonSquareFeed,
+    "wide-post": t.layoutReasonWidePost,
+  };
+  const layoutPlatformLabels: Record<LayoutPlatformId, string> = {
+    instagram: t.layoutPlatformInstagram,
+    facebook: t.layoutPlatformFacebook,
+    youtube: t.layoutPlatformYoutube,
+    x: t.layoutPlatformX,
+    tiktok: t.layoutPlatformTiktok,
+  };
   const imageExamples = [t.imageExample1, t.imageExample2, t.imageExample3];
 
   return (
@@ -431,6 +507,105 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
           </div>
         </section>
       )}
+
+      {/* Phase 11: layout suggestions — platform + content in, 2–4
+          ranked layouts out, one-click Apply (resizeDesign). Gemini
+          ideas are labelled; preset suggestions work with no key. */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.layoutTitle}</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t.layoutSubtitle}</p>
+        {!hasGeminiKey && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{t.layoutNoKeyNote}</p>}
+        <div className="mt-4 flex flex-wrap items-end gap-2">
+          <label className="text-sm font-medium">
+            {t.layoutPlatform}
+            <select
+              value={layoutPlatform}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (isLayoutPlatformId(v)) {
+                  setLayoutPlatform(v);
+                  setLayoutSuggestions(null);
+                }
+              }}
+              aria-label={t.layoutPlatform}
+              className="mt-1 block rounded-lg border border-slate-300 px-2 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
+            >
+              {LAYOUT_PLATFORM_IDS.map((p) => (
+                <option key={p} value={p}>
+                  {layoutPlatformLabels[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-48 flex-1 text-sm font-medium">
+            {t.layoutText}
+            <input
+              value={layoutText}
+              onChange={(e) => setLayoutText(e.target.value)}
+              placeholder={t.layoutTextPlaceholder}
+              aria-label={t.layoutText}
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal dark:border-slate-600 dark:bg-slate-800"
+            />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={layoutHasImage}
+              onChange={(e) => setLayoutHasImage(e.target.checked)}
+            />
+            {t.layoutHasImage}
+          </label>
+          <button
+            type="button"
+            onClick={() => void runLayoutSuggestions()}
+            disabled={layoutBusy}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {layoutBusy ? t.layoutGetting : t.layoutGetSuggestions}
+          </button>
+        </div>
+        {layoutSuggestions && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {layoutSuggestions.map((s) => {
+              const preset = getPreset(s.preset);
+              return (
+                <div
+                  key={s.preset}
+                  className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {lang === "bn" ? preset.labelBn : preset.labelEn}
+                    </span>
+                    <span
+                      className={
+                        s.source === "gemini"
+                          ? "rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800 dark:bg-purple-950 dark:text-purple-200"
+                          : "rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                      }
+                    >
+                      {s.source === "gemini" ? t.layoutSourceGemini : t.layoutSourcePreset}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {preset.width}×{preset.height}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                    {s.source === "gemini" && s.geminiNote ? s.geminiNote : layoutReasonText[s.rule]}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => applyLayout(s)}
+                    className="mt-2 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+                  >
+                    {t.layoutApply}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{t.brandKitTitle}</h2>

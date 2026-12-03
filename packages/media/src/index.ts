@@ -68,6 +68,25 @@ export {
 } from "./stock.js";
 export type { StockProviderId, StockPhoto, StockErrorKind, StockHttpResponse, StockFetchFn } from "./stock.js";
 export { IMAGE_ASPECT_RATIOS, isImageAspectRatio, presetAspectRatio, imagePromptForPreset, imagePromptForRatio } from "./imagegen.js";
+// Phase 11: AI layout suggestions — preset-based ranking + merge with
+// Gemini ideas (see layouts.ts; no key needed for preset suggestions).
+export {
+  LAYOUT_PLATFORM_IDS,
+  MAX_LAYOUT_SUGGESTIONS,
+  LONG_TEXT_CHARS,
+  isLayoutPlatformId,
+  layoutCandidatesFor,
+  presetLayoutSuggestions,
+  mergeLayoutSuggestions,
+} from "./layouts.js";
+export type {
+  LayoutPlatformId,
+  LayoutSource,
+  LayoutRuleId,
+  LayoutContent,
+  LayoutSuggestion,
+  GeminiLayoutIdea,
+} from "./layouts.js";
 // Phase 7: Video Studio + Avatar (see video.ts / ffmpeg.ts headers
 // for the honest limits: single-threaded FFmpeg.wasm, lazy-loaded;
 // captions are estimated timing; avatar is a BYOK stub — no

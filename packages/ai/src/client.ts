@@ -63,7 +63,13 @@ export interface AiImageResult {
   source: "gemini" | "pollinations";
 }
 import { demoCaption, demoHashtags, demoIdeas, demoRewrite, demoText } from "./demo.js";
-import { buildCaptionPrompt, buildHashtagPrompt, buildIdeasPrompt, buildRewritePrompt } from "./prompts.js";
+import {
+  buildCaptionPrompt,
+  buildHashtagPrompt,
+  buildIdeasPrompt,
+  buildLayoutPrompt,
+  buildRewritePrompt,
+} from "./prompts.js";
 
 export const GEMINI_KEY_URL = "https://aistudio.google.com/app/apikey";
 
@@ -171,6 +177,73 @@ export interface GenerateTextOptions {
   /** When set, the model must reply with JSON matching this schema. */
   jsonSchema?: GeminiJsonSchema;
   maxOutputTokens?: number;
+}
+
+// Phase 11: layout suggestions — one Gemini idea for a design preset.
+// `preset` must be one of the preset ids the caller offered; `note` is
+// one short sentence in the user's language explaining the fit.
+export interface LayoutIdea {
+  preset: string;
+  note: string;
+}
+
+export interface SuggestLayoutsInput {
+  platform: string;
+  /** Preset ids Gemini may choose from (the platform's candidates). */
+  presets: string[];
+  text?: string;
+  hasImage?: boolean;
+  language?: AiLanguage;
+}
+
+/** JSON mode schema for layout suggestions (2–4 items). */
+export const LAYOUT_JSON_SCHEMA: GeminiJsonSchema = {
+  type: "object",
+  properties: {
+    suggestions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          preset: { type: "string" },
+          note: { type: "string" },
+        },
+        required: ["preset", "note"],
+      },
+    },
+  },
+  required: ["suggestions"],
+};
+
+/**
+ * Parse a layout-suggestion reply into validated ideas. Unlike the
+ * planner parser this never throws: a bad reply means "no Gemini
+ * ideas", and the caller falls back to preset-based suggestions.
+ * Unknown presets and empty notes are dropped; at most 4 kept.
+ */
+export function parseLayoutResponse(text: string, allowedPresets: string[]): LayoutIdea[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const raw = (parsed as { suggestions?: unknown }).suggestions;
+  if (!Array.isArray(raw)) return [];
+  const allowed = new Set(allowedPresets);
+  const out: LayoutIdea[] = [];
+  for (const item of raw) {
+    if (out.length >= 4) break;
+    if (typeof item !== "object" || item === null) continue;
+    const preset = (item as { preset?: unknown }).preset;
+    const note = (item as { note?: unknown }).note;
+    if (typeof preset !== "string" || !allowed.has(preset)) continue;
+    if (typeof note !== "string" || !note.trim()) continue;
+    if (out.some((o) => o.preset === preset)) continue;
+    out.push({ preset, note: note.trim() });
+  }
+  return out;
 }
 
 interface GeminiPart {
@@ -480,6 +553,23 @@ export class GeminiClient {
       return { text: demoIdeas(topic, count, language), model: "demo", source: "demo" };
     }
     return this.generateTextWithRetry(buildIdeasPrompt(topic, count, language));
+  }
+
+  /**
+   * Phase 11: layout suggestions from Gemini (BYOK). With no key this
+   * returns [] — never a faked idea — so the caller shows the
+   * preset-based suggestions only. A bad or empty reply also returns
+   * [] (parseLayoutResponse never throws). Real API failures
+   * (quota/auth/server) still throw GeminiError so the UI can say why.
+   */
+  async suggestLayouts(input: SuggestLayoutsInput): Promise<LayoutIdea[]> {
+    if (!this.apiKey) return [];
+    if (input.presets.length === 0) return [];
+    const res = await this.generateTextWithRetry(buildLayoutPrompt(input), {
+      jsonSchema: LAYOUT_JSON_SCHEMA,
+      maxOutputTokens: 512,
+    });
+    return parseLayoutResponse(res.text, input.presets);
   }
 
   /**

@@ -10,6 +10,8 @@ export {
   DEFAULT_MODEL,
   FALLBACK_MODEL,
   IMAGE_MODEL,
+  LAYOUT_JSON_SCHEMA,
+  parseLayoutResponse,
   generateContentUrl,
   GeminiClient,
   GeminiError,
@@ -30,6 +32,8 @@ export type {
   GeminiErrorKind,
   GeminiJsonSchema,
   GenerateTextOptions,
+  LayoutIdea,
+  SuggestLayoutsInput,
 } from "./client.js";
 export { GeminiKeyStore, browserKeyStore, GEMINI_KEY_STORAGE_KEY } from "./keystore.js";
 export type { KeyStorage } from "./keystore.js";
@@ -39,6 +43,7 @@ export {
   buildHashtagPrompt,
   buildRewritePrompt,
   buildIdeasPrompt,
+  buildLayoutPrompt,
   buildPlannerPrompt,
   buildAskDataPrompt,
 } from "./prompts.js";
