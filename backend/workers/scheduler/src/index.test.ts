@@ -54,6 +54,8 @@ class Harness {
   tokenConnected = true;
   /** When true, the refresh_token grant fails (revoked token). */
   revokeToken = false;
+  /** When true, one due daily queue (q_1, YouTube, post_1) exists. */
+  queueSeeded = false;
   readonly requests: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
 
   seedDueTarget(): void {
@@ -193,6 +195,58 @@ class Harness {
           : [],
       );
     }
+    // Content queues (Phase 11): one due daily queue when seeded.
+    if (input.includes("/rest/v1/queues?select=")) {
+      return stubResponse(
+        200,
+        this.queueSeeded
+          ? [
+              {
+                id: "q_1",
+                workspace_id: "ws_1",
+                name: "Daily queue",
+                platforms: ["youtube"],
+                cadence_type: "daily",
+                time_of_day: "09:00",
+                interval_days: null,
+                days_of_week: null,
+                timezone: "Asia/Dhaka",
+                status: "active",
+                next_run_at: null,
+                created_at: "2026-12-01T00:00:00.000Z",
+                locked_at: null,
+              },
+            ]
+          : [],
+      );
+    }
+    if (input.includes("/rest/v1/queue_items?select=")) {
+      // The end-of-run sync lists 'scheduled' items: the harness has
+      // none (queue items are tracked in-memory, not via REST).
+      if (input.includes("status=eq.scheduled")) {
+        return stubResponse(200, []);
+      }
+      return stubResponse(
+        200,
+        this.queueSeeded
+          ? [
+              {
+                id: "qi_1",
+                queue_id: "q_1",
+                post_id: "post_1",
+                position: 0,
+                status: "queued",
+              },
+            ]
+          : [],
+      );
+    }
+    if (input.includes("/rest/v1/queues?id=eq.") && method === "PATCH") {
+      return stubResponse(200, [{ id: "q_1" }]);
+    }
+    if (input.includes("/rest/v1/queue_items?id=eq.") && method === "PATCH") {
+      return stubResponse(200, [{ id: "qi_1" }]);
+    }
     if (input.includes("/rest/v1/posts?select=")) {
       return stubResponse(
         200,
@@ -204,6 +258,7 @@ class Harness {
               id,
               body: t?.body ?? "",
               media: t?.media ?? [],
+              status: "scheduled",
               scheduled_at: t?.scheduledAt ?? "2026-11-30T00:00:00.000Z",
             };
           }),
@@ -337,6 +392,28 @@ describe("runOnce — real YouTube registration", () => {
     const report = await runOnce({ ...ENV, ALLOW_MOCK_PUBLISH: "true" }, false);
     expect(report.published).toBe(1);
     expect(report.skipped).toBe(0);
+  });
+
+  it("drains a due queue before building the registry, so its item publishes in the same run", async () => {
+    const h = new Harness();
+    h.queueSeeded = true;
+    h.seedDueTarget();
+    vi.stubGlobal("fetch", h.fetchImpl);
+    const report = await runOnce(ENV, false);
+    // The queue drain ran before the due peek, so the YouTube
+    // provider was registered for the queue-activated post and the
+    // item published in this same run — not a minute later.
+    expect(report.queues?.activated).toHaveLength(1);
+    expect(report.queues?.activated[0]?.postId).toBe("post_1");
+    expect(report.published).toBe(1);
+    expect(h.targets.get("target_1")!.status).toBe("published");
+    // The queue advanced: claim + next-run PATCH both hit the API.
+    expect(
+      h.requests.filter((r) => r.url.includes("/rest/v1/queues?id=eq.q_1") && r.method === "PATCH"),
+    ).toHaveLength(2);
+    expect(
+      h.requests.some((r) => r.url.includes("/rest/v1/queue_items?id=eq.qi_1")),
+    ).toBe(true);
   });
 });
 

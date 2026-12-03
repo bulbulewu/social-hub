@@ -8,6 +8,7 @@ export type PageId =
   | "bio"
   | "analytics"
   | "automations"
+  | "queues"
   | "settings"
   | "updates";
 
@@ -21,6 +22,7 @@ export const PAGE_IDS: PageId[] = [
   "bio",
   "analytics",
   "automations",
+  "queues",
   "settings",
   "updates",
 ];
@@ -35,6 +37,7 @@ export const PAGE_ICONS: Record<PageId, string> = {
   bio: "🔗",
   analytics: "📊",
   automations: "⚙️",
+  queues: "🔁",
   settings: "🔧",
   updates: "🔔",
 };
