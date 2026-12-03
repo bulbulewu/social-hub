@@ -28,6 +28,8 @@ import {
   type TokenPlatformId,
 } from "../lib/platformConnect";
 import { TokenConnectForm } from "../components/TokenConnectForm";
+import { CustomDomainCard } from "../components/CustomDomainCard";
+import { getAppUrl } from "../lib/appUrl";
 import { Card } from "../components/ui";
 import {
   generateMcpToken,
@@ -586,6 +588,9 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
+
+      {/* Phase 11: custom domain — help only, no DNS automation. */}
+      <CustomDomainCard strings={strings.customDomain} appUrl={getAppUrl()} />
 
       <Card title={strings.gemini.title} subtitle={strings.gemini.subtitle}>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">
