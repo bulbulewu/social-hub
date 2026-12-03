@@ -28,6 +28,7 @@ import {
   type TokenPlatformId,
 } from "../lib/platformConnect";
 import { TokenConnectForm } from "../components/TokenConnectForm";
+import { ShareLinksSection } from "../components/ShareLinksSection";
 import { Card } from "../components/ui";
 import {
   generateMcpToken,
@@ -367,6 +368,9 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
+
+      {/* Phase 11: client-facing shareable dashboards (owner only). */}
+      <ShareLinksSection />
 
       <Card title={strings.branding.title} subtitle={strings.branding.subtitle}>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
