@@ -94,3 +94,25 @@ export function buildAskDataPrompt(question: string, summary: string): string {
     "Answer in the user's language (Bangla if the question is in Bangla, otherwise English). Keep it short: one direct answer plus one sentence of context.",
   ].join("\n");
 }
+
+// Phase 11: layout suggestions — prompt for ranking design presets for
+// a platform + content. The model must reply with JSON matching
+// LAYOUT_JSON_SCHEMA (see client.ts) and only use the given preset ids.
+export function buildLayoutPrompt(input: {
+  platform: string;
+  presets: string[];
+  text?: string;
+  hasImage?: boolean;
+  language?: AiLanguage;
+}): string {
+  const language = input.language ?? "bn";
+  return [
+    `Suggest the best design layouts for a ${input.platform} post.`,
+    `Available layouts (use only these preset ids): ${input.presets.join(", ")}.`,
+    input.text?.trim() ? `Post text: ${input.text.trim()}` : "No post text yet.",
+    input.hasImage ? "The design includes an image." : "The design has no image yet.",
+    `Language: ${LANG_NAME[language]}.`,
+    'Reply with JSON only, matching the response schema: an object with a "suggestions" array of 2–4 items, each { preset, note } where note is one short sentence in the reply language explaining why this layout fits the content.',
+    "Rank the best layout first. Only suggest layouts from the available list.",
+  ].join("\n");
+}
