@@ -23,8 +23,10 @@ import { appMode, supabase } from "./supabase";
 import { useAuth } from "./auth";
 import {
   loadDemoPosts,
+  loadDemoWorkspaces,
   newId,
   saveDemoPosts,
+  saveDemoWorkspaces,
   type DemoPlatform,
   type Post,
   type PostMediaItem,
@@ -66,6 +68,10 @@ export interface CreatePostInput {
   scheduledAt: string | null;
   /** Per-post YouTube privacy choice (posts.youtube_privacy). */
   youtubePrivacy?: YouTubePrivacy | null;
+  /** Phase 11 evergreen (migration 0011). */
+  isEvergreen?: boolean;
+  recycleIntervalDays?: number | null;
+  evergreenPaused?: boolean;
 }
 
 export interface PostsState {
@@ -78,8 +84,13 @@ export interface PostsState {
   setEditingPostId: (id: string | null) => void;
   canApprove: boolean;
   canEdit: boolean;
+  /** Phase 11: workspace master toggle for evergreen recycling. */
+  workspaceEvergreenPaused: boolean;
+  setWorkspaceEvergreenPaused: (paused: boolean) => Promise<void>;
+  /** Phase 11: pause / resume recycling for one evergreen post. */
+  setEvergreenPaused: (id: string, paused: boolean) => Promise<void>;
   createPost: (input: CreatePostInput, submitForApproval: boolean) => Promise<Post | null>;
-  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy">>, platforms?: DemoPlatform[]) => Promise<void>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>, platforms?: DemoPlatform[]) => Promise<void>;
   deletePost: (id: string) => Promise<void>;
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
@@ -98,6 +109,10 @@ interface SupabasePostRow {
   status: PostStatus;
   scheduled_at: string | null;
   youtube_privacy: string | null;
+  is_evergreen: boolean | null;
+  recycle_interval_days: number | null;
+  evergreen_paused: boolean | null;
+  last_published_at: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -119,6 +134,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const [approvalRequired, setApprovalRequiredState] = useState<boolean>(loadApprovalRequired);
   const [timezone, setTimezoneState] = useState<string>(loadTimezone);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  // Phase 11: workspace evergreen master toggle (workspaces.evergreen_paused).
+  const [workspaceEvergreenPaused, setWorkspaceEvergreenPausedState] = useState(false);
 
   const workspaceId = currentWorkspace?.id ?? null;
   const role: Role = currentWorkspace?.role ?? "viewer";
@@ -169,6 +186,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       status: r.status,
       scheduledAt: r.scheduled_at,
       youtubePrivacy: (r.youtube_privacy ?? null) as YouTubePrivacy | null,
+      isEvergreen: r.is_evergreen ?? false,
+      recycleIntervalDays: r.recycle_interval_days ?? null,
+      evergreenPaused: r.evergreen_paused ?? false,
+      lastPublishedAt: r.last_published_at ?? null,
       createdBy: r.created_by,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -193,9 +214,23 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     }
     if (appMode === "live") {
       setPosts(await loadLivePosts(workspaceId));
+      // Phase 11: workspace evergreen master toggle.
+      if (supabase) {
+        const { data } = await supabase
+          .from("workspaces")
+          .select("evergreen_paused")
+          .eq("id", workspaceId)
+          .single();
+        setWorkspaceEvergreenPausedState(
+          Boolean((data as { evergreen_paused?: boolean | null } | null)?.evergreen_paused),
+        );
+      }
       return;
     }
     setPosts(loadDemoPosts().filter((p) => !p.workspaceId || p.workspaceId === workspaceId));
+    setWorkspaceEvergreenPausedState(
+      Boolean(loadDemoWorkspaces().find((w) => w.id === workspaceId)?.evergreenPaused),
+    );
   }, [workspaceId, loadLivePosts]);
 
   useEffect(() => {
@@ -248,6 +283,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         status,
         scheduledAt: input.scheduledAt,
         youtubePrivacy: input.youtubePrivacy ?? null,
+        isEvergreen: input.isEvergreen ?? false,
+        recycleIntervalDays: input.recycleIntervalDays ?? null,
+        evergreenPaused: input.evergreenPaused ?? false,
+        lastPublishedAt: null,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -262,6 +301,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           status,
           scheduled_at: input.scheduledAt,
           youtube_privacy: input.youtubePrivacy ?? null,
+          is_evergreen: input.isEvergreen ?? false,
+          recycle_interval_days: input.recycleIntervalDays ?? 30,
+          evergreen_paused: input.evergreenPaused ?? false,
           created_by: user.id,
         });
         if (error) return null;
@@ -291,7 +333,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const updatePost = useCallback(
     async (
       id: string,
-      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy">>,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>,
       platforms?: DemoPlatform[],
     ): Promise<void> => {
       if (appMode === "live" && supabase) {
@@ -300,6 +342,11 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         if (patch.media !== undefined) row.media = patch.media;
         if (patch.scheduledAt !== undefined) row.scheduled_at = patch.scheduledAt;
         if (patch.youtubePrivacy !== undefined) row.youtube_privacy = patch.youtubePrivacy;
+        if (patch.isEvergreen !== undefined) row.is_evergreen = patch.isEvergreen;
+        if (patch.recycleIntervalDays !== undefined) {
+          row.recycle_interval_days = patch.recycleIntervalDays ?? 30;
+        }
+        if (patch.evergreenPaused !== undefined) row.evergreen_paused = patch.evergreenPaused;
         await supabase.from("posts").update(row).eq("id", id);
         if (platforms !== undefined) {
           // Rebuild targets for the new platform set (only where a
@@ -417,6 +464,34 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     [applyLocal, refresh],
   );
 
+  // Phase 11 evergreen: pause / resume recycling for one post, and the
+  // workspace master toggle. A paused post is never re-queued by the
+  // scheduler Worker; unpausing resumes it from its last publish.
+  const setEvergreenPaused = useCallback(
+    (id: string, paused: boolean) => updatePost(id, { evergreenPaused: paused }),
+    [updatePost],
+  );
+
+  const setWorkspaceEvergreenPaused = useCallback(
+    async (paused: boolean): Promise<void> => {
+      setWorkspaceEvergreenPausedState(paused);
+      if (!workspaceId) return;
+      if (appMode === "live" && supabase) {
+        await supabase
+          .from("workspaces")
+          .update({ evergreen_paused: paused })
+          .eq("id", workspaceId);
+        return;
+      }
+      saveDemoWorkspaces(
+        loadDemoWorkspaces().map((w) =>
+          w.id === workspaceId ? { ...w, evergreenPaused: paused } : w,
+        ),
+      );
+    },
+    [workspaceId],
+  );
+
   const value = useMemo<PostsState>(
     () => ({
       posts,
@@ -428,6 +503,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       setEditingPostId,
       canApprove,
       canEdit,
+      workspaceEvergreenPaused,
+      setWorkspaceEvergreenPaused,
+      setEvergreenPaused,
       createPost,
       updatePost,
       deletePost,
@@ -446,6 +524,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       editingPostId,
       canApprove,
       canEdit,
+      workspaceEvergreenPaused,
+      setWorkspaceEvergreenPaused,
+      setEvergreenPaused,
       createPost,
       updatePost,
       deletePost,

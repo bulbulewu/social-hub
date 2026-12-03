@@ -64,6 +64,125 @@ describe("publicMediaUrl / resolveMediaItem", () => {
   });
 });
 
+describe("SupabaseStore.listDueEvergreen / requeueEvergreen (Phase 11)", () => {
+  type Call = { method: string; url: string; body: string };
+  function stubEvergreen(posts: unknown[], workspaces: unknown[], targets: unknown[]) {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? "GET",
+          url,
+          body: typeof init?.body === "string" ? init.body : "",
+        });
+        if (url.includes("/rest/v1/posts?")) return jsonResponse(200, posts);
+        if (url.includes("/rest/v1/workspaces?")) return jsonResponse(200, workspaces);
+        if (url.includes("/rest/v1/post_targets?") && (init?.method ?? "GET") === "GET") {
+          return jsonResponse(200, targets);
+        }
+        // PATCH re-queue calls return the updated rows (unused).
+        return jsonResponse(200, [{}]);
+      },
+    );
+    return calls;
+  }
+
+  const DUE_POST = {
+    id: "post_due",
+    workspace_id: "ws_1",
+    recycle_interval_days: 30,
+    last_published_at: "2026-10-24T10:00:00.000Z", // 40 days before NOW
+  };
+  const FRESH_POST = {
+    id: "post_fresh",
+    workspace_id: "ws_1",
+    recycle_interval_days: 30,
+    last_published_at: "2026-11-23T10:00:00.000Z", // 10 days before NOW
+  };
+  const WS_PAUSED_POST = {
+    id: "post_ws_paused",
+    workspace_id: "ws_2",
+    recycle_interval_days: 30,
+    last_published_at: "2026-10-24T10:00:00.000Z",
+  };
+  const LEGACY_POST = {
+    id: "post_legacy",
+    workspace_id: "ws_1",
+    recycle_interval_days: 7,
+    last_published_at: null, // pre-migration row: fall back to targets
+  };
+  const NOW = "2026-12-03T10:00:00.000Z";
+
+  it("returns only due posts: skips fresh, workspace-paused, and failed-target posts", async () => {
+    stubEvergreen(
+      [DUE_POST, FRESH_POST, WS_PAUSED_POST, LEGACY_POST],
+      [
+        { id: "ws_1", evergreen_paused: false },
+        { id: "ws_2", evergreen_paused: true },
+      ],
+      [
+        { post_id: "post_due", status: "published", published_at: "2026-10-24T10:00:00.000Z" },
+        { post_id: "post_fresh", status: "published", published_at: "2026-11-23T10:00:00.000Z" },
+        { post_id: "post_ws_paused", status: "published", published_at: "2026-10-24T10:00:00.000Z" },
+        // Legacy post: no last_published_at on the post, but its target
+        // published 10 days ago with a 7-day interval -> due.
+        { post_id: "post_legacy", status: "published", published_at: "2026-11-23T10:00:00.000Z" },
+      ],
+    );
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    const due = await store.listDueEvergreen(NOW);
+    expect(due.map((d) => d.postId).sort()).toEqual(["post_due", "post_legacy"]);
+    expect(due.find((d) => d.postId === "post_due")?.nextRecycleAt).toBe(
+      "2026-11-23T10:00:00.000Z",
+    );
+    expect(due.find((d) => d.postId === "post_legacy")?.lastPublishedAt).toBe(
+      "2026-11-23T10:00:00.000Z",
+    );
+  });
+
+  it("skips a post whose targets are not all published", async () => {
+    stubEvergreen(
+      [DUE_POST],
+      [{ id: "ws_1", evergreen_paused: false }],
+      [
+        { post_id: "post_due", status: "published", published_at: "2026-10-24T10:00:00.000Z" },
+        { post_id: "post_due", status: "failed", published_at: null },
+      ],
+    );
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    expect(await store.listDueEvergreen(NOW)).toEqual([]);
+  });
+
+  it("requeueEvergreen resets targets to pending and the post to scheduled", async () => {
+    const calls = stubEvergreen([], [], []);
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await store.requeueEvergreen("post_due", NOW);
+    expect(calls).toHaveLength(2);
+    const [targetsCall, postCall] = calls;
+    expect(targetsCall?.method).toBe("PATCH");
+    expect(targetsCall?.url).toContain("post_targets?post_id=eq.post_due&status=eq.published");
+    expect(JSON.parse(targetsCall?.body ?? "{}").status).toBe("pending");
+    expect(postCall?.method).toBe("PATCH");
+    expect(postCall?.url).toContain("posts?id=eq.post_due");
+    expect(JSON.parse(postCall?.body ?? "{}")).toEqual({
+      status: "scheduled",
+      scheduled_at: NOW,
+    });
+  });
+
+  it("markPostPublished stamps last_published_at", async () => {
+    const calls = stubEvergreen([], [], []);
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await store.markPostPublished("post_due", NOW);
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      status: "published",
+      last_published_at: NOW,
+    });
+  });
+});
+
 describe("SupabaseStore.listDue", () => {
   it("resolves a storagePath-only video to its public URL and passes youtube_privacy through", async () => {
     const calls = stubRest(

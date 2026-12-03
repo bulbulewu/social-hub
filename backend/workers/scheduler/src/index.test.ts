@@ -194,6 +194,8 @@ class Harness {
       );
     }
     if (input.includes("/rest/v1/posts?select=")) {
+      // Phase 11 evergreen scan: this harness seeds no evergreen posts.
+      if (input.includes("is_evergreen")) return stubResponse(200, []);
       return stubResponse(
         200,
         [...this.posts.entries()]

@@ -26,6 +26,7 @@
 import type { PostInput, ProviderErrorKind, SocialProvider, YouTubePrivacy } from "@social-hub/providers";
 import { validateForProvider } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
+import type { EvergreenCandidate } from "./evergreen";
 
 /** A lock older than this is treated as stale (crashed run) and reclaimable. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -56,8 +57,22 @@ export interface PostStore {
   markPublished(targetId: string, externalId: string, publishedAt: string): Promise<void>;
   markFailed(targetId: string, error: string): Promise<void>;
   listTargetsForPost(postId: string): Promise<TargetStatus[]>;
-  markPostPublished(postId: string): Promise<void>;
+  markPostPublished(postId: string, publishedAt?: string): Promise<void>;
   markPostFailed(postId: string): Promise<void>;
+  /**
+   * Phase 11 evergreen — optional: stores that predate the feature
+   * (e.g. an older test double) simply do not recycle. SupabaseStore
+   * implements both; see evergreen.ts for the rules.
+   *
+   * listDueEvergreen: published evergreen posts, not paused (post or
+   * workspace), whose last publish was >= interval days ago, with all
+   * targets published. requeueEvergreen: reset the post to `scheduled`
+   * (scheduled_at = now) and its targets to `pending`, so the normal
+   * due-list below picks it up in this same run. A re-post needs no
+   * re-approval — the post was approved once when it first published.
+   */
+  listDueEvergreen?(now: string): Promise<EvergreenCandidate[]>;
+  requeueEvergreen?(postId: string, now: string): Promise<void>;
 }
 
 export interface SchedulerOptions {
@@ -89,6 +104,9 @@ export interface SchedulerReport {
   published: number;
   failed: number;
   skipped: number;
+  /** Phase 11: evergreen posts re-queued for a re-post this run. */
+  recycled: number;
+  recycledPostIds: string[];
   targets: TargetReport[];
 }
 
@@ -122,6 +140,24 @@ export async function runScheduler(
   const now = options.now ? options.now() : new Date();
   const nowIso = now.toISOString();
 
+  // Phase 11 evergreen: re-queue due evergreen posts BEFORE collecting
+  // the due list, so they publish in this same run through the normal
+  // path (claim, provider dedupe, exactly-once). In dry-run nothing is
+  // re-queued, but `recycled` still reports what would recycle. A store
+  // without evergreen support simply skips this step.
+  let recycled = 0;
+  const recycledPostIds: string[] = [];
+  if (store.listDueEvergreen && store.requeueEvergreen) {
+    const candidates = await store.listDueEvergreen(nowIso);
+    for (const c of candidates) {
+      recycledPostIds.push(c.postId);
+      recycled += 1;
+      if (!dryRun) {
+        await store.requeueEvergreen(c.postId, nowIso);
+      }
+    }
+  }
+
   const due = await store.listDue(nowIso);
   const report: SchedulerReport = {
     ranAt: nowIso,
@@ -130,6 +166,8 @@ export async function runScheduler(
     published: 0,
     failed: 0,
     skipped: 0,
+    recycled,
+    recycledPostIds,
     targets: [],
   };
 
@@ -186,7 +224,7 @@ export async function runScheduler(
       entry.attempts = 0;
       entry.error = validation.error;
       report.failed += 1;
-      await updatePostStatus(store, target.postId);
+      await updatePostStatus(store, target.postId, nowIso);
       continue;
     }
 
@@ -226,18 +264,20 @@ export async function runScheduler(
       entry.error = lastError;
       report.failed += 1;
     }
-    await updatePostStatus(store, target.postId);
+    await updatePostStatus(store, target.postId, nowIso);
   }
 
   return report;
 }
 
 /** After a target settles, roll the post status up from its targets. */
-async function updatePostStatus(store: PostStore, postId: string): Promise<void> {
+async function updatePostStatus(store: PostStore, postId: string, nowIso: string): Promise<void> {
   const targets = await store.listTargetsForPost(postId);
   if (targets.length === 0) return;
   if (targets.every((t) => t.status === "published")) {
-    await store.markPostPublished(postId);
+    // Phase 11: stamp last_published_at so the recycle clock restarts
+    // from this publish (migration 0011).
+    await store.markPostPublished(postId, nowIso);
   } else if (targets.every((t) => t.status !== "pending")) {
     await store.markPostFailed(postId);
   }

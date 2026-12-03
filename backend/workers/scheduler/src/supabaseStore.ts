@@ -14,6 +14,12 @@
 import { STALE_LOCK_MS, type DueTarget, type PostStore, type TargetStatus } from "./scheduler";
 import type { MediaInput, PlatformId, YouTubePrivacy } from "@social-hub/providers";
 import { isYouTubePrivacy } from "@social-hub/providers";
+import {
+  isEvergreenDue,
+  nextRecycleAt,
+  normalizeIntervalDays,
+  type EvergreenCandidate,
+} from "./evergreen";
 
 /**
  * The `media` JSONB on a post holds the web client's PostMediaItem
@@ -56,6 +62,24 @@ interface TargetRow {
   status: "pending" | "published" | "failed";
   locked_at: string | null;
   social_accounts: { provider: string } | null;
+}
+
+interface EvergreenPostRow {
+  id: string;
+  workspace_id: string;
+  recycle_interval_days: number | null;
+  last_published_at: string | null;
+}
+
+interface EvergreenTargetRow {
+  post_id: string;
+  status: "pending" | "published" | "failed";
+  published_at: string | null;
+}
+
+interface WorkspaceRow {
+  id: string;
+  evergreen_paused: boolean | null;
 }
 
 export class SupabaseStore implements PostStore {
@@ -173,10 +197,112 @@ export class SupabaseStore implements PostStore {
     return rows.map((r) => ({ targetId: r.id, status: r.status }));
   }
 
-  async markPostPublished(postId: string): Promise<void> {
+  async markPostPublished(postId: string, publishedAt?: string): Promise<void> {
+    // Phase 11: stamp last_published_at so the recycle clock restarts
+    // from this publish (migration 0011).
     await this.rest(`posts?id=eq.${postId}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: "published" }),
+      body: JSON.stringify({
+        status: "published",
+        last_published_at: publishedAt ?? new Date().toISOString(),
+      }),
+    });
+  }
+
+  /**
+   * Phase 11 evergreen — find published evergreen posts due for a
+   * re-post. Selection rules (mirrored in evergreen.ts):
+   *  - post is_evergreen, status=published, not per-post paused;
+   *  - its workspace is not master-paused (workspaces.evergreen_paused);
+   *  - it has at least one target and EVERY target is published (a
+   *    partially failed post never recycles — a human must fix it);
+   *  - last publish (posts.last_published_at, falling back to the
+   *    newest target published_at for pre-migration rows) is at least
+   *    recycle_interval_days ago.
+   */
+  async listDueEvergreen(now: string): Promise<EvergreenCandidate[]> {
+    const posts = await this.rest<EvergreenPostRow[]>(
+      `posts?select=id,workspace_id,recycle_interval_days,last_published_at` +
+        `&status=eq.published&is_evergreen=eq.true&evergreen_paused=eq.false`,
+    );
+    if (posts.length === 0) return [];
+    const nowDate = new Date(now);
+
+    const workspaceIds = [...new Set(posts.map((p) => p.workspace_id))].join(",");
+    const workspaces = await this.rest<WorkspaceRow[]>(
+      `workspaces?select=id,evergreen_paused&id=in.(${workspaceIds})`,
+    );
+    const pausedWorkspaces = new Set(
+      workspaces.filter((w) => w.evergreen_paused).map((w) => w.id),
+    );
+
+    const ids = posts.map((p) => p.id).join(",");
+    const targets = await this.rest<EvergreenTargetRow[]>(
+      `post_targets?select=post_id,status,published_at&post_id=in.(${ids})`,
+    );
+    const targetsByPost = new Map<string, EvergreenTargetRow[]>();
+    for (const t of targets) {
+      const list = targetsByPost.get(t.post_id) ?? [];
+      list.push(t);
+      targetsByPost.set(t.post_id, list);
+    }
+
+    const out: EvergreenCandidate[] = [];
+    for (const post of posts) {
+      if (pausedWorkspaces.has(post.workspace_id)) continue;
+      const postTargets = targetsByPost.get(post.id) ?? [];
+      if (postTargets.length === 0) continue;
+      if (!postTargets.every((t) => t.status === "published")) continue;
+      const targetLast = postTargets
+        .map((t) => t.published_at)
+        .filter((d): d is string => Boolean(d))
+        .sort()
+        .at(-1);
+      const lastPublishedAt = post.last_published_at ?? targetLast ?? null;
+      const intervalDays = normalizeIntervalDays(post.recycle_interval_days);
+      if (
+        !isEvergreenDue(lastPublishedAt, intervalDays, nowDate, {
+          postPaused: false,
+          workspacePaused: false,
+        })
+      ) {
+        continue;
+      }
+      const next = nextRecycleAt(lastPublishedAt, intervalDays) as Date;
+      out.push({
+        postId: post.id,
+        workspaceId: post.workspace_id,
+        intervalDays,
+        lastPublishedAt: lastPublishedAt as string,
+        nextRecycleAt: next.toISOString(),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Phase 11 evergreen — re-queue a due evergreen post through the
+   * normal publish path: its published targets go back to `pending`
+   * and the post goes back to `scheduled` with scheduled_at = now, so
+   * the run's listDue picks it up and publishes it (claim + provider
+   * dedupe still apply). No re-approval: the post was approved once
+   * when it first published. last_published_at is left untouched —
+   * it is re-stamped when this re-post lands.
+   */
+  async requeueEvergreen(postId: string, now: string): Promise<void> {
+    await this.rest(`post_targets?post_id=eq.${postId}&status=eq.published`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        status: "pending",
+        locked_at: null,
+        attempt_id: null,
+        error: null,
+        published_at: null,
+      }),
+    });
+    await this.rest(`posts?id=eq.${postId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "scheduled", scheduled_at: now }),
     });
   }
 
