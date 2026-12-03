@@ -2596,13 +2596,7 @@ size + parent `15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ` all confirmed.
 
 ## Next
 
-- **Phase 11 follow-ups (2026-12-03):** apply migrations 0010–0019
-  in the Supabase dashboard SQL Editor (in order), then create the
-  private `report-archives` Storage bucket — until then the Phase 11
-  features run in localStorage/demo mode or fail gracefully (see
-  "Phase 11" above). Follow-up for metrics live: share the
-  scheduler's `loadPlatformTokens`/`connectPlatformProvider` with
-  the metrics Worker so live-capable platforms report real numbers.
+- **Phase 11 follow-ups (2026-12-03) — DONE 2026-12-03 23:04:** migrations 0010–0019 applied in the Supabase dashboard SQL Editor via the user's Chrome (0010–0018 first pass; 0019 re-run with the exact file text after the first attempt entered a wrong `preview_post`/`media_urls` fragment that exists nowhere in the repo — the file itself was correct, `posts.media` is jsonb). Private `report-archives` Storage bucket created. Verification query returned all 7 tables (api_keys, kpi_goals, queue_items, queues, report_archives, report_schedules, share_links). `get_shared_dashboard` returns `null` for a bad token hash (verified via REST anon call). Phase 11 features are now live on the database, not localStorage/demo mode. Remaining follow-up for metrics live: share the scheduler's `loadPlatformTokens`/`connectPlatformProvider` with the metrics Worker so live-capable platforms report real numbers.
 - **Launch checklist (`docs/GUIDE-BN.md` §10):** create the empty
   public GitHub repo `social-hub` (the user must do this — the Muse
   GitHub App cannot create repos), push this code, apply migrations
