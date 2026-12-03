@@ -41,12 +41,17 @@ export {
   PER_USER_DM_WINDOW_MS,
   OPT_OUT_KEYWORDS,
   emptyRuleEngineState,
+  defaultAutoReplySettings,
+  effectiveAutoReplyMode,
   isOptOutText,
   matchRule,
   renderDmText,
   evaluateComment,
+  evaluateAutoReply,
   applyDecision,
+  applyAutoReplyDecision,
   buildRunRecord,
+  buildAutoReplyLog,
 } from "./inbox";
 export type {
   InboxProvider,
@@ -61,6 +66,12 @@ export type {
   RuleEngineState,
   DmReason,
   DmDecision,
+  AutoReplyMode,
+  AutoReplySettings,
+  AutoReplyOutcome,
+  AutoReplyReason,
+  AutoReplyDecision,
+  AutoReplyLogEntry,
 } from "./inbox";
 export {
   aggregateMetrics,

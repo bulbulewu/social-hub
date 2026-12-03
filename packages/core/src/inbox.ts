@@ -58,6 +58,20 @@ export type RuleAction =
   | { kind: "notify"; note: string }
   | { kind: "queue_repost" };
 
+/**
+ * Phase 11 — auto-reply mode of one rule.
+ *  - "test": the rule is evaluated against incoming messages and the
+ *    reply that WOULD have been sent is logged — nothing is ever sent.
+ *    This is the default for every rule created after Phase 11.
+ *  - "live": the rule may really send, but ONLY when the workspace
+ *    has explicitly opted in (AutoReplySettings.liveEnabled).
+ *  - undefined: a legacy rule from before Phase 11. Those were live
+ *    Comment-to-DM rules, so they behave as "live" — but they still
+ *    need the workspace opt-in before anything is sent (migration
+ *    0014 backfills the column to 'live' for those rows).
+ */
+export type AutoReplyMode = "test" | "live";
+
 export interface RuleConditions {
   platform?: InboxProvider;
   accountId?: string;
@@ -78,6 +92,13 @@ export interface AutomationRule {
   /** Max DMs this rule may send per day (workspace cap is the sum;
    *  default DEFAULT_DAILY_CAP when unset). */
   dailyCap?: number;
+  /** Phase 11 — auto-reply mode. Undefined = legacy pre-Phase 11
+   *  rule (behaves as "live", see AutoReplyMode). New rules are
+   *  created with "test" unless the user switches them live. */
+  autoReplyMode?: AutoReplyMode;
+  /** Phase 11 — true when the rule's DM text was drafted by Gemini
+   *  (BYOK) rather than typed by hand. */
+  aiReply?: boolean;
 }
 
 /** One row of the automation run log (automation_runs table). */
@@ -300,6 +321,175 @@ export function buildRunRecord(
       decision.outcome === "dm"
         ? `dm_sent (rule ${decision.ruleId})`
         : `no_dm: ${decision.reason}`,
+    createdAt: now.toISOString(),
+  };
+}
+
+// ===========================================================================
+// Phase 11 — AI auto-replies with TEST MODE as the default.
+//
+// An auto-reply rule is an AutomationRule whose send_dm action text was
+// drafted by Gemini (BYOK) or typed by hand. The engine NEVER sends
+// anything itself; it only DECIDES. The decision has three outcomes:
+//
+//   "would_send" — test mode: the rule matched and every safety check
+//     passed, so this reply WOULD have been sent. The caller logs it
+//     in auto_reply_log and sends NOTHING. Test evaluations never
+//     touch RuleEngineState: they consume no daily cap, record no
+//     dedupe and impose no per-user limit, so testing can repeat
+//     freely and can never block a later live send.
+//   "send" — live mode AND the workspace opted in: the caller may
+//     send the reply through the provider adapter, then records it
+//     with applyAutoReplyDecision().
+//   "no_send" — nothing may be sent: no match, opt-out, dedupe, cap,
+//     closed window, or live mode blocked because the workspace has
+//     NOT opted in (reason "live_not_enabled") or the rule is still
+//     in test mode (reason "test_mode" — reported as would_send, not
+//     no_send; see below).
+//
+// Safety: a live send requires ALL of (a) the rule's autoReplyMode
+// is "live" (or unset = legacy live rule), (b) the workspace's
+// liveEnabled opt-in is true, (c) the Phase 8 checks — opt-out,
+// dedupe, per-user 24 h limit, daily cap, messaging window — which
+// evaluateComment() already enforces. There is no path that sends
+// without the explicit opt-in.
+// ===========================================================================
+
+/** Workspace-level live auto-reply opt-in. Off by default. */
+export interface AutoReplySettings {
+  /** Explicit opt-in: live auto-replies may be sent only when true.
+   *  The UI turns this on only through a deliberate two-step enable
+   *  (toggle + confirm with a warning). Default false. */
+  liveEnabled: boolean;
+  /** When the opt-in was confirmed (ISO), or null when never enabled. */
+  liveConfirmedAt?: string | null;
+}
+
+export function defaultAutoReplySettings(): AutoReplySettings {
+  return { liveEnabled: false, liveConfirmedAt: null };
+}
+
+export type AutoReplyOutcome = "would_send" | "send" | "no_send";
+
+export type AutoReplyReason = DmReason | "test_mode" | "live_not_enabled" | "send_failed";
+
+export interface AutoReplyDecision {
+  outcome: AutoReplyOutcome;
+  ruleId?: string;
+  /** Reply text with {name} filled in from the sender. */
+  replyText?: string;
+  reason: AutoReplyReason;
+}
+
+/** One row of the auto-reply log (auto_reply_log table, migration 0014). */
+export interface AutoReplyLogEntry {
+  id: string;
+  workspaceId: string;
+  ruleId: string | null;
+  /** External comment/message id that triggered the evaluation. */
+  triggerRef: string;
+  /** Who would have received (or received) the reply. */
+  recipientId: string;
+  recipientName: string;
+  provider: InboxProvider;
+  replyText: string | null;
+  /** The rule's mode at evaluation time ("test" | "live"). */
+  mode: AutoReplyMode;
+  /** "would_send" (test — logged, never sent) | "sent" | "blocked". */
+  status: "would_send" | "sent" | "blocked";
+  reason: AutoReplyReason;
+  createdAt: string;
+}
+
+/** The rule's effective mode: unset (legacy) behaves as "live". */
+export function effectiveAutoReplyMode(rule: AutomationRule): AutoReplyMode {
+  return rule.autoReplyMode ?? "live";
+}
+
+/**
+ * Decide whether this comment may trigger an auto-reply.
+ * Pure: reads state, never mutates it. Callers record a "send"
+ * outcome with applyAutoReplyDecision() only AFTER the reply was
+ * actually sent; "would_send" outcomes are never recorded in state.
+ */
+export function evaluateAutoReply(
+  comment: IncomingComment,
+  rules: AutomationRule[],
+  state: RuleEngineState,
+  settings: AutoReplySettings,
+  now: Date = new Date(),
+): AutoReplyDecision {
+  const base = evaluateComment(comment, rules, state, now);
+  if (base.outcome !== "dm" || !base.ruleId || !base.dmText) {
+    return { outcome: "no_send", ruleId: base.ruleId, reason: base.reason };
+  }
+  const rule = rules.find((r) => r.id === base.ruleId);
+  const mode = rule ? effectiveAutoReplyMode(rule) : "live";
+  if (mode === "test") {
+    return { outcome: "would_send", ruleId: base.ruleId, replyText: base.dmText, reason: "test_mode" };
+  }
+  if (!settings.liveEnabled) {
+    return { outcome: "no_send", ruleId: base.ruleId, replyText: base.dmText, reason: "live_not_enabled" };
+  }
+  return { outcome: "send", ruleId: base.ruleId, replyText: base.dmText, reason: "matched" };
+}
+
+/**
+ * Record an auto-reply decision in engine state. A "send" outcome is
+ * recorded (dedupe, per-user limit, daily cap) — call only after the
+ * reply was really sent. An "opted_out_now" outcome is always
+ * recorded, in every mode: a sender who wrote STOP must never be
+ * messaged again, and the test-mode log must not hide that. Test-mode
+ * ("would_send") and other blocked decisions change nothing.
+ */
+export function applyAutoReplyDecision(
+  state: RuleEngineState,
+  decision: AutoReplyDecision,
+  comment: IncomingComment,
+  now: Date = new Date(),
+): void {
+  if (decision.reason === "opted_out_now") {
+    applyDecision(state, { outcome: "no_dm", reason: "opted_out_now" }, comment, now);
+    return;
+  }
+  if (decision.outcome !== "send" || !decision.ruleId || !decision.replyText) return;
+  applyDecision(
+    state,
+    { outcome: "dm", ruleId: decision.ruleId, dmText: decision.replyText, reason: "matched" },
+    comment,
+    now,
+  );
+}
+
+/**
+ * Build the auto_reply_log record for one auto-reply evaluation.
+ * Pass the matched rule when known so the log shows the rule's real
+ * mode ("test" | "live"); without a rule the mode is "test" (a
+ * no-match evaluation never sends either way).
+ */
+export function buildAutoReplyLog(
+  decision: AutoReplyDecision,
+  comment: IncomingComment,
+  rule?: AutomationRule,
+  now: Date = new Date(),
+): Omit<AutoReplyLogEntry, "id"> {
+  const status =
+    decision.outcome === "would_send"
+      ? "would_send"
+      : decision.outcome === "send"
+        ? "sent"
+        : "blocked";
+  return {
+    workspaceId: comment.workspaceId,
+    ruleId: decision.ruleId ?? null,
+    triggerRef: comment.id,
+    recipientId: comment.senderId,
+    recipientName: comment.senderName,
+    provider: comment.provider,
+    replyText: decision.replyText ?? null,
+    mode: rule ? effectiveAutoReplyMode(rule) : "test",
+    status,
+    reason: decision.reason,
     createdAt: now.toISOString(),
   };
 }

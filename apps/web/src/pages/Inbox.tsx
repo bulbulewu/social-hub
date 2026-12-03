@@ -19,11 +19,43 @@ import { useAi } from "../lib/ai";
 import { useInbox, useInboxUserId, type InboxThread } from "../lib/inbox";
 import { useSettings } from "../lib/settings";
 import { Card } from "../components/ui";
+import type { Strings } from "../i18n";
+import type { AutoReplyReason } from "@social-hub/core";
+
+function reasonLabel(reason: AutoReplyReason, strings: Strings): string {
+  switch (reason) {
+    case "test_mode":
+      return strings.autoReply.reasonTestMode;
+    case "live_not_enabled":
+      return strings.autoReply.reasonLiveNotEnabled;
+    case "daily_cap":
+      return strings.autoReply.reasonDailyCap;
+    case "dedupe":
+      return strings.autoReply.reasonDedupe;
+    case "opted_out":
+    case "opted_out_now":
+      return strings.autoReply.reasonOptedOut;
+    case "window_closed":
+      return strings.autoReply.reasonWindowClosed;
+    case "per_user_limit":
+      return strings.autoReply.reasonPerUserLimit;
+    case "send_failed":
+      return strings.autoReply.reasonSendFailed;
+    case "no_match":
+      return strings.autoReply.reasonNoMatch;
+    default:
+      return strings.autoReply.reasonMatched;
+  }
+}
 
 export function InboxPage() {
   const { strings } = useSettings();
   const {
     threads,
+    rules,
+    autoReplyLog,
+    liveAutoReplies,
+    setLiveAutoReplies,
     savedReplies,
     reply,
     assign,
@@ -48,6 +80,22 @@ export function InboxPage() {
   const [aiError, setAiError] = useState("");
   const [newReplyTitle, setNewReplyTitle] = useState("");
   const [newReplyBody, setNewReplyBody] = useState("");
+  // Phase 11 — two-step live enable: the first click only shows the
+  // warning + confirm button; nothing is enabled until confirmed.
+  const [confirmingLive, setConfirmingLive] = useState(false);
+  const [liveMsg, setLiveMsg] = useState("");
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const sentToday = (ruleId: string) =>
+    autoReplyLog.filter(
+      (e) => e.ruleId === ruleId && e.status === "sent" && e.createdAt.slice(0, 10) === todayKey,
+    ).length;
+  const wouldSendToday = (ruleId: string) =>
+    autoReplyLog.filter(
+      (e) => e.ruleId === ruleId && e.status === "would_send" && e.createdAt.slice(0, 10) === todayKey,
+    ).length;
+  const ruleName = (ruleId: string | null) =>
+    rules.find((r) => r.id === ruleId)?.name ?? ruleId ?? "—";
 
   const visible = useMemo(
     () =>
@@ -86,9 +134,11 @@ export function InboxPage() {
   const runSimulation = () => {
     const r = simulateComment(simBody.trim() || "LINK please!", simName.trim() || "Demo User");
     setSimResult(
-      r.dmSent
-        ? strings.inbox.simDmSent
-        : `${strings.inbox.simNoDm}: ${r.reason}`,
+      r.wouldSend
+        ? `${strings.autoReply.wouldSend}: ${r.replyText ?? ""}`
+        : r.dmSent
+          ? strings.inbox.simDmSent
+          : `${strings.inbox.simNoDm}: ${r.reason}`,
     );
   };
 
@@ -344,6 +394,136 @@ export function InboxPage() {
           )}
         </div>
       )}
+
+      {/* Phase 11 — AI auto-replies: test-mode log + live opt-in. */}
+      <Card title={strings.autoReply.title} subtitle={strings.autoReply.subtitle}>
+        <div className="mt-3 space-y-3">
+          <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              {strings.autoReply.liveTitle}
+            </p>
+            <p className="mt-1 text-sm text-slate-700 dark:text-slate-200">
+              {liveAutoReplies ? strings.autoReply.liveOn : strings.autoReply.liveOff}
+            </p>
+            {!liveAutoReplies && !confirmingLive && (
+              <button
+                type="button"
+                onClick={() => setConfirmingLive(true)}
+                className="mt-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+              >
+                {strings.autoReply.enableLive}
+              </button>
+            )}
+            {!liveAutoReplies && confirmingLive && (
+              <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
+                <p className="text-sm text-amber-800 dark:text-amber-200">
+                  {strings.autoReply.liveWarning}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void setLiveAutoReplies(true);
+                      setConfirmingLive(false);
+                      setLiveMsg(strings.autoReply.liveEnabled);
+                    }}
+                    className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+                  >
+                    {strings.autoReply.confirmLive}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingLive(false)}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+                  >
+                    {strings.autoReply.cancelConfirm}
+                  </button>
+                </div>
+              </div>
+            )}
+            {liveAutoReplies && (
+              <button
+                type="button"
+                onClick={() => {
+                  void setLiveAutoReplies(false);
+                  setLiveMsg(strings.autoReply.liveDisabled);
+                }}
+                className="mt-2 rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+              >
+                {strings.autoReply.disableLive}
+              </button>
+            )}
+            {liveMsg && (
+              <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
+                {liveMsg}
+              </p>
+            )}
+          </div>
+
+          {rules.length > 0 && (
+            <ul className="space-y-2">
+              {rules.map((r) => (
+                <li
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700"
+                >
+                  <span className="text-slate-700 dark:text-slate-200">
+                    <strong>{r.name}</strong>
+                    {r.aiReply ? ` · ${strings.autoReply.aiReply}` : ""} ·{" "}
+                    {(r.autoReplyMode ?? "live") === "test"
+                      ? strings.autoReply.modeTest
+                      : strings.autoReply.modeLive}
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {strings.autoReply.sentToday}: {sentToday(r.id)} {strings.autoReply.capOf}{" "}
+                    {r.dailyCap ?? 20} · {strings.autoReply.wouldSendToday}: {wouldSendToday(r.id)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div>
+            <h3 className="text-sm font-medium text-slate-700 dark:text-slate-200">
+              {strings.autoReply.logTitle}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {strings.autoReply.logSubtitle}
+              {appMode === "demo" ? ` ${strings.autoReply.demoNote}` : ""}
+            </p>
+            {autoReplyLog.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                {strings.autoReply.noLog}
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {[...autoReplyLog].reverse().slice(0, 50).map((e) => (
+                  <li
+                    key={e.id}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700"
+                  >
+                    <span className="text-slate-700 dark:text-slate-200">
+                      <strong>
+                        {e.status === "would_send"
+                          ? strings.autoReply.wouldSend
+                          : e.status === "sent"
+                            ? strings.autoReply.sent
+                            : strings.autoReply.blocked}
+                      </strong>{" "}
+                      — {e.replyText ?? reasonLabel(e.reason, strings)}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {e.recipientName || e.recipientId} · {e.provider} · {ruleName(e.ruleId)} ·{" "}
+                      {e.mode === "test" ? strings.autoReply.modeTest : strings.autoReply.modeLive}{" "}
+                      · {reasonLabel(e.reason, strings)} · {new Date(e.createdAt).toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <Card title={strings.inbox.savedRepliesTitle} subtitle={strings.inbox.savedRepliesSubtitle}>
         <div className="mt-3 flex flex-wrap gap-2">

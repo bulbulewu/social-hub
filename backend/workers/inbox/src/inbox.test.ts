@@ -6,6 +6,7 @@
 // Signature tests prove X-Hub-Signature-256 verification.
 import { describe, expect, it } from "vitest";
 import {
+  type AutoReplyLogEntry,
   type AutomationRule,
   type AutomationRun,
   type IncomingComment,
@@ -54,6 +55,11 @@ class MemoryInboxStore implements InboxStore {
   rules: AutomationRule[] = [rule()];
   optOuts = new Set<string>();
   runs: Omit<AutomationRun, "id">[] = [];
+  autoReplyLog: Omit<AutoReplyLogEntry, "id">[] = [];
+  /** Simulates the workspace live opt-in (Phase 11). The Phase 8
+   *  tests assume a workspace that opted in, so the legacy live rule
+   *  keeps sending; Phase 11 tests flip this to false. */
+  liveEnabled = true;
 
   async insertMessage(msg: IncomingComment): Promise<boolean> {
     if (this.messages.has(msg.id)) return false;
@@ -105,6 +111,14 @@ class MemoryInboxStore implements InboxStore {
 
   async logRun(run: Omit<AutomationRun, "id">): Promise<void> {
     this.runs.push(run);
+  }
+
+  async getAutoReplySettings(): Promise<{ liveEnabled: boolean; liveConfirmedAt: string | null }> {
+    return { liveEnabled: this.liveEnabled, liveConfirmedAt: this.liveEnabled ? NOW.toISOString() : null };
+  }
+
+  async logAutoReply(entry: Omit<AutoReplyLogEntry, "id">): Promise<void> {
+    this.autoReplyLog.push(entry);
   }
 
   async markReplied(messageId: string): Promise<void> {
@@ -216,6 +230,94 @@ describe("handleIncoming — DONE WHEN (mock provider + mock store)", () => {
     expect(res.dmSent).toBe(false);
     expect(store.runs[0]?.result).toContain("dm_failed");
     // The failed send must NOT count as "already sent".
+    expect(await store.hasDmForComment("ws_1", "cmt_1")).toBe(false);
+  });
+});
+
+describe("handleIncoming — Phase 11 auto-replies with test mode (mocked)", () => {
+  it("a test-mode rule logs would_send and never calls the sender", async () => {
+    const store = new MemoryInboxStore();
+    store.rules = [rule({ autoReplyMode: "test", aiReply: true })];
+    const { lookup, sent } = mockSenders();
+    const res = await handleIncoming(store, lookup, comment(), NOW);
+    expect(res.dmSent).toBe(false);
+    expect(res.autoReply.outcome).toBe("would_send");
+    expect(res.autoReply.reason).toBe("test_mode");
+    expect(sent.length).toBe(0);
+    expect(store.autoReplyLog.length).toBe(1);
+    const entry = store.autoReplyLog[0];
+    expect(entry?.status).toBe("would_send");
+    expect(entry?.mode).toBe("test");
+    expect(entry?.recipientId).toBe("psid_1");
+    expect(entry?.recipientName).toBe("Ayesha");
+    expect(entry?.replyText).toContain("Hi Ayesha");
+    expect(entry?.ruleId).toBe("rule_1");
+    // The run log shows the test evaluation too.
+    expect(store.runs[0]?.action).toBe("auto_reply_test");
+    expect(store.runs[0]?.result).toContain("would_send");
+  });
+
+  it("a live rule with the opt-in OFF is blocked and logged, nothing sent", async () => {
+    const store = new MemoryInboxStore();
+    store.rules = [rule({ autoReplyMode: "live" })];
+    store.liveEnabled = false;
+    const { lookup, sent } = mockSenders();
+    const res = await handleIncoming(store, lookup, comment(), NOW);
+    expect(res.dmSent).toBe(false);
+    expect(res.autoReply.outcome).toBe("no_send");
+    expect(res.autoReply.reason).toBe("live_not_enabled");
+    expect(sent.length).toBe(0);
+    expect(store.autoReplyLog[0]?.status).toBe("blocked");
+    expect(store.autoReplyLog[0]?.reason).toBe("live_not_enabled");
+    expect(store.autoReplyLog[0]?.mode).toBe("live");
+  });
+
+  it("a live rule with the opt-in ON sends and logs status sent", async () => {
+    const store = new MemoryInboxStore();
+    store.rules = [rule({ autoReplyMode: "live" })];
+    const { lookup, sent } = mockSenders();
+    const res = await handleIncoming(store, lookup, comment(), NOW);
+    expect(res.dmSent).toBe(true);
+    expect(res.autoReply.outcome).toBe("send");
+    expect(sent.length).toBe(1);
+    expect(store.autoReplyLog[0]?.status).toBe("sent");
+    expect(store.autoReplyLog[0]?.mode).toBe("live");
+  });
+
+  it("a legacy rule (no mode) without the opt-in is blocked — no silent live send", async () => {
+    const store = new MemoryInboxStore();
+    store.liveEnabled = false; // default rule() has no autoReplyMode
+    const { lookup, sent } = mockSenders();
+    const res = await handleIncoming(store, lookup, comment(), NOW);
+    expect(res.dmSent).toBe(false);
+    expect(res.autoReply.reason).toBe("live_not_enabled");
+    expect(sent.length).toBe(0);
+  });
+
+  it("test-mode evaluations do not consume the cap: three identical comments all log would_send", async () => {
+    const store = new MemoryInboxStore();
+    store.rules = [rule({ autoReplyMode: "test" })];
+    const { lookup, sent } = mockSenders();
+    for (let i = 0; i < 3; i++) {
+      const res = await handleIncoming(store, lookup, comment({ id: `cmt_t${i}` }), NOW);
+      expect(res.autoReply.outcome).toBe("would_send");
+    }
+    expect(sent.length).toBe(0);
+    expect(store.autoReplyLog.filter((e) => e.status === "would_send").length).toBe(3);
+  });
+
+  it("a failed live send logs blocked/send_failed and a redelivery can retry", async () => {
+    const store = new MemoryInboxStore();
+    store.rules = [rule({ autoReplyMode: "live" })];
+    const failing: DmSenderLookup = {
+      get: () => ({
+        sendDm: async () => ({ ok: false, error: { kind: "transient" as const, message: "boom" } }),
+      }),
+    };
+    const res = await handleIncoming(store, failing, comment(), NOW);
+    expect(res.dmSent).toBe(false);
+    expect(store.autoReplyLog[0]?.status).toBe("blocked");
+    expect(store.autoReplyLog[0]?.reason).toBe("send_failed");
     expect(await store.hasDmForComment("ws_1", "cmt_1")).toBe(false);
   });
 });
