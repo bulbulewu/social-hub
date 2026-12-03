@@ -18,8 +18,8 @@ function jsonResponse(status: number, body: unknown) {
   };
 }
 
-/** Stub fetch to answer the two REST calls listDue makes. */
-function stubRest(posts: unknown[], targets: unknown[]) {
+/** Stub fetch to answer the REST calls listDue / listPausedWorkspaceIds make. */
+function stubRest(posts: unknown[], targets: unknown[], paused: unknown[] = []) {
   const calls: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -27,6 +27,7 @@ function stubRest(posts: unknown[], targets: unknown[]) {
       calls.push(url);
       if (url.includes("/rest/v1/posts?")) return jsonResponse(200, posts);
       if (url.includes("/rest/v1/post_targets?")) return jsonResponse(200, targets);
+      if (url.includes("/rest/v1/workspaces?")) return jsonResponse(200, paused);
       return jsonResponse(404, { message: "not mocked" });
     },
   );
@@ -70,6 +71,7 @@ describe("SupabaseStore.listDue", () => {
       [
         {
           id: "post_1",
+          workspace_id: "ws_1",
           body: "My video",
           media: [{ kind: "video", storagePath: "media_1_clip.mp4" }],
           scheduled_at: "2026-12-01T00:00:00.000Z",
@@ -81,6 +83,12 @@ describe("SupabaseStore.listDue", () => {
     const store = new SupabaseStore(SUPABASE_URL, "service-key");
     const due = await store.listDue("2026-12-01T01:00:00.000Z");
     expect(due).toHaveLength(1);
+    // Kill switch (Phase 11): listDue must carry the workspace id so
+    // runScheduler can skip a paused workspace.
+    expect(due[0]?.workspaceId).toBe("ws_1");
+    // The posts query must ask for workspace_id and youtube_privacy.
+    expect(calls[0]).toContain("workspace_id");
+    expect(calls[0]).toContain("youtube_privacy");
     expect(due[0]?.media).toEqual([
       {
         url: "https://test.supabase.co/storage/v1/object/public/media/media_1_clip.mp4",
@@ -132,5 +140,22 @@ describe("SupabaseStore.listDue", () => {
     expect(due[0]?.media).toBeUndefined();
     // An invalid stored value is treated as no choice, never passed on.
     expect(due[0]?.youtubePrivacy).toBeUndefined();
+  });
+});
+
+describe("SupabaseStore.listPausedWorkspaceIds (Phase 11 kill switch)", () => {
+  it("returns the ids of workspaces with publishing_paused = true", async () => {
+    const calls = stubRest([], [], [{ id: "ws_paused" }, { id: "ws_also_paused" }]);
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    const paused = await store.listPausedWorkspaceIds();
+    expect(paused).toEqual(["ws_paused", "ws_also_paused"]);
+    expect(calls[0]).toContain("/rest/v1/workspaces?");
+    expect(calls[0]).toContain("publishing_paused=eq.true");
+  });
+
+  it("returns an empty list when no workspace is paused", async () => {
+    stubRest([], [], []);
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await expect(store.listPausedWorkspaceIds()).resolves.toEqual([]);
   });
 });

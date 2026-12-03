@@ -26,6 +26,8 @@ export interface Workspace {
   id: string;
   name: string;
   role: "owner" | "editor" | "approver" | "viewer";
+  /** Phase 11 kill switch: true = all scheduled publishing is paused. */
+  publishingPaused: boolean;
 }
 
 export interface Member {
@@ -53,12 +55,23 @@ interface AuthState {
   createWorkspace: (name: string) => Promise<string | null>;
   switchWorkspace: (id: string) => void;
   inviteMember: (email: string, role: Member["role"]) => string | null;
+  // Phase 11 kill switch: pause / resume ALL scheduled publishing for
+  // the current workspace. Returns null on success, or an error code
+  // the UI must show. Live mode calls the SECURITY DEFINER function
+  // set_workspace_publishing_paused (migration 0016), so owners AND
+  // editors can toggle it; demo mode stores it in localStorage.
+  setPublishingPaused: (paused: boolean) => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
 function demoWorkspaceToWorkspace(w: DemoWorkspace): Workspace {
-  return { id: w.id, name: w.name, role: w.role };
+  return {
+    id: w.id,
+    name: w.name,
+    role: w.role,
+    publishingPaused: w.publishingPaused ?? false,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -74,12 +87,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) return;
     const { data, error } = await supabase
       .from("workspace_members")
-      .select("role, workspaces(id, name)")
+      .select("role, workspaces(id, name, publishing_paused)")
       .eq("user_id", userId);
     if (error || !data) return;
     const rows = data as unknown as {
       role: string;
-      workspaces: { id: string; name: string } | null;
+      workspaces: { id: string; name: string; publishing_paused?: boolean } | null;
     }[];
     const loaded: Workspace[] = rows
       .filter((r) => r.workspaces !== null)
@@ -87,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         id: (r.workspaces as { id: string; name: string }).id,
         name: (r.workspaces as { id: string; name: string }).name,
         role: r.role as Workspace["role"],
+        publishingPaused:
+          (r.workspaces as { publishing_paused?: boolean }).publishing_paused ?? false,
       }));
     setWorkspaces(loaded);
     setCurrentWorkspaceId((prev) => prev ?? loaded[0]?.id ?? null);
@@ -237,7 +252,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name,
         });
         if (!res.ok) return res.error;
-        const ws = res.workspace;
+        // A freshly created workspace is never paused.
+        const ws: Workspace = { ...res.workspace, publishingPaused: false };
         setWorkspaces((prev) => [...prev, ws]);
         setCurrentWorkspaceId(ws.id);
         setMembers((prev) =>
@@ -255,6 +271,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const switchWorkspace = useCallback((id: string) => {
     setCurrentWorkspaceId(id);
   }, []);
+
+  const setPublishingPaused = useCallback(
+    async (paused: boolean): Promise<string | null> => {
+      if (!currentWorkspaceId) return "no-workspace";
+      if (appMode === "demo") {
+        const next = loadDemoWorkspaces().map((w) =>
+          w.id === currentWorkspaceId ? { ...w, publishingPaused: paused } : w,
+        );
+        saveDemoWorkspaces(next);
+        setWorkspaces(next.map(demoWorkspaceToWorkspace));
+        return null;
+      }
+      if (!isSupabaseConfigured || !supabase) return "kill-switch-save-failed";
+      const { error } = await supabase.rpc("set_workspace_publishing_paused", {
+        p_workspace_id: currentWorkspaceId,
+        p_paused: paused,
+      });
+      if (error) return "kill-switch-save-failed";
+      setWorkspaces((prev) =>
+        prev.map((w) =>
+          w.id === currentWorkspaceId ? { ...w, publishingPaused: paused } : w,
+        ),
+      );
+      return null;
+    },
+    [currentWorkspaceId],
+  );
 
   const inviteMember = useCallback(
     (email: string, role: Member["role"]): string | null => {
@@ -294,6 +337,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     createWorkspace,
     switchWorkspace,
     inviteMember,
+    setPublishingPaused,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

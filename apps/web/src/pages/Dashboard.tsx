@@ -4,6 +4,7 @@ import { useSettings } from "../lib/settings";
 import { useAuth } from "../lib/auth";
 import { loadWorkspaceBranding, useBranding } from "../lib/branding";
 import { usePosts } from "../lib/posts";
+import { PausedBanner } from "../components/PausedBanner";
 import { Card, EmptyState } from "../components/ui";
 import type { PageId } from "../lib/pages";
 
@@ -35,6 +36,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
     .slice(0, 3);
   return (
     <div className="space-y-6">
+      <PausedBanner onNavigate={onNavigate} />
       {showWsBrand && (
         <div className="flex items-center gap-3">
           {wsBrand?.logoDataUrl && (

@@ -41,6 +41,7 @@ export function resolveMediaItem(
 
 interface PostRow {
   id: string;
+  workspace_id: string;
   body: string;
   media:
     | { url?: string; kind: "image" | "video"; altText?: string; storagePath?: string }[]
@@ -88,9 +89,19 @@ export class SupabaseStore implements PostStore {
     return (await res.json()) as T;
   }
 
+  // Kill switch (Phase 11, migration 0016): ids of workspaces with
+  // publishing_paused = true. runScheduler reads this first and skips
+  // those workspaces entirely; the service-role key bypasses RLS here.
+  async listPausedWorkspaceIds(): Promise<string[]> {
+    const rows = await this.rest<{ id: string }[]>(
+      `workspaces?select=id&publishing_paused=eq.true`,
+    );
+    return rows.map((r) => r.id);
+  }
+
   async listDue(now: string): Promise<DueTarget[]> {
     const posts = await this.rest<PostRow[]>(
-      `posts?select=id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+      `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
     );
     if (posts.length === 0) return [];
     const ids = posts.map((p) => p.id).join(",");
@@ -114,6 +125,7 @@ export class SupabaseStore implements PostStore {
         return {
           targetId: t.id,
           postId: t.post_id,
+          workspaceId: post.workspace_id,
           platform: t.social_accounts?.provider as PlatformId,
           accountId: t.social_account_id,
           body: post.body,

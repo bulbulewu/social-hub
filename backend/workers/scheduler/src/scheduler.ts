@@ -23,6 +23,14 @@
 // backoff (baseDelayMs * 2^attempt, rate-limit prefers the platform's
 // retryAfterMs). Permanent errors (validation/auth/not_supported) fail
 // immediately without retry.
+//
+// Kill switch (Phase 11): one `publishing_paused` flag per workspace
+// (workspaces.publishing_paused, migration 0016). runScheduler reads the
+// paused workspace ids FIRST — before listDue claims anything — and
+// skips every target of a paused workspace: no claim, no provider call,
+// no status rollup. Skipped targets stay pending and their posts stay
+// scheduled, so turning the switch off again publishes them on the next
+// run. Nothing is ever silently dropped.
 import type { PostInput, ProviderErrorKind, SocialProvider, YouTubePrivacy } from "@social-hub/providers";
 import { validateForProvider } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
@@ -33,6 +41,8 @@ export const STALE_LOCK_MS = 10 * 60 * 1000;
 export interface DueTarget {
   targetId: string;
   postId: string;
+  /** Workspace that owns the post — the kill switch is per-workspace. */
+  workspaceId: string;
   platform: PlatformId;
   accountId: string;
   body: string;
@@ -49,6 +59,8 @@ export interface TargetStatus {
 }
 
 export interface PostStore {
+  /** Ids of workspaces whose publishing is paused (kill switch ON). */
+  listPausedWorkspaceIds(): Promise<string[]>;
   /** Due targets: post status=scheduled, scheduled_at <= now, target pending. */
   listDue(now: string): Promise<DueTarget[]>;
   /** Atomically claim a target. False = another run already claimed it. */
@@ -89,6 +101,8 @@ export interface SchedulerReport {
   published: number;
   failed: number;
   skipped: number;
+  /** Workspaces paused by the kill switch at the start of this run. */
+  pausedWorkspaces: string[];
   targets: TargetReport[];
 }
 
@@ -122,6 +136,11 @@ export async function runScheduler(
   const now = options.now ? options.now() : new Date();
   const nowIso = now.toISOString();
 
+  // Kill switch (Phase 11): read the paused workspaces FIRST, before
+  // any claim — a paused workspace is skipped in full below.
+  const pausedWorkspaces = await store.listPausedWorkspaceIds();
+  const paused = new Set(pausedWorkspaces);
+
   const due = await store.listDue(nowIso);
   const report: SchedulerReport = {
     ranAt: nowIso,
@@ -130,6 +149,7 @@ export async function runScheduler(
     published: 0,
     failed: 0,
     skipped: 0,
+    pausedWorkspaces,
     targets: [],
   };
 
@@ -142,6 +162,17 @@ export async function runScheduler(
       attempts: 0,
     };
     report.targets.push(entry);
+
+    if (paused.has(target.workspaceId)) {
+      // Kill switch ON for this workspace: skip the whole workspace.
+      // No claim, no provider call, no status change — the target
+      // stays pending and the post stays scheduled, so it publishes
+      // on the next run after the switch is turned off.
+      entry.outcome = "skipped";
+      entry.error = "workspace publishing paused";
+      report.skipped += 1;
+      continue;
+    }
 
     const provider = providers.get(target.platform);
     if (!provider) {

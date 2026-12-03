@@ -12,6 +12,8 @@ export interface DemoWorkspace {
   id: string;
   name: string;
   role: "owner" | "editor" | "approver" | "viewer";
+  /** Phase 11 kill switch: true = all scheduled publishing paused. */
+  publishingPaused?: boolean;
 }
 
 export interface DemoMember {

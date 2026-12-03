@@ -14,6 +14,7 @@ import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Po
 import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { EmptyState } from "../components/ui";
+import { PausedBanner } from "../components/PausedBanner";
 import { AiStudioSection } from "../components/AiStudio";
 import { PlannerSection } from "../components/Planner";
 import type { PageId } from "../lib/pages";
@@ -258,6 +259,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
 
   return (
     <div className="space-y-6">
+      <PausedBanner onNavigate={onNavigate} />
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.composer.title}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">{strings.composer.subtitle}</p>

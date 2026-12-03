@@ -77,12 +77,16 @@ class Harness {
     const targets = this.targets;
     const posts = this.posts;
     return {
+      async listPausedWorkspaceIds(): Promise<string[]> {
+        return [];
+      },
       async listDue(): Promise<DueTarget[]> {
         return [...targets.values()]
           .filter((t) => t.status === "pending" && posts.get(t.postId)?.status === "scheduled")
           .map((t) => ({
             targetId: t.targetId,
             postId: t.postId,
+            workspaceId: "ws_1",
             platform: t.platform,
             accountId: t.accountId,
             body: t.body,
@@ -193,6 +197,10 @@ class Harness {
           : [],
       );
     }
+    // Kill switch (Phase 11): nothing paused in this harness.
+    if (input.includes("/rest/v1/workspaces?")) {
+      return stubResponse(200, []);
+    }
     if (input.includes("/rest/v1/posts?select=")) {
       return stubResponse(
         200,
@@ -202,6 +210,7 @@ class Harness {
             const t = [...this.targets.values()].find((x) => x.postId === id);
             return {
               id,
+              workspace_id: "ws_1",
               body: t?.body ?? "",
               media: t?.media ?? [],
               scheduled_at: t?.scheduledAt ?? "2026-11-30T00:00:00.000Z",
