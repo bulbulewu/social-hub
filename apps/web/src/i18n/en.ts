@@ -982,6 +982,19 @@ export const en: Strings = {
     networkError: "Cannot reach the internet — check your connection.",
     genericError: "No answer from the AI — try again.",
     demoResult: "Demo text — not real Gemini",
+    // Phase 11: translation
+    translateTitle: "Translate caption",
+    translateHint:
+      "Translate the caption into another language — hashtags and names stay the same. The translation appears separately; your original text is never changed.",
+    translateLanguage: "Translate to",
+    translate: "Translate",
+    translating: "Translating…",
+    translateEmpty: "Write a caption first to translate it.",
+    translateNoKey:
+      "Translation needs your free Gemini key — the app has no offline translation engine. Add your key in Settings.",
+    translationResult: "Translation",
+    useTranslation: "Use translation in post",
+    discardTranslation: "Discard",
   },
   planner: {
     title: "30-day Content Planner",
