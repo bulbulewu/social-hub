@@ -12,7 +12,14 @@
 // The run log is the second backstop for DMs: hasDmForComment() only
 // counts runs whose result starts with "dm_sent" — a failed send is
 // NOT treated as sent, so a redelivery can retry.
-import type { AutomationRule, AutomationRun, IncomingComment, InboxProvider } from "@social-hub/core";
+import type {
+  AutoReplyLogEntry,
+  AutoReplySettings,
+  AutomationRule,
+  AutomationRun,
+  IncomingComment,
+  InboxProvider,
+} from "@social-hub/core";
 import type { InboxStore } from "./inboxWorker";
 
 interface MessageRow {
@@ -40,6 +47,8 @@ interface RuleRow {
   actions: AutomationRule["actions"];
   enabled: boolean;
   daily_cap: number | null;
+  auto_reply_mode: string | null;
+  ai_reply: boolean | null;
 }
 
 interface RunRow {
@@ -131,7 +140,45 @@ export class SupabaseInboxStore implements InboxStore {
       actions: Array.isArray(r.actions) ? r.actions : [],
       enabled: r.enabled,
       dailyCap: r.daily_cap ?? undefined,
+      // Pre-Phase 11 rows have no mode (null) — the engine treats
+      // them as legacy live rules (migration 0014 backfills 'live').
+      autoReplyMode:
+        r.auto_reply_mode === "test" || r.auto_reply_mode === "live"
+          ? r.auto_reply_mode
+          : undefined,
+      aiReply: r.ai_reply ?? undefined,
     }));
+  }
+
+  /** Phase 11 — the workspace live auto-reply opt-in (default off). */
+  async getAutoReplySettings(workspaceId: string): Promise<AutoReplySettings> {
+    const rows = await this.rest<{ live_auto_replies_enabled: boolean; live_auto_replies_confirmed_at: string | null }[]>(
+      `workspaces?select=live_auto_replies_enabled,live_auto_replies_confirmed_at&id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+    );
+    const row = rows[0];
+    return {
+      liveEnabled: row?.live_auto_replies_enabled ?? false,
+      liveConfirmedAt: row?.live_auto_replies_confirmed_at ?? null,
+    };
+  }
+
+  /** Phase 11 — write one auto-reply log row (migration 0014). */
+  async logAutoReply(entry: Omit<AutoReplyLogEntry, "id">): Promise<void> {
+    await this.rest("auto_reply_log", {
+      method: "POST",
+      body: JSON.stringify({
+        workspace_id: entry.workspaceId,
+        rule_id: entry.ruleId,
+        trigger_ref: entry.triggerRef,
+        recipient_id: entry.recipientId,
+        recipient_name: entry.recipientName,
+        provider: entry.provider,
+        reply_text: entry.replyText,
+        mode: entry.mode,
+        status: entry.status,
+        reason: entry.reason,
+      }),
+    });
   }
 
   async listOptOuts(workspaceId: string): Promise<string[]> {

@@ -15,6 +15,7 @@ import {
   parseRss,
   processRssItems,
   DEFAULT_RSS_TEMPLATE,
+  type AutoReplyMode,
   type AutomationRule,
   type CsvParseResult,
   type RssFeedConfig,
@@ -24,6 +25,7 @@ import { DEMO_PLATFORMS, newId, type DemoPlatform, type PostMediaItem } from "..
 import { usePosts } from "../lib/posts";
 import { useSettings } from "../lib/settings";
 import { useInbox } from "../lib/inbox";
+import { useAi } from "../lib/ai";
 import { appMode } from "../lib/supabase";
 import { Card } from "../components/ui";
 
@@ -60,7 +62,7 @@ function loadSeen(): Record<string, string[]> {
 export function AutomationsPage() {
   const { strings } = useSettings();
   const { createPost, approvalRequired } = usePosts();
-  const { rules, runs, addRule, toggleRule, deleteRule } = useInbox();
+  const { rules, runs, addRule, toggleRule, deleteRule, setRuleMode } = useInbox();
   const fileRef = useRef<HTMLInputElement>(null);
 
   // -- Automation rules (Phase 8) ----------------------------------------
@@ -71,6 +73,36 @@ export function AutomationsPage() {
   const [ruleTag, setRuleTag] = useState("");
   const [ruleCap, setRuleCap] = useState(DEFAULT_DAILY_CAP);
   const [ruleMsg, setRuleMsg] = useState("");
+  // Phase 11 — auto-reply mode (test is the default) + AI-drafted text.
+  const [ruleMode, setRuleModeState] = useState<AutoReplyMode>("test");
+  const [ruleAi, setRuleAi] = useState(false);
+  const [ruleAiBusy, setRuleAiBusy] = useState(false);
+  const [ruleAiError, setRuleAiError] = useState("");
+  const { client: aiClient, hasKey } = useAi();
+
+  const draftRuleDmWithAi = async () => {
+    if (!ruleKeyword.trim()) {
+      setRuleAiError(strings.rules.fillAll);
+      return;
+    }
+    setRuleAiBusy(true);
+    setRuleAiError("");
+    try {
+      const res = await aiClient.generateText(
+        `Write a short, friendly DM reply (max 2 sentences) for a customer who commented with the keyword "${ruleKeyword.trim()}" on our ${rulePlatform || "Facebook/Instagram"} post (${ruleName.trim() || "shop link"}). Use {name} for the customer's name. Reply in the same language as the keyword. Do not promise anything we cannot do.`,
+      );
+      if (res.text) {
+        setRuleDmText(res.text);
+        setRuleAi(true);
+      } else {
+        setRuleAiError(strings.inbox.aiError);
+      }
+    } catch {
+      setRuleAiError(strings.inbox.aiError);
+    } finally {
+      setRuleAiBusy(false);
+    }
+  };
 
   const saveRule = () => {
     if (!ruleName.trim() || !ruleKeyword.trim() || !ruleDmText.trim()) {
@@ -87,9 +119,12 @@ export function AutomationsPage() {
       actions,
       enabled: true,
       dailyCap: Number.isFinite(ruleCap) && ruleCap >= 0 ? ruleCap : DEFAULT_DAILY_CAP,
+      autoReplyMode: ruleMode,
+      aiReply: ruleAi,
     });
     setRuleName("");
     setRuleTag("");
+    setRuleAi(false);
     setRuleMsg(strings.rules.saved);
   };
 
@@ -474,6 +509,40 @@ export function AutomationsPage() {
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           />
           <p className="text-xs text-slate-500 dark:text-slate-400">{strings.rules.dmTextHint}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void draftRuleDmWithAi()}
+              disabled={ruleAiBusy}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
+            >
+              {ruleAiBusy ? strings.common.loading : strings.autoReply.draftWithAi}
+            </button>
+            {!hasKey && (
+              <span className="self-center text-xs text-slate-500 dark:text-slate-400">
+                {strings.autoReply.aiNeedsKey}
+              </span>
+            )}
+          </div>
+          {ruleAiError && (
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">{ruleAiError}</p>
+          )}
+          <p className="text-xs text-slate-500 dark:text-slate-400">{strings.autoReply.aiDraftHint}</p>
+          <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+            {strings.autoReply.mode}
+            <select
+              value={ruleMode}
+              onChange={(e) => setRuleModeState(e.target.value as AutoReplyMode)}
+              aria-label={strings.autoReply.mode}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="test">{strings.autoReply.modeTest}</option>
+              <option value="live">{strings.autoReply.modeLive}</option>
+            </select>
+          </label>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {ruleMode === "test" ? strings.autoReply.modeTestHint : strings.autoReply.modeLiveHint}
+          </p>
           <input
             type="text"
             value={ruleTag}
@@ -517,8 +586,24 @@ export function AutomationsPage() {
                 <span className="min-w-0 flex-1 text-slate-700 dark:text-slate-200">
                   <strong>{r.name}</strong> — “{r.keyword}” → DM · {strings.rules.dailyCap}: {r.dailyCap ?? DEFAULT_DAILY_CAP}
                   {r.conditions.platform ? ` · ${r.conditions.platform}` : ""}
+                  {r.aiReply ? ` · ${strings.autoReply.aiReply}` : ""} ·{" "}
+                  {(r.autoReplyMode ?? "live") === "test"
+                    ? strings.autoReply.modeTest
+                    : strings.autoReply.modeLive}
                 </span>
                 <span className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void setRuleMode(r.id, (r.autoReplyMode ?? "live") === "test" ? "live" : "test")
+                    }
+                    title={strings.autoReply.setMode}
+                    className="rounded-lg border border-slate-300 px-3 py-1 text-xs dark:border-slate-600 dark:text-slate-200"
+                  >
+                    {(r.autoReplyMode ?? "live") === "test"
+                      ? strings.autoReply.modeLive
+                      : strings.autoReply.modeTest}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void toggleRule(r.id, !r.enabled)}

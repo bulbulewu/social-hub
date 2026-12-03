@@ -32,10 +32,12 @@ import {
 } from "react";
 import {
   DEFAULT_DAILY_CAP,
-  applyDecision,
-  buildRunRecord,
+  buildAutoReplyLog,
+  defaultAutoReplySettings,
   emptyRuleEngineState,
-  evaluateComment,
+  evaluateAutoReply,
+  type AutoReplyLogEntry,
+  type AutoReplyMode,
   type AutomationRule,
   type AutomationRun,
   type IncomingComment,
@@ -79,6 +81,9 @@ const RULES_KEY = "sh_inbox_rules_v1";
 const RUNS_KEY = "sh_inbox_runs_v1";
 const REPLIES_KEY = "sh_inbox_replies_v1";
 const ENGINE_KEY = "sh_inbox_engine_v1";
+// Phase 11 — auto-replies: test-mode log + live opt-in (demo storage).
+const AUTOREPLY_LOG_KEY = "sh_auto_reply_log_v1";
+const LIVE_KEY = "sh_live_auto_replies_v1";
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -163,6 +168,8 @@ function seedRules(workspaceId: string): AutomationRule[] {
       actions: [{ kind: "send_dm", text: "Hi {name}, here is the link: https://example.com/shop" }],
       enabled: true,
       dailyCap: DEFAULT_DAILY_CAP,
+      // Phase 11 — demo rules start in test mode, like new rules.
+      autoReplyMode: "test",
     },
   ];
 }
@@ -179,6 +186,17 @@ export interface InboxState {
   rules: AutomationRule[];
   runs: AutomationRun[];
   savedReplies: SavedReply[];
+  /** Phase 11 — auto-reply log: what test mode would have sent,
+   *  what live mode sent or blocked (newest last, like runs). */
+  autoReplyLog: AutoReplyLogEntry[];
+  /** Phase 11 — workspace live auto-reply opt-in. False by default;
+   *  live sends are impossible while this is false. */
+  liveAutoReplies: boolean;
+  /** Phase 11 — turn the live opt-in on/off (two-step confirm in the
+   *  UI; this only writes the confirmed choice). */
+  setLiveAutoReplies: (enabled: boolean) => Promise<void>;
+  /** Phase 11 — switch one rule between test and live mode. */
+  setRuleMode: (ruleId: string, mode: AutoReplyMode) => Promise<void>;
   reply: (threadId: string, text: string) => Promise<void>;
   assign: (threadId: string, userId: string | null) => Promise<void>;
   markDone: (threadId: string) => Promise<void>;
@@ -190,7 +208,12 @@ export interface InboxState {
   addSavedReply: (title: string, body: string) => void;
   deleteSavedReply: (id: string) => void;
   /** Demo-only: run a comment through the real rule engine (mock send). */
-  simulateComment: (body: string, senderName: string) => { dmSent: boolean; reason: string };
+  simulateComment: (body: string, senderName: string) => {
+    dmSent: boolean;
+    wouldSend: boolean;
+    reason: string;
+    replyText?: string;
+  };
   refresh: () => Promise<void>;
 }
 
@@ -224,6 +247,24 @@ interface RuleRow {
   actions: AutomationRule["actions"];
   enabled: boolean;
   daily_cap: number | null;
+  auto_reply_mode: string | null;
+  ai_reply: boolean | null;
+}
+
+/** One row of auto_reply_log (migration 0014). */
+interface AutoReplyLogRow {
+  id: string;
+  workspace_id: string;
+  rule_id: string | null;
+  trigger_ref: string;
+  recipient_id: string;
+  recipient_name: string | null;
+  provider: "facebook" | "instagram";
+  reply_text: string | null;
+  mode: "test" | "live";
+  status: "would_send" | "sent" | "blocked";
+  reason: string;
+  created_at: string;
 }
 
 interface RunRow {
@@ -282,6 +323,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [rules, setRules] = useState<AutomationRule[]>([]);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [savedReplies, setSavedReplies] = useState<SavedReply[]>([]);
+  // Phase 11 — auto-reply log + live opt-in (off by default).
+  const [autoReplyLog, setAutoReplyLog] = useState<AutoReplyLogEntry[]>([]);
+  const [liveAutoReplies, setLiveAutoRepliesState] = useState(false);
   const [engineState, setEngineState] = useState<RuleEngineState>(() =>
     read<RuleEngineState>(ENGINE_KEY, emptyRuleEngineState()),
   );
@@ -292,6 +336,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       setRules([]);
       setRuns([]);
       setSavedReplies([]);
+      setAutoReplyLog([]);
+      setLiveAutoRepliesState(false);
       return;
     }
     if (appMode === "live" && supabase) {
@@ -317,6 +363,13 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           actions: Array.isArray(r.actions) ? r.actions : [],
           enabled: r.enabled,
           dailyCap: r.daily_cap ?? undefined,
+          // Pre-Phase 11 rows have no mode — the engine treats them
+          // as legacy live rules (migration 0014 backfills 'live').
+          autoReplyMode:
+            r.auto_reply_mode === "test" || r.auto_reply_mode === "live"
+              ? r.auto_reply_mode
+              : undefined,
+          aiReply: r.ai_reply ?? undefined,
         })),
       );
       const { data: runRows } = await supabase
@@ -336,6 +389,38 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           createdAt: r.created_at,
         })),
       );
+      // Phase 11 — auto-reply log + live opt-in (migration 0014).
+      const { data: logRows } = await supabase
+        .from("auto_reply_log")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      setAutoReplyLog(
+        ((logRows ?? []) as AutoReplyLogRow[]).map((r) => ({
+          id: r.id,
+          workspaceId: r.workspace_id,
+          ruleId: r.rule_id,
+          triggerRef: r.trigger_ref,
+          recipientId: r.recipient_id,
+          recipientName: r.recipient_name ?? "",
+          provider: r.provider,
+          replyText: r.reply_text,
+          mode: r.mode,
+          status: r.status,
+          reason: r.reason as AutoReplyLogEntry["reason"],
+          createdAt: r.created_at,
+        })),
+      );
+      const { data: wsRow } = await supabase
+        .from("workspaces")
+        .select("live_auto_replies_enabled")
+        .eq("id", workspaceId)
+        .single();
+      setLiveAutoRepliesState(
+        (wsRow as { live_auto_replies_enabled?: boolean } | null)
+          ?.live_auto_replies_enabled ?? false,
+      );
       setSavedReplies(read<SavedReply[]>(REPLIES_KEY, seedReplies()));
       return;
     }
@@ -345,6 +430,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     setRules(read<AutomationRule[]>(RULES_KEY, seedRules(workspaceId)));
     setRuns(read<AutomationRun[]>(RUNS_KEY, []));
     setSavedReplies(read<SavedReply[]>(REPLIES_KEY, seedReplies()));
+    // Phase 11 — demo auto-reply log + live opt-in (localStorage).
+    setAutoReplyLog(read<AutoReplyLogEntry[]>(AUTOREPLY_LOG_KEY, []));
+    setLiveAutoRepliesState(read<boolean>(LIVE_KEY, false));
   }, [workspaceId]);
 
   useEffect(() => {
@@ -475,6 +563,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       if (!workspaceId) return;
       const rule: AutomationRule = {
         ...input,
+        // Phase 11 — a rule without an explicit mode starts in TEST
+        // mode: it only logs what would have been sent, never sends.
+        autoReplyMode: input.autoReplyMode ?? "test",
         id: appMode === "live" ? crypto.randomUUID() : newId("rule"),
         workspaceId,
       };
@@ -494,11 +585,56 @@ export function InboxProvider({ children }: { children: ReactNode }) {
           actions: rule.actions,
           enabled: rule.enabled,
           daily_cap: rule.dailyCap ?? DEFAULT_DAILY_CAP,
+          auto_reply_mode: rule.autoReplyMode,
+          ai_reply: rule.aiReply ?? false,
         });
         await refresh();
       }
     },
     [workspaceId, persistDemo, threads, runs, refresh],
+  );
+
+  // Phase 11 — switch one rule between test and live mode. Switching
+  // a rule live does NOT send anything by itself: a live send still
+  // needs the workspace opt-in (liveAutoReplies) plus the caps.
+  const setRuleMode = useCallback(
+    async (ruleId: string, mode: AutoReplyMode) => {
+      setRules((prev) => {
+        const next = prev.map((r) => (r.id === ruleId ? { ...r, autoReplyMode: mode } : r));
+        if (appMode === "demo") persistDemo(threads, next, runs);
+        return next;
+      });
+      if (appMode === "live" && supabase) {
+        await supabase
+          .from("automation_rules")
+          .update({ auto_reply_mode: mode })
+          .eq("id", ruleId);
+      }
+    },
+    [persistDemo, threads, runs],
+  );
+
+  // Phase 11 — write the confirmed live opt-in choice. The UI only
+  // calls this after the two-step enable (toggle + confirm with the
+  // warning); turning it off is immediate and safe.
+  const setLiveAutoReplies = useCallback(
+    async (enabled: boolean) => {
+      setLiveAutoRepliesState(enabled);
+      if (appMode === "demo") {
+        write(LIVE_KEY, enabled);
+        return;
+      }
+      if (appMode === "live" && supabase && workspaceId) {
+        await supabase
+          .from("workspaces")
+          .update({
+            live_auto_replies_enabled: enabled,
+            live_auto_replies_confirmed_at: enabled ? new Date().toISOString() : null,
+          })
+          .eq("id", workspaceId);
+      }
+    },
+    [workspaceId],
   );
 
   const toggleRule = useCallback(
@@ -547,7 +683,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
 
   const simulateComment = useCallback(
     (body: string, senderName: string) => {
-      if (!workspaceId) return { dmSent: false, reason: "no_workspace" };
+      if (!workspaceId) return { dmSent: false, wouldSend: false, reason: "no_workspace" };
       const now = new Date();
       const incoming: IncomingComment = {
         id: newId("cmt"),
@@ -561,14 +697,48 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         postExternalId: "demo_post_9",
         receivedAt: now.toISOString(),
       };
-      const decision = evaluateComment(incoming, rules, engineState, now);
-      const nextState: RuleEngineState = JSON.parse(JSON.stringify(engineState)) as RuleEngineState;
-      applyDecision(nextState, decision, incoming, now);
-      setEngineState(nextState);
-      const run: AutomationRun = {
-        ...buildRunRecord(decision, incoming, now),
-        id: newId("run"),
+      // Phase 11 — demo runs the auto-reply engine: a test-mode rule
+      // logs what WOULD have been sent; a live rule only "sends" a
+      // mock demo DM when the live opt-in is on. Demo never records
+      // engine state (test evaluations are free) and never sends
+      // anything to a real platform.
+      const settings = liveAutoReplies
+        ? { liveEnabled: true, liveConfirmedAt: now.toISOString() }
+        : defaultAutoReplySettings();
+      const decision = evaluateAutoReply(incoming, rules, engineState, settings, now);
+      const matchedRule = rules.find((r) => r.id === decision.ruleId);
+      const logEntry: AutoReplyLogEntry = {
+        ...buildAutoReplyLog(decision, incoming, matchedRule, now),
+        id: newId("arlog"),
+        // In demo nothing is ever really sent — even a live "send"
+        // decision is logged as would-have-sent.
+        status: decision.outcome === "no_send" ? "blocked" : "would_send",
       };
+      setAutoReplyLog((prev) => {
+        const next = [...prev, logEntry];
+        write(AUTOREPLY_LOG_KEY, next);
+        return next;
+      });
+      const run: AutomationRun = {
+        id: newId("run"),
+        ruleId: decision.ruleId ?? null,
+        workspaceId,
+        triggerRef: incoming.id,
+        action:
+          decision.outcome === "would_send"
+            ? "auto_reply_test"
+            : decision.outcome === "send"
+              ? "send_dm"
+              : "skip",
+        result:
+          decision.outcome === "would_send"
+            ? `would_send (rule ${decision.ruleId}, test mode — nothing sent): ${decision.replyText ?? ""}`
+            : decision.outcome === "send"
+              ? `demo_dm (rule ${decision.ruleId}, demo only — never sent to a real platform)`
+              : `no_dm: ${decision.reason}`,
+        createdAt: now.toISOString(),
+      };
+      const showDemoDm = decision.outcome === "would_send" || decision.outcome === "send";
       const thread: InboxThread = {
         id: `thread_${incoming.id}`,
         provider: "facebook",
@@ -577,18 +747,18 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         senderName,
         channel: "comment",
         postExternalId: "demo_post_9",
-        status: decision.outcome === "dm" ? "replied" : "new",
+        status: decision.outcome === "send" ? "replied" : "new",
         assignedTo: null,
         tags: [],
         messages: [
           { id: incoming.id, direction: "in", senderName, body, createdAt: now.toISOString() },
-          ...(decision.outcome === "dm" && decision.dmText
+          ...(showDemoDm && decision.replyText
             ? [
                 {
                   id: newId("msg"),
                   direction: "out" as const,
                   senderName: "You (demo DM)",
-                  body: decision.dmText,
+                  body: decision.replyText,
                   createdAt: now.toISOString(),
                   demo: true,
                 },
@@ -603,9 +773,14 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         return next;
       });
       setRuns((prev) => [...prev, run]);
-      return { dmSent: decision.outcome === "dm", reason: decision.reason };
+      return {
+        dmSent: decision.outcome === "send",
+        wouldSend: decision.outcome === "would_send",
+        reason: decision.reason,
+        replyText: decision.replyText,
+      };
     },
-    [workspaceId, rules, engineState, runs, persistDemo],
+    [workspaceId, rules, engineState, runs, liveAutoReplies, persistDemo],
   );
 
   const value = useMemo<InboxState>(
@@ -614,6 +789,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       rules,
       runs,
       savedReplies,
+      autoReplyLog,
+      liveAutoReplies,
+      setLiveAutoReplies,
+      setRuleMode,
       reply,
       assign,
       markDone,
@@ -632,6 +811,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       rules,
       runs,
       savedReplies,
+      autoReplyLog,
+      liveAutoReplies,
+      setLiveAutoReplies,
+      setRuleMode,
       reply,
       assign,
       markDone,

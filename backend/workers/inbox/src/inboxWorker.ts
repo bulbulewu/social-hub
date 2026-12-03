@@ -1,4 +1,4 @@
-// Inbox Worker — environment-agnostic core (Phase 8).
+// Inbox Worker — environment-agnostic core (Phase 8, Phase 11).
 //
 // Runs against any InboxStore (Supabase REST in production, an
 // in-memory store in tests) and any DmSender lookup (Meta provider
@@ -9,14 +9,24 @@
 //   1. Store it in inbox_messages (dedupe on external id — a webhook
 //      delivered twice stores one row and stops here).
 //   2. Load the workspace's enabled rules + opt-outs + recent DM
-//      history, and let the @social-hub/core rule engine decide.
-//      At most ONE DM per comment; opt-out / dedupe / daily cap /
-//      messaging window are all enforced by the engine.
-//   3. If the decision is "dm", send it through the provider adapter
-//      (idempotency key = the run id) and log the run. If the send
-//      fails, the run is logged as dm_failed — and a failed send is
-//      NOT treated as "already sent", so a later redelivery can retry.
-//   4. Log every decision that matched a rule (or opted a user out)
+//      history + the auto-reply settings (Phase 11), and let the
+//      @social-hub/core rule engine decide. At most ONE DM per
+//      comment; opt-out / dedupe / daily cap / messaging window are
+//      all enforced by the engine.
+//   3. Phase 11 — test mode is the default: a rule whose
+//      autoReplyMode is "test" never sends. The reply that WOULD have
+//      been sent is written to auto_reply_log (status "would_send")
+//      and to the run log, and the sender is never called. A "live"
+//      rule sends ONLY when the workspace opted in
+//      (live_auto_replies_enabled); without the opt-in the evaluation
+//      is logged as "blocked" (reason live_not_enabled) and nothing
+//      is sent.
+//   4. If the decision is "send", send it through the provider adapter
+//      (idempotency key = the run id) and log the run + the auto-reply
+//      log entry (status "sent"). If the send fails, both are logged
+//      as failed/blocked — and a failed send is NOT treated as
+//      "already sent", so a later redelivery can retry.
+//   5. Log every decision that matched a rule (or opted a user out)
 //      in automation_runs. Plain non-keyword comments log nothing —
 //      otherwise every comment would flood the run log.
 //
@@ -25,9 +35,14 @@
 // provider, the decision is logged as "no_sender" and nothing is sent.
 import {
   applyDecision,
+  buildAutoReplyLog,
   buildRunRecord,
+  defaultAutoReplySettings,
   emptyRuleEngineState,
+  evaluateAutoReply,
   evaluateComment,
+  type AutoReplyDecision,
+  type AutoReplyLogEntry,
   type AutomationRule,
   type AutomationRun,
   type DmDecision,
@@ -56,6 +71,13 @@ export interface InboxStore {
   logRun(run: Omit<AutomationRun, "id">): Promise<void>;
   /** Mark an inbox message replied (after a manual reply was delivered). */
   markReplied(messageId: string): Promise<void>;
+  /** Phase 11 — workspace live auto-reply opt-in. Optional: when the
+   *  store does not implement it, live is treated as NOT opted in
+   *  (defaultAutoReplySettings), so nothing can ever auto-send. */
+  getAutoReplySettings?(workspaceId: string): Promise<{ liveEnabled: boolean; liveConfirmedAt?: string | null }>;
+  /** Phase 11 — write one auto-reply log row. Optional: a store
+   *  without the auto_reply_log table simply skips the log. */
+  logAutoReply?(entry: Omit<AutoReplyLogEntry, "id">): Promise<void>;
 }
 
 export interface DmSender {
@@ -69,6 +91,8 @@ export interface DmSenderLookup {
 export interface HandleResult {
   stored: boolean;
   decision: DmDecision;
+  /** Phase 11 auto-reply decision (test log / live send / blocked). */
+  autoReply: AutoReplyDecision;
   /** True when a DM was actually sent through a provider adapter. */
   dmSent: boolean;
   dmExternalId?: string;
@@ -108,11 +132,12 @@ export async function handleIncoming(
     return {
       stored: false,
       decision: { outcome: "no_dm", reason: "dedupe" },
+      autoReply: { outcome: "no_send", reason: "dedupe" },
       dmSent: false,
     };
   }
 
-  const [rules, optedOut, recent, todayCount] = await Promise.all([
+  const [rules, optedOut, recent, todayCount, settings] = await Promise.all([
     store.listRules(comment.workspaceId),
     store.listOptOuts(comment.workspaceId),
     store.listSentDmsSince(
@@ -120,6 +145,10 @@ export async function handleIncoming(
       new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
     ),
     store.countDmsOnDay(comment.workspaceId, now.toISOString().slice(0, 10)),
+    // No settings method (old store) = not opted in: nothing live.
+    store.getAutoReplySettings
+      ? store.getAutoReplySettings(comment.workspaceId)
+      : Promise.resolve(defaultAutoReplySettings()),
   ]);
 
   // Per-comment dedupe lives in the run log (a sent DM is a run row
@@ -135,18 +164,55 @@ export async function handleIncoming(
     });
   }
 
+  // The Phase 8 decision (kept for the run log + back-compat) and the
+  // Phase 11 auto-reply decision (test log / live send / blocked).
   const decision = evaluateComment(comment, rules, state, now);
+  const autoReply = evaluateAutoReply(comment, rules, state, settings, now);
+  const matchedRule = rules.find((r) => r.id === autoReply.ruleId);
+  // The auto-reply log records every matched evaluation — what would
+  // have been sent, what was sent, and what was blocked — so the UI
+  // can show exactly what happened. No-match comments log nothing.
+  const logAutoReply = async (overrides: Partial<Omit<AutoReplyLogEntry, "id">> = {}) => {
+    if (!store.logAutoReply || !autoReply.ruleId) return;
+    await store.logAutoReply({
+      ...buildAutoReplyLog(autoReply, comment, matchedRule, now),
+      ...overrides,
+    });
+  };
   applyDecision(state, decision, comment, now);
 
   if (decision.reason === "opted_out_now") {
     await store.recordOptOut(comment.workspaceId, comment.provider, comment.senderId);
     await store.logRun(buildRunRecord(decision, comment, now));
-    return { stored: true, decision, dmSent: false };
+    await logAutoReply();
+    return { stored: true, decision, autoReply, dmSent: false };
   }
 
   // Plain non-keyword comments: nothing matched, nothing to log.
   if (decision.reason === "no_match") {
-    return { stored: true, decision, dmSent: false };
+    return { stored: true, decision, autoReply, dmSent: false };
+  }
+
+  // Phase 11 — test mode: log what WOULD have been sent, send nothing.
+  if (autoReply.outcome === "would_send") {
+    await logAutoReply();
+    await store.logRun({
+      ruleId: autoReply.ruleId ?? null,
+      workspaceId: comment.workspaceId,
+      triggerRef: comment.id,
+      action: "auto_reply_test",
+      result: `would_send (rule ${autoReply.ruleId}, test mode — nothing sent): ${autoReply.replyText ?? ""}`,
+      createdAt: now.toISOString(),
+    });
+    return { stored: true, decision, autoReply, dmSent: false };
+  }
+
+  // Phase 11 — live rule blocked (no opt-in / cap / dedupe / window):
+  // log the block in both logs, send nothing.
+  if (autoReply.outcome === "no_send") {
+    await logAutoReply();
+    await store.logRun(buildRunRecord(decision, comment, now));
+    return { stored: true, decision, autoReply, dmSent: false };
   }
 
   if (decision.outcome === "dm" && decision.ruleId && decision.dmText) {
@@ -157,7 +223,8 @@ export async function handleIncoming(
         action: "send_dm",
         result: `no_dm: no_sender for ${comment.provider} — connect a Page/IG account first`,
       });
-      return { stored: true, decision, dmSent: false, error: `no DM sender for ${comment.provider}` };
+      await logAutoReply({ status: "blocked", reason: "send_failed" });
+      return { stored: true, decision, autoReply, dmSent: false, error: `no DM sender for ${comment.provider}` };
     }
     const runId = `run_${comment.workspaceId}_${comment.id}`;
     const sent = await sender.sendDm({
@@ -168,16 +235,19 @@ export async function handleIncoming(
     });
     if (sent.ok) {
       await store.logRun(buildRunRecord(decision, comment, now));
-      return { stored: true, decision, dmSent: true, dmExternalId: sent.externalId };
+      await logAutoReply();
+      return { stored: true, decision, autoReply, dmSent: true, dmExternalId: sent.externalId };
     }
     await store.logRun({
       ...buildRunRecord(decision, comment, now),
       action: "send_dm",
       result: `dm_failed: ${sent.error?.kind ?? "unknown"}: ${sent.error?.message ?? "send failed"}`,
     });
+    await logAutoReply({ status: "blocked", reason: "send_failed" });
     return {
       stored: true,
       decision,
+      autoReply,
       dmSent: false,
       error: sent.error?.message ?? "DM send failed",
     };
@@ -185,6 +255,7 @@ export async function handleIncoming(
 
   // A rule matched but the DM was refused (dedupe / cap / window /
   // per-user limit): log it so the run log shows why nothing was sent.
+  await logAutoReply();
   await store.logRun(buildRunRecord(decision, comment, now));
-  return { stored: true, decision, dmSent: false };
+  return { stored: true, decision, autoReply, dmSent: false };
 }
