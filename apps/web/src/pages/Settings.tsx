@@ -30,6 +30,7 @@ import {
 import { TokenConnectForm } from "../components/TokenConnectForm";
 import { CustomDomainCard } from "../components/CustomDomainCard";
 import { getAppUrl } from "../lib/appUrl";
+import { ShareLinksSection } from "../components/ShareLinksSection";
 import { Card } from "../components/ui";
 import { clearUsage, loadUsageSummary, usageStorage, type UsageSummary } from "../lib/usage";
 import {
@@ -468,6 +469,9 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
+
+      {/* Phase 11: client-facing shareable dashboards (owner only). */}
+      <ShareLinksSection />
 
       <Card title={strings.branding.title} subtitle={strings.branding.subtitle}>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">

@@ -23,6 +23,8 @@ import { YouTubeCallbackPage } from "./pages/YouTubeCallback";
 import { OAuthCallbackPage } from "./pages/OAuthCallback";
 import { YOUTUBE_CALLBACK_PATH } from "./lib/youtubeConnect";
 import { OAUTH_PLATFORMS, platformCallbackPath } from "./lib/platformConnect";
+import { parseSharePath } from "./lib/shareLinks";
+import { ShareDashboardPage } from "./pages/ShareDashboard";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -64,6 +66,17 @@ function Shell() {
     );
     if (callbackPlatform) {
       return <OAuthCallbackPage platform={callbackPlatform} onNavigate={setPage} />;
+    }
+  }
+
+  // Public share route (Phase 11): /share/:token renders the
+  // read-only client dashboard with NO login and NO app chrome.
+  // This check comes before the auth gate, like the OAuth
+  // callbacks above; the page verifies the token itself.
+  if (typeof window !== "undefined") {
+    const shareToken = parseSharePath(window.location.pathname);
+    if (shareToken !== null) {
+      return <ShareDashboardPage token={shareToken} />;
     }
   }
 
