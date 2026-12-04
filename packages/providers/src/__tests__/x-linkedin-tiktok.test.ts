@@ -306,6 +306,75 @@ describe("TikTokProvider", () => {
     expect(res.error?.kind).toBe("validation");
   });
 
+  it("beginOAuth uses a real S256 PKCE challenge (never a placeholder)", () => {
+    const provider = new TikTokProvider({
+      credentials: { clientId: "tt-client-key" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    const url = provider.beginOAuth("https://example.invalid/auth/tiktok/callback", "ws_1", "real-challenge-abc");
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe("https://www.tiktok.com/v2/auth/authorize/");
+    expect(parsed.searchParams.get("client_key")).toBe("tt-client-key");
+    expect(parsed.searchParams.get("code_challenge")).toBe("real-challenge-abc");
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(parsed.searchParams.get("scope")).toBe("user.info.basic,video.upload");
+    expect(parsed.searchParams.get("state")).toBe("ws_1");
+  });
+
+  it("beginOAuth refuses a live authorize URL without a PKCE challenge", () => {
+    const provider = new TikTokProvider({
+      credentials: { clientId: "tt-client-key" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    expect(() => provider.beginOAuth("https://example.invalid/auth/tiktok/callback", "ws_1")).toThrow(
+      /PKCE code_challenge/,
+    );
+  });
+
+  it("beginOAuth returns null in demo mode (no client key)", () => {
+    const provider = new TikTokProvider({ sleep: async () => {} });
+    expect(provider.beginOAuth("https://example.invalid/auth/tiktok/callback", "ws_1", "challenge")).toBeNull();
+  });
+
+  it("refreshToken sends client_key + client_secret in the form body (NOT Basic auth) and rotates the refresh token", async () => {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("/oauth/token/")) {
+        return cannedResponse(200, {
+          access_token: "tt-access-2",
+          refresh_token: "tt-refresh-2",
+          expires_in: 86400,
+        });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new TikTokProvider({
+      http: client,
+      credentials: {
+        accessToken: "tt-access-old",
+        refreshToken: "tt-refresh-old",
+        clientId: "tt-client-key",
+        clientSecret: "tt-client-secret",
+      },
+      sleep: async () => {},
+    });
+    const res = await provider.refreshToken();
+    expect(res.ok).toBe(true);
+    const tokenReq = requests.find((r) => r.url.includes("/oauth/token/"));
+    expect(tokenReq).toBeDefined();
+    const headers = (tokenReq?.headers ?? {}) as Record<string, string>;
+    expect(headers.Authorization ?? headers.authorization ?? "").toBe("");
+    const form = new URLSearchParams((tokenReq?.body as string) ?? "");
+    expect(form.get("grant_type")).toBe("refresh_token");
+    expect(form.get("refresh_token")).toBe("tt-refresh-old");
+    expect(form.get("client_key")).toBe("tt-client-key");
+    expect(form.get("client_secret")).toBe("tt-client-secret");
+    expect(provider.currentCredentials.accessToken).toBe("tt-access-2");
+    expect(provider.currentCredentials.refreshToken).toBe("tt-refresh-2");
+  });
+
   it("demo mode defaults to inbox drafts from fixtures", async () => {
     const provider = new TikTokProvider({ sleep: async () => {} });
     expect(provider.demoMode).toBe(true);

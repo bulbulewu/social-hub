@@ -15,8 +15,9 @@ import { supabase } from "../lib/supabase";
 import {
   exchangePlatformCode,
   platformCallbackPath,
-  takeXCodeVerifier,
+  takePkceCodeVerifier,
   type OAuthPlatformId,
+  type PkcePlatformId,
 } from "../lib/platformConnect";
 import type { PageId } from "../lib/pages";
 
@@ -72,11 +73,12 @@ export function OAuthCallbackPage({
         code,
         workspaceId,
         accessToken,
-        // X requires PKCE: the verifier generated at authorize time
-        // is taken out of sessionStorage (single-use) and sent with
-        // the code so the Worker can complete the exchange.
-        ...(platform === "x"
-          ? { codeVerifier: takeXCodeVerifier(workspaceId) }
+        // X and TikTok require PKCE: the verifier generated at
+        // authorize time is taken out of sessionStorage (single-use)
+        // and sent with the code so the Worker can complete the
+        // exchange.
+        ...(platform === "x" || platform === "tiktok"
+          ? { codeVerifier: takePkceCodeVerifier(platform as PkcePlatformId, workspaceId) }
           : {}),
       });
       if (cancelled) return;
@@ -213,4 +215,8 @@ export function ThreadsCallbackPage({ onNavigate }: { onNavigate: (page: PageId)
 
 export function XCallbackPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
   return <OAuthCallbackPage platform="x" onNavigate={onNavigate} />;
+}
+
+export function TikTokCallbackPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
+  return <OAuthCallbackPage platform="tiktok" onNavigate={onNavigate} />;
 }

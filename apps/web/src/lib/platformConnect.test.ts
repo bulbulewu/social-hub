@@ -14,7 +14,9 @@ import {
   platformCallbackPath,
   platformCallbackUrl,
   platformClientId,
+  takeTikTokCodeVerifier,
   takeXCodeVerifier,
+  tiktokPkceVerifierKey,
   verifyPlatformCredentials,
   xPkceVerifierKey,
   type OAuthPlatformId,
@@ -29,6 +31,7 @@ const FAKE_ENV: Record<string, string> = {
   VITE_GOOGLE_BUSINESS_CLIENT_ID: "gbp-test-id",
   VITE_THREADS_CLIENT_ID: "threads-test-id",
   VITE_X_CLIENT_ID: "x-test-id",
+  VITE_TIKTOK_CLIENT_KEY: "tiktok-test-id",
 };
 
 const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
@@ -39,6 +42,7 @@ const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
   google_business: "https://accounts.google.com/o/oauth2/v2/auth",
   threads: "https://threads.com/oauth/authorize",
   x: "https://x.com/i/oauth2/authorize",
+  tiktok: "https://www.tiktok.com/v2/auth/authorize/",
 };
 
 /** sessionStorage is absent in the node test env — stub a Map-backed one. */
@@ -82,9 +86,9 @@ describe("platformClientId / platformAuthorizeUrl", () => {
     }
   });
 
-  // X needs a real PKCE challenge, so the sync builder returns
-  // null for it — the async builder is covered below.
-  const SYNC_PLATFORMS = OAUTH_PLATFORMS.filter((p) => p !== "x");
+  // X and TikTok need a real PKCE challenge, so the sync builder
+  // returns null for them — the async builder is covered below.
+  const SYNC_PLATFORMS = OAUTH_PLATFORMS.filter((p) => p !== "x" && p !== "tiktok");
   it.each(SYNC_PLATFORMS)(
     "builds the %s authorize URL with client id, callback and workspace state",
     (platform) => {
@@ -103,6 +107,10 @@ describe("platformClientId / platformAuthorizeUrl", () => {
 
   it("returns null for x on the sync builder (X needs the async PKCE path)", () => {
     expect(platformAuthorizeUrl("x", "ws_1", FAKE_ENV)).toBeNull();
+  });
+
+  it("returns null for tiktok on the sync builder (TikTok needs the async PKCE path)", () => {
+    expect(platformAuthorizeUrl("tiktok", "ws_1", FAKE_ENV)).toBeNull();
   });
 
   it("requests offline access for Google Business (refresh token)", () => {
@@ -157,6 +165,37 @@ describe("X PKCE authorize (platformAuthorizeUrlAsync)", () => {
     expect(takeXCodeVerifier("ws_1")).toBe(verifier);
     expect(takeXCodeVerifier("ws_1")).toBeUndefined();
     expect(store.has(xPkceVerifierKey("ws_1"))).toBe(false);
+  });
+
+  it("builds the tiktok authorize URL with the real challenge and stores the verifier", async () => {
+    const store = stubSessionStorage();
+    const url = await platformAuthorizeUrlAsync("tiktok", "ws_1", FAKE_ENV);
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(AUTHORIZE_HOSTS.tiktok);
+    expect(parsed.searchParams.get("client_key")).toBe("tiktok-test-id");
+    expect(parsed.searchParams.get("redirect_uri")).toBe(platformCallbackUrl("tiktok"));
+    expect(parsed.searchParams.get("state")).toBe("ws_1");
+    const challenge = parsed.searchParams.get("code_challenge");
+    expect(challenge).toBeTruthy();
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+    // The verifier is stored for the callback and matches the challenge.
+    const verifier = store.get(tiktokPkceVerifierKey("ws_1"));
+    expect(verifier).toBeTruthy();
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(verifier as string),
+    );
+    const expected = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    expect(challenge).toBe(expected);
+    // takeTikTokCodeVerifier is single-use: it returns the verifier
+    // once, then it is gone.
+    expect(takeTikTokCodeVerifier("ws_1")).toBe(verifier);
+    expect(takeTikTokCodeVerifier("ws_1")).toBeUndefined();
+    expect(store.has(tiktokPkceVerifierKey("ws_1"))).toBe(false);
   });
 
   it("returns null without a client id (and stores no verifier)", async () => {
@@ -227,6 +266,29 @@ describe("exchangePlatformCode", () => {
       codeVerifier: "verifier-abc-123",
     });
     expect(res).toEqual({ ok: true, displayName: "@alice" });
+    expect(JSON.parse(seenBody)).toEqual({
+      code: "good-code",
+      workspaceId: "ws_1",
+      codeVerifier: "verifier-abc-123",
+    });
+  });
+
+  it("includes the PKCE codeVerifier for tiktok (and only when given)", async () => {
+    let seenBody = "";
+    vi.stubGlobal(
+      "fetch",
+      async (_url: string, init: RequestInit) => {
+        seenBody = init.body as string;
+        return jsonResponse(200, { ok: true, accountName: "Alice" });
+      },
+    );
+    const res = await exchangePlatformCode("tiktok", {
+      code: "good-code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      codeVerifier: "verifier-abc-123",
+    });
+    expect(res).toEqual({ ok: true, displayName: "Alice" });
     expect(JSON.parse(seenBody)).toEqual({
       code: "good-code",
       workspaceId: "ws_1",

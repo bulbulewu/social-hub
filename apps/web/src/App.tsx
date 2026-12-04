@@ -29,6 +29,7 @@ import { OAUTH_PLATFORMS, platformCallbackPath } from "./lib/platformConnect";
 import { parseSharePath } from "./lib/shareLinks";
 import { ShareDashboardPage } from "./pages/ShareDashboard";
 import { PrivacyPage } from "./pages/Privacy";
+import { TermsPage } from "./pages/Terms";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -66,6 +67,7 @@ function Shell() {
     const onSpecialPath =
       path === YOUTUBE_CALLBACK_PATH ||
       path === "/privacy" ||
+      path === "/terms" ||
       OAUTH_PLATFORMS.some((p) => path === platformCallbackPath(p)) ||
       parseSharePath(path) !== null;
     if (!onSpecialPath) {
@@ -128,6 +130,16 @@ function Shell() {
     window.location.pathname === "/privacy"
   ) {
     return <PrivacyPage />;
+  }
+
+  // Public terms of service (TikTok etc. require a public terms URL
+  // before an app can connect): /terms renders with NO login and NO
+  // app chrome, like /privacy above.
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === "/terms"
+  ) {
+    return <TermsPage />;
   }
 
   // Public share route (Phase 11): /share/:token renders the

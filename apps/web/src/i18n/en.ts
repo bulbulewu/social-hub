@@ -1197,9 +1197,9 @@ export const en: Strings = {
         "Put the Client ID/Secret in a Worker secret.",
       ],
       tiktok: [
-        "Create an app in TikTok for Developers.",
-        "Request the video.upload scope — draft (inbox) mode needs no audit.",
-        "For direct posting, pass the Content Posting API audit (video.publish).",
+        "Create your own app at developers.tiktok.com — request Login Kit + the Content Posting API.",
+        "Set the redirect URI to https://social-hub-murex-psi.vercel.app/auth/tiktok/callback and request the user.info.basic + video.upload scopes (video.publish needs a passed Content Posting API audit).",
+        "Put the Client Key in Vercel (VITE_TIKTOK_CLIENT_KEY) and the Client Secret in a Worker secret (TIKTOK_CLIENT_SECRET), then connect with the button below — without the audit, videos go to your TikTok inbox as drafts.",
       ],
       pinterest: [
         "Create a Pinterest Business account, then your own app at developers.pinterest.com.",

@@ -15,6 +15,19 @@
 //     — poll the publish status.
 //   Source: { source: "PULL_FROM_URL", video_url } or FILE_UPLOAD.
 //   Creator info: POST /v2/user/info/ (display_name, open_id).
+//   Login Kit OAuth (wired live 2026-12-04, mirroring X):
+//   authorize GET https://www.tiktok.com/v2/auth/authorize/
+//     (client_key, response_type=code, scope, redirect_uri, state,
+//     code_challenge + code_challenge_method=S256 — PKCE is required
+//     for the web app; the verifier is generated in the web app and
+//     sent to the scheduler Worker with the code, like X)
+//   token POST https://open.tiktokapis.com/v2/oauth/token/ (form:
+//     client_key, client_secret, grant_type=authorization_code |
+//     refresh_token, code | refresh_token, redirect_uri,
+//     code_verifier) — the client key/secret go in the form body,
+//     NOT in a Basic-auth header (unlike X/Pinterest/Vimeo).
+//   Access tokens last 24h; the refresh response rotates the
+//   refresh token, so the caller persists the new one.
 //
 // DEFAULT MODE IS INBOX (draft): the app is honest about the audit
 // gate instead of publishing private posts the user never asked for.
@@ -54,17 +67,65 @@ export class TikTokProvider extends BaseProvider {
     return this.mode;
   }
 
-  override beginOAuth(redirectUri: string, state?: string): string | null {
+  // OAuth 2.0 Authorization Code + PKCE (TikTok Login Kit — see
+  // docs/API_NOTES.md). The caller (apps/web platformConnect)
+  // generates the code_verifier, hashes it S256 into the challenge,
+  // stores the verifier in sessionStorage, and passes the challenge
+  // here; the callback then hands the verifier to the scheduler
+  // Worker, which sends it in the token exchange — exactly like X.
+  // A live authorize URL without a real challenge can never
+  // exchange, so refusing here is safer than emitting a placeholder.
+  override beginOAuth(redirectUri: string, state?: string, codeChallenge?: string): string | null {
     const clientId = this.credentials.clientId;
     if (this.demoMode || !clientId) return null;
+    if (!codeChallenge) {
+      throw new Error("TikTok OAuth requires a PKCE code_challenge (S256) — generate one first");
+    }
     const params = new URLSearchParams({
       client_key: clientId,
       response_type: "code",
       scope: this.mode === "direct" ? "user.info.basic,video.upload,video.publish" : "user.info.basic,video.upload",
       redirect_uri: redirectUri,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
       ...(state ? { state } : {}),
     });
     return `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}`;
+  }
+
+  protected async doRefreshToken(): Promise<string> {
+    if (!this.credentials.refreshToken) {
+      throw new Error("no TikTok refresh token — reconnect needed");
+    }
+    // TikTok's token endpoint takes client_key + client_secret in
+    // the form body (Login Kit docs) — NOT HTTP Basic auth. The
+    // refresh response rotates the refresh token; the caller
+    // persists the new one.
+    const form = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: this.credentials.refreshToken,
+      client_key: this.credentials.clientId ?? "",
+      client_secret: this.credentials.clientSecret ?? "",
+    }).toString();
+    const res = await this.requestRaw(`${API_BASE}/oauth/token/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
+    });
+    const body = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+    if (body.access_token) {
+      this.credentials = {
+        ...this.credentials,
+        accessToken: body.access_token,
+        refreshToken: body.refresh_token ?? this.credentials.refreshToken,
+      };
+    }
+    // TikTok access tokens last 24h (86,400s).
+    return new Date(Date.now() + (body.expires_in ?? 86400) * 1000).toISOString();
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {

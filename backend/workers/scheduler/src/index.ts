@@ -313,8 +313,8 @@ export default {
     }
     // 10-platform OAuth callback + token verify (platformOAuth.ts).
     // POST /oauth/:platform/callback — {code, workspaceId} (+ optional
-    // public `clientId` for Pinterest/VK/X, + PKCE `codeVerifier` for
-    // X) + Bearer JWT ->
+    // public `clientId` for Pinterest/VK/X/TikTok, + PKCE `codeVerifier` for
+    // X and TikTok) + Bearer JWT ->
     // {ok:true, accountName, displayName, accountId} or {error, code}.
     // POST /oauth/:platform/verify — {workspaceId, credentials} +
     // Bearer JWT -> {ok:true, displayName, accountName, accountId} or

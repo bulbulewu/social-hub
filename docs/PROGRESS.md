@@ -2620,6 +2620,68 @@ Every AI agent working on this repo must read `AGENTS.md` first
 (10 rules + prompt structure). All user-facing text lives in i18n files.
 No API keys, tokens or passwords in code — `.env` only, never committed.
 
+## 2026-12-04 — TikTok live OAuth connect wired (PKCE) + public /terms page
+
+- TikTok OAuth connect built end-to-end, mirroring X (commit
+  pattern of ead1ac5): `packages/providers/src/tiktok.ts`
+  `beginOAuth` now takes a real S256 PKCE challenge (live authorize
+  without a challenge throws) and `doRefreshToken` POSTs
+  `https://open.tiktokapis.com/v2/oauth/token/` with `client_key` +
+  `client_secret` in the form body — NOT HTTP Basic auth (Login Kit
+  docs) — rotating both tokens (access 24h); web side
+  `apps/web/src/lib/platformConnect.ts` generalizes the PKCE
+  helpers (`pkceVerifierKey` / `takePkceCodeVerifier`, X wrappers
+  kept), adds `"tiktok"` to OAUTH_PLATFORMS / CONNECT_PLATFORMS /
+  `VITE_TIKTOK_CLIENT_KEY`, and the generic `OAuthCallback.tsx`
+  page sends `codeVerifier` for X and TikTok; scheduler
+  `platformOAuth.ts` gains the `"tiktok"` case in
+  `requireOAuthSecrets` (Worker secrets `TIKTOK_CLIENT_KEY` /
+  `TIKTOK_CLIENT_SECRET`, public key accepted from the callback
+  body), `exchangeTikTok` (form code exchange + `code_verifier`,
+  verify via `POST /v2/user/info/` with fields open_id +
+  display_name — the same call the adapter uses, refresh token
+  required), `buildProvider` (default inbox/draft mode — the
+  adapter refuses Direct Post until the app passes TikTok's audit,
+  so a connected account never publishes a private surprise post),
+  and `CONNECT_PLATFORMS` — so `buildRegistry` registers TikTok
+  accounts for due posts automatically. `index.ts` passes
+  `codeVerifier` through (already generic). TikTok app already
+  exists ("Mojar Dhamaka Social Hub", App ID 7715334475957159954,
+  Login Kit + Content Posting API, redirect
+  https://social-hub-murex-psi.vercel.app/auth/tiktok/callback);
+  keys are in `.env` as TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET /
+  VITE_TIKTOK_CLIENT_KEY (never in chat/commits). TikTok account
+  itself is @mojar_dhamaka_bd (mojar_dhamaka was taken).
+- Public /terms page added: apps/web/src/pages/Terms.tsx + App.tsx
+  /terms route before the auth gate, no login, no app chrome
+  (same pattern as /privacy). Bilingual static legal text lives in
+  the page file (exception to the i18n rule — it is a legal
+  document, not UI copy). TikTok's app form requires a public
+  terms-of-service URL:
+  https://social-hub-murex-psi.vercel.app/terms
+- App icon upscaled to 1024x1024 for the TikTok app form:
+  apps/web/public/icon-1024.png (from icon-512.png, PIL LANCZOS),
+  copy at ~/workspace/social-hub-tiktok-icon-1024.png.
+- NOT yet done (parent): scheduler Worker redeploy with the
+  TikTok secrets (deploy_workers.py scheduler spec + secrets map
+  need TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET) + Vercel env var
+  `VITE_TIKTOK_CLIENT_KEY` (Production) + redeploy (needs the
+  user's 2FA code) + the Settings OAuth connect step. Until then
+  the Connect button is disabled (no client key in the web bundle)
+  and TikTok stays demo. TikTok posting still needs the Content
+  Posting API audit for Direct Post — without it, videos go to the
+  creator's inbox as drafts.
+- Tests: provider PKCE + form-body refresh tests, web PKCE async
+  authorize / verifier / exchange tests, scheduler TikTok callback
+  (PKCE + form auth + missing-verifier 400 + refused code 502 +
+  no-refresh 400) and TikTok refresh-before-connect tests — all
+  mocked, no live TikTok call made. Providers 243 passed / 11
+  skipped, scheduler 143 passed, web 136 passed + 3 failed — the
+  3 are the known pre-existing reportSchedules.test.ts demo-mode
+  failures (uuid "ws-1"), verified failing identically on clean
+  main. Typecheck all packages pass; web build passes (PWA
+  precache 21 entries).
+
 ## 2026-12-04 — X live OAuth connect wired (PKCE)
 
 - X OAuth connect built end-to-end, mirroring Tumblr/Pinterest:

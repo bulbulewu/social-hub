@@ -1194,9 +1194,9 @@ export const bn = {
         "Client ID/Secret Worker secret-এ বসান।",
       ],
       tiktok: [
-        "TikTok for Developers-এ অ্যাপ বানান।",
-        "video.upload স্কোপ নিন — ড্রাফট (ইনবক্স) মোডে অডিট লাগে না।",
-        "সরাসরি পোস্ট চাইলে Content Posting API অডিট পাস করুন (video.publish)।",
+        "developers.tiktok.com-এ নিজের অ্যাপ বানান — Login Kit + Content Posting API চান।",
+        "Redirect URI https://social-hub-murex-psi.vercel.app/auth/tiktok/callback বসান, আর user.info.basic + video.upload স্কোপ নিন (video.publish-এর জন্য Content Posting API অডিট পাস করতে হয়)।",
+        "Client Key Vercel-এ (VITE_TIKTOK_CLIENT_KEY) আর Client Secret Worker secret-এ (TIKTOK_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন — অডিট ছাড়া ভিডিও TikTok ইনবক্সে ড্রাফট হিসেবে যাবে।",
       ],
       pinterest: [
         "Pinterest-এ Business অ্যাকাউন্ট বানিয়ে developers.pinterest.com-এ নিজের অ্যাপ বানান।",

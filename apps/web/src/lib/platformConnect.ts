@@ -1,11 +1,11 @@
-// Web-side connect helpers for the 11 Phase 10 platforms + X
-// (Telegram, Bluesky, Tumblr, Pinterest, Mastodon, VK, Vimeo,
-// Google Business, Threads, WooCommerce, X). Mirrors
+// Web-side connect helpers for the 11 Phase 10 platforms + X +
+// TikTok (Telegram, Bluesky, Tumblr, Pinterest, Mastodon, VK,
+// Vimeo, Google Business, Threads, WooCommerce, X, TikTok). Mirrors
 // lib/youtubeConnect.ts.
 //
 // Two connect shapes exist, exactly like the adapters:
 // - OAuth platforms (tumblr, pinterest, vk, vimeo, google_business,
-//   threads, x): the client ID is PUBLIC — it appears in the
+//   threads, x, tiktok): the client ID is PUBLIC — it appears in the
 //   authorize URL — so it ships as a VITE_ env var. The client
 //   SECRET never leaves the scheduler Worker; the authorization
 //   code is exchanged there and the token is stored server-side only.
@@ -14,12 +14,13 @@
 //   in Settings; it is POSTed straight to the Worker over HTTPS and
 //   is NEVER stored in the browser (no localStorage, no .env).
 //
-// X is OAuth with PKCE: the web app generates the code_verifier at
-// authorize time (generatePkcePair, below), stores it in
-// sessionStorage until the callback, and the callback page hands it
-// to the Worker with the code (field `codeVerifier`). X requires
-// PKCE even for confidential clients; the verifier never leaves
-// the browser except in that one POST to our own Worker.
+// X and TikTok are OAuth with PKCE: the web app generates the
+// code_verifier at authorize time (generatePkcePair, below), stores
+// it in sessionStorage until the callback, and the callback page
+// hands it to the Worker with the code (field `codeVerifier`). X
+// requires PKCE even for confidential clients; TikTok's Login Kit
+// requires it for the web app. The verifier never leaves the
+// browser except in that one POST to our own Worker.
 //
 // Reddit is deliberately absent: Reddit stopped accepting new public
 // Data API requests on 31 Oct 2026, so no new app can get a key and
@@ -28,6 +29,7 @@ import {
   GoogleBusinessProvider,
   PinterestProvider,
   ThreadsProvider,
+  TikTokProvider,
   TumblrProvider,
   VimeoProvider,
   VkProvider,
@@ -50,6 +52,7 @@ export const OAUTH_PLATFORMS = [
   "google_business",
   "threads",
   "x",
+  "tiktok",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -78,6 +81,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "threads",
   "woocommerce",
   "x",
+  "tiktok",
 ];
 
 /** Public client-id env var per OAuth platform (VITE_ = public, safe
@@ -91,6 +95,7 @@ export const OAUTH_CLIENT_ID_ENV: Record<OAuthPlatformId, string> = {
   google_business: "VITE_GOOGLE_BUSINESS_CLIENT_ID",
   threads: "VITE_THREADS_CLIENT_ID",
   x: "VITE_X_CLIENT_ID",
+  tiktok: "VITE_TIKTOK_CLIENT_KEY",
 };
 
 /** Redirect URI the platform sends the user back to after consent. */
@@ -140,14 +145,16 @@ function oauthProviderFor(
       return new ThreadsProvider({ credentials: { clientId }, demoMode: false });
     case "x":
       return new XProvider({ credentials: { clientId }, demoMode: false });
+    case "tiktok":
+      return new TikTokProvider({ credentials: { clientId }, demoMode: false });
   }
 }
 
 /** Authorize URL for the given workspace (the workspace id travels
  *  as ?state=, like the YouTube flow), or null when the client id is
- *  not configured (the UI then shows the setup steps). X returns
- *  null here — it needs a real PKCE challenge, so Settings must use
- *  platformAuthorizeUrlAsync for it (see below). */
+ *  not configured (the UI then shows the setup steps). X and TikTok
+ *  return null here — they need a real PKCE challenge, so Settings
+ *  must use platformAuthorizeUrlAsync for them (see below). */
 export function platformAuthorizeUrl(
   platform: OAuthPlatformId,
   workspaceId: string,
@@ -158,7 +165,7 @@ export function platformAuthorizeUrl(
 ): string | null {
   const clientId = platformClientId(platform, env);
   if (!clientId) return null;
-  if (platform === "x") return null;
+  if (platform === "x" || platform === "tiktok") return null;
   return oauthProviderFor(platform, clientId).beginOAuth(
     platformCallbackUrl(platform),
     workspaceId,
@@ -167,7 +174,8 @@ export function platformAuthorizeUrl(
 
 /** PKCE pair (RFC 7636): a 64-character verifier from the
  *  [A-Za-z0-9-._~] alphabet, and its base64url(SHA-256) S256
- *  challenge. X requires PKCE even for confidential clients. */
+ *  challenge. X requires PKCE even for confidential clients;
+ *  TikTok's Login Kit requires it for the web app. */
 export interface PkcePair {
   verifier: string;
   challenge: string;
@@ -191,11 +199,28 @@ export async function generatePkcePair(): Promise<PkcePair> {
   return { verifier, challenge };
 }
 
+/** Platforms that need the PKCE async authorize path (X, TikTok). */
+export const PKCE_PLATFORMS = ["x", "tiktok"] as const;
+export type PkcePlatformId = (typeof PKCE_PLATFORMS)[number];
+
+/** sessionStorage key for a pending PKCE verifier, per platform
+ *  and workspace. The verifier is single-use: the callback page
+ *  takes it out (takePkceCodeVerifier) and it never reaches
+ *  localStorage. */
+export function pkceVerifierKey(platform: PkcePlatformId, workspaceId: string): string {
+  return `social-hub:${platform}:pkce-verifier:${workspaceId}`;
+}
+
 /** sessionStorage key for the pending X PKCE verifier, per
- *  workspace. The verifier is single-use: the callback page takes
- *  it out (takeXCodeVerifier) and it never reaches localStorage. */
+ *  workspace. */
 export function xPkceVerifierKey(workspaceId: string): string {
-  return `social-hub:x:pkce-verifier:${workspaceId}`;
+  return pkceVerifierKey("x", workspaceId);
+}
+
+/** sessionStorage key for the pending TikTok PKCE verifier, per
+ *  workspace. */
+export function tiktokPkceVerifierKey(workspaceId: string): string {
+  return pkceVerifierKey("tiktok", workspaceId);
 }
 
 function sessionStore(): Storage | null {
@@ -206,23 +231,37 @@ function sessionStore(): Storage | null {
   }
 }
 
-/** Read + delete the stored X PKCE verifier for a workspace.
- *  Returns undefined when there is none (e.g. the connect flow was
- *  restarted) — the Worker then refuses the exchange with a clear
- *  "restart the connect flow" error instead of a cryptic X error. */
-export function takeXCodeVerifier(workspaceId: string): string | undefined {
+/** Read + delete the stored PKCE verifier for a platform +
+ *  workspace. Returns undefined when there is none (e.g. the
+ *  connect flow was restarted) — the Worker then refuses the
+ *  exchange with a clear "restart the connect flow" error instead
+ *  of a cryptic platform error. */
+export function takePkceCodeVerifier(
+  platform: PkcePlatformId,
+  workspaceId: string,
+): string | undefined {
   const store = sessionStore();
   if (!store) return undefined;
-  const key = xPkceVerifierKey(workspaceId);
+  const key = pkceVerifierKey(platform, workspaceId);
   const verifier = store.getItem(key) ?? undefined;
   if (verifier) store.removeItem(key);
   return verifier;
 }
 
-/** Async authorize URL: the PKCE path for X (generate the pair,
- *  store the verifier, build the URL with the real challenge);
- *  every other platform delegates to the sync builder. Returns null
- *  when the client id is not configured. */
+/** Read + delete the stored X PKCE verifier for a workspace. */
+export function takeXCodeVerifier(workspaceId: string): string | undefined {
+  return takePkceCodeVerifier("x", workspaceId);
+}
+
+/** Read + delete the stored TikTok PKCE verifier for a workspace. */
+export function takeTikTokCodeVerifier(workspaceId: string): string | undefined {
+  return takePkceCodeVerifier("tiktok", workspaceId);
+}
+
+/** Async authorize URL: the PKCE path for X and TikTok (generate
+ *  the pair, store the verifier, build the URL with the real
+ *  challenge); every other platform delegates to the sync builder.
+ *  Returns null when the client id is not configured. */
 export async function platformAuthorizeUrlAsync(
   platform: OAuthPlatformId,
   workspaceId: string,
@@ -233,13 +272,13 @@ export async function platformAuthorizeUrlAsync(
 ): Promise<string | null> {
   const clientId = platformClientId(platform, env);
   if (!clientId) return null;
-  if (platform !== "x") {
+  if (platform !== "x" && platform !== "tiktok") {
     return platformAuthorizeUrl(platform, workspaceId, env);
   }
   const { verifier, challenge } = await generatePkcePair();
-  sessionStore()?.setItem(xPkceVerifierKey(workspaceId), verifier);
-  return oauthProviderFor("x", clientId).beginOAuth(
-    platformCallbackUrl("x"),
+  sessionStore()?.setItem(pkceVerifierKey(platform, workspaceId), verifier);
+  return oauthProviderFor(platform, clientId).beginOAuth(
+    platformCallbackUrl(platform),
     workspaceId,
     challenge,
   );
@@ -257,9 +296,10 @@ export interface PlatformExchangeResult {
 /** POST an OAuth authorization code to the scheduler Worker (with
  *  the signed-in user's Supabase JWT). The Worker verifies the
  *  session and the workspace, exchanges the code, and stores the
- *  token — the token itself is never returned here. For X, pass the
- *  PKCE `codeVerifier` taken from sessionStorage by the callback
- *  page — without it X refuses the exchange. */
+ *  token — the token itself is never returned here. For X and
+ *  TikTok, pass the PKCE `codeVerifier` taken from sessionStorage
+ *  by the callback page — without it the platform refuses the
+ *  exchange. */
 export async function exchangePlatformCode(
   platform: OAuthPlatformId,
   input: { code: string; workspaceId: string; accessToken: string; codeVerifier?: string },

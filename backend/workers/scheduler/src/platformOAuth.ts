@@ -1,6 +1,6 @@
 // Platform OAuth — connect callbacks + token verify + stored-token
-// loading for the scheduler Worker (10 Phase 10 platforms + X,
-// wired 2026-12-04). Mirrors youtubeOAuth.ts exactly (same JWT
+// loading for the scheduler Worker (10 Phase 10 platforms + X +
+// TikTok, wired 2026-12-04). Mirrors youtubeOAuth.ts exactly (same JWT
 // verify, workspace membership check, service-role-only token
 // storage, loader/connector shape). Reddit is deliberately absent:
 // Reddit stopped accepting new public Data API requests on
@@ -8,7 +8,7 @@
 // built for it.
 //
 // Flow (OAuth platforms — tumblr, pinterest, vk, vimeo,
-// google_business, threads, x):
+// google_business, threads, x, tiktok):
 //  1. The web app opens the platform's authorize URL (provider
 //     beginOAuth) with redirect_uri =
 //     https://social-hub-murex-psi.vercel.app/auth/<platform>/callback
@@ -74,6 +74,19 @@
 //             (X API v2 OAuth 2.0 Authorization Code + PKCE —
 //             PKCE required even for confidential clients;
 //             access tokens last 2h, refresh rotates both tokens)
+//   TikTok    authorize GET https://www.tiktok.com/v2/auth/authorize/
+//             (client_key, response_type=code, scope, redirect_uri,
+//             state, code_challenge + code_challenge_method=S256)
+//             token POST https://open.tiktokapis.com/v2/oauth/token/
+//             (form: client_key, client_secret — in the BODY, not
+//             Basic auth — grant_type, code, redirect_uri,
+//             code_verifier = the PKCE verifier generated in the
+//             web app)
+//             profile POST https://open.tiktokapis.com/v2/user/info/
+//             (JSON body {fields: ["open_id", "display_name"]},
+//             Bearer access token — same call the adapter uses)
+//             (TikTok Login Kit + Content Posting API; access
+//             tokens last 24h, refresh rotates both tokens)
 //   Telegram  profile GET https://api.telegram.org/bot<token>/getMe
 //             (core.telegram.org/bots/api, Bot API 10.5)
 //   Bluesky   session POST https://bsky.social/xrpc/com.atproto.server.createSession
@@ -100,6 +113,7 @@ import {
   MastodonProvider,
   PinterestProvider,
   TelegramProvider,
+  TikTokProvider,
   TumblrProvider,
   ThreadsProvider,
   VimeoProvider,
@@ -129,6 +143,7 @@ export const OAUTH_PLATFORMS = [
   "google_business",
   "threads",
   "x",
+  "tiktok",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -157,6 +172,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "threads",
   "woocommerce",
   "x",
+  "tiktok",
 ];
 export type ConnectPlatformId = (typeof CONNECT_PLATFORMS)[number];
 
@@ -185,6 +201,8 @@ export interface PlatformOAuthEnv {
   THREADS_APP_SECRET?: string;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
+  TIKTOK_CLIENT_KEY?: string;
+  TIKTOK_CLIENT_SECRET?: string;
 }
 
 /** One stored connection, as loadPlatformTokens reads it back. */
@@ -438,9 +456,9 @@ function basicAuth(id: string, secret: string): string {
 
 // -- OAuth code exchange + account verify, per platform --------------
 
-/** Client id + secret for the platform's code exchange. The Pinterest
- *  and VK client ids are public (VITE_ vars in the web app), so a
- *  `clientId` from the callback body is accepted when the Worker
+/** Client id + secret for the platform's code exchange. The Pinterest,
+ *  VK, X and TikTok client ids are public (VITE_ vars in the web app),
+ *  so a `clientId` from the callback body is accepted when the Worker
  *  secret is not set; every other platform needs its Worker secrets. */
 function requireOAuthSecrets(
   env: PlatformOAuthEnv,
@@ -489,6 +507,16 @@ function requireOAuthSecrets(
       if (!clientId) throw missing("X_CLIENT_ID");
       if (!env.X_CLIENT_SECRET) throw missing("X_CLIENT_SECRET");
       return { clientId, clientSecret: env.X_CLIENT_SECRET };
+    }
+    case "tiktok": {
+      // The TikTok client key is public (VITE_TIKTOK_CLIENT_KEY in
+      // the web app), so a `clientId` from the callback body is
+      // accepted when the Worker secret is not set; the secret
+      // itself is Worker-only.
+      const clientId = env.TIKTOK_CLIENT_KEY ?? bodyClientId;
+      if (!clientId) throw missing("TIKTOK_CLIENT_KEY");
+      if (!env.TIKTOK_CLIENT_SECRET) throw missing("TIKTOK_CLIENT_SECRET");
+      return { clientId, clientSecret: env.TIKTOK_CLIENT_SECRET };
     }
   }
 }
@@ -947,7 +975,98 @@ async function exchangeOAuthCode(
       return exchangeThreads(clientId, clientSecret, code, redirectUri, fetchImpl);
     case "x":
       return exchangeX(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
+    case "tiktok":
+      return exchangeTikTok(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
   }
+}
+
+const TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
+const TIKTOK_USER_INFO_URL = "https://open.tiktokapis.com/v2/user/info/";
+
+async function exchangeTikTok(
+  clientKey: string,
+  clientSecret: string,
+  code: string,
+  redirectUri: string,
+  codeVerifier: string | undefined,
+  fetchImpl: FetchFn,
+): Promise<StoredConnection> {
+  // TikTok's Login Kit requires PKCE for the web app: the verifier
+  // the web app generated at authorize time must arrive with the
+  // code. Without it the exchange is refused — and a stale/empty
+  // verifier means the connect flow was restarted, so say so
+  // plainly.
+  if (!codeVerifier) {
+    throw new CallbackError(
+      400,
+      "tiktok: PKCE code_verifier missing — restart the connect flow from Settings",
+      "missing_code_verifier",
+    );
+  }
+  // Unlike X/Pinterest/Vimeo, TikTok takes client_key +
+  // client_secret in the form body — NOT in a Basic-auth header
+  // (Login Kit docs).
+  const form = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_key: clientKey,
+    client_secret: clientSecret,
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: codeVerifier,
+  });
+  const res = await fetchImpl(TIKTOK_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+  const tokens = await readTokenResponse(res, "tiktok", "the authorization code was refused");
+  if (!tokens.access_token) {
+    throw new CallbackError(502, "tiktok: the token exchange returned no access token");
+  }
+  if (!tokens.refresh_token) {
+    // A refresh token is what keeps the connection alive past 24h;
+    // without one the account would need a reconnect every day.
+    throw new CallbackError(
+      400,
+      "tiktok: no refresh token was granted — reconnect and accept the consent screen",
+    );
+  }
+  // Verify the creator with the same POST /v2/user/info/ call the
+  // adapter uses (fields open_id + display_name).
+  const meRes = await fetchImpl(TIKTOK_USER_INFO_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${tokens.access_token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ fields: ["open_id", "display_name"] }),
+  });
+  if (!meRes.ok) {
+    throw new CallbackError(
+      502,
+      `could not verify the TikTok account (TikTok API returned ${meRes.status})`,
+      "account_verify_failed",
+    );
+  }
+  const me = (await meRes.json()) as {
+    data?: { user?: { open_id?: string; display_name?: string } };
+  };
+  const user = me.data?.user;
+  if (!user?.open_id) {
+    throw new CallbackError(
+      502,
+      "could not verify the TikTok account (POST /v2/user/info/)",
+      "account_verify_failed",
+    );
+  }
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: expiresAtFrom(tokens.expires_in),
+    accountExternalId: user.open_id,
+    accountName: user.display_name ?? user.open_id,
+    extra: {},
+  };
 }
 
 const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
@@ -1037,9 +1156,9 @@ export async function handlePlatformOAuthCallback(
     code: string;
     workspaceId: string;
     authHeader: string | null;
-    /** Public client id (Pinterest/VK/X) when the Worker secret is not set. */
+    /** Public client id (Pinterest/VK/X/TikTok) when the Worker secret is not set. */
     clientId?: string;
-    /** PKCE code_verifier (X only) — generated in the web app at
+    /** PKCE code_verifier (X and TikTok) — generated in the web app at
      *  authorize time and sent with the code. */
     codeVerifier?: string;
   },
@@ -1604,6 +1723,20 @@ function buildProvider(
           expiresAt: token.expiresAt ?? undefined,
         },
       });
+    case "tiktok":
+      // Default mode is inbox (draft) — the adapter refuses Direct
+      // Post until the app passes TikTok's audit, so a connected
+      // account never publishes a private surprise post.
+      return new TikTokProvider({
+        ...live,
+        credentials: {
+          accessToken: token.accessToken ?? undefined,
+          refreshToken: token.refreshToken ?? undefined,
+          clientId: env.TIKTOK_CLIENT_KEY,
+          clientSecret: env.TIKTOK_CLIENT_SECRET,
+          expiresAt: token.expiresAt ?? undefined,
+        },
+      });
   }
   // Unreachable for a ConnectPlatformId, but TypeScript needs the
   // ending return (and a non-platform string must not build anything).
@@ -1611,7 +1744,7 @@ function buildProvider(
 }
 
 /** Persist tokens rotated by a successful refresh (Tumblr, Pinterest,
- *  Bluesky and X rotate the refresh token on every use; without this
+ *  Bluesky, X and TikTok rotate the refresh token on every use; without this
  *  the NEXT run would refresh with the stale stored token and the
  *  account would need a reconnect). Best-effort: a storage failure
  *  is logged, never fatal — the in-memory tokens still publish this

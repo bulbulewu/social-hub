@@ -31,6 +31,8 @@ const ENV: PlatformOAuthEnv = {
   THREADS_APP_SECRET: "th-secret",
   X_CLIENT_ID: "x-id",
   X_CLIENT_SECRET: "x-secret",
+  TIKTOK_CLIENT_KEY: "tt-id",
+  TIKTOK_CLIENT_SECRET: "tt-secret",
 };
 
 interface RecordedRequest {
@@ -228,6 +230,27 @@ function stubFetch(options: StubOptions = {}) {
     if (input.includes("api.x.com/2/users/me")) {
       return jsonResponse(200, {
         data: { id: "123", username: "alice", name: "Alice" },
+      });
+    }
+    // --- TikTok ---
+    if (input.includes("open.tiktokapis.com/v2/oauth/token/")) {
+      const form = new URLSearchParams(body ?? "");
+      if (form.get("grant_type") === "refresh_token") {
+        return jsonResponse(200, {
+          access_token: "tt-access-2",
+          refresh_token: "tt-refresh-2",
+          expires_in: 86400,
+        });
+      }
+      return jsonResponse(200, {
+        access_token: "tt-access",
+        ...(options.dropRefresh ? {} : { refresh_token: "tt-refresh" }),
+        expires_in: 86400,
+      });
+    }
+    if (input.includes("open.tiktokapis.com/v2/user/info/")) {
+      return jsonResponse(200, {
+        data: { user: { open_id: "tt_1", display_name: "Alice" } },
       });
     }
     // --- Telegram ---
@@ -606,6 +629,82 @@ describe("handlePlatformOAuthCallback", () => {
     const res = await handlePlatformOAuthCallback(
       ENV,
       "x",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(400);
+    expect(String(res.body.error)).toContain("refresh token");
+  });
+
+  it("tiktok: exchanges the code with PKCE + client_key/client_secret in the form body, verifies the creator and stores the tokens — never returning them", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "tiktok",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      ok: true,
+      accountName: "Alice",
+      displayName: "Alice",
+      accountId: "acc_1",
+    });
+    expect(JSON.stringify(res.body)).not.toContain("tt-refresh");
+    const exchange = requests.find((r) => r.url.includes("open.tiktokapis.com/v2/oauth/token/"));
+    expect(exchange?.method).toBe("POST");
+    // TikTok takes client_key + client_secret in the form body —
+    // NOT HTTP Basic auth (unlike X/Pinterest/Vimeo).
+    expect(exchange?.headers.Authorization).toBeUndefined();
+    const form = new URLSearchParams(exchange?.body ?? "");
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("client_key")).toBe("tt-id");
+    expect(form.get("client_secret")).toBe("tt-secret");
+    expect(form.get("code")).toBe("good-code");
+    expect(form.get("code_verifier")).toBe("verifier-abc-123");
+    expect(form.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/tiktok/callback",
+    );
+    const verify = requests.find((r) => r.url.includes("open.tiktokapis.com/v2/user/info/"));
+    expect(verify?.method).toBe("POST");
+    expect(JSON.parse(verify?.body ?? "{}")).toEqual({ fields: ["open_id", "display_name"] });
+    const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.provider).toBe("tiktok");
+    expect(stored.access_token).toBe("tt-access");
+    expect(stored.refresh_token).toBe("tt-refresh");
+    expect(stored.account_id).toBe("tt_1");
+    expect(stored.account_name).toBe("Alice");
+  });
+
+  it("tiktok: fails without a PKCE code_verifier (400, missing_code_verifier) — and stores nothing", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(ENV, "tiktok", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("missing_code_verifier");
+    expect(requests.some((r) => r.url.includes("open.tiktokapis.com"))).toBe(false);
+    expect(requests.some((r) => r.url.includes("/rest/v1/platform_oauth_tokens"))).toBe(false);
+  });
+
+  it("tiktok: fails when TikTok refuses the code (502) — and stores nothing", async () => {
+    const { fetchImpl, requests } = stubFetch({
+      fail: { match: "open.tiktokapis.com/v2/oauth/token/", status: 400, body: { error: "invalid_grant" } },
+    });
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "tiktok",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(502);
+    expect(requests.some((r) => r.url.includes("/rest/v1/platform_oauth_tokens"))).toBe(false);
+  });
+
+  it("tiktok: fails when TikTok returns no refresh token (400)", async () => {
+    const { fetchImpl } = stubFetch({ dropRefresh: true });
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "tiktok",
       { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
       fetchImpl,
     );
@@ -1020,6 +1119,35 @@ describe("connectPlatformProvider", () => {
     expect(provider?.currentCredentials.refreshToken).toBe("x-refresh-2");
   });
 
+  it("tiktok: refreshes an expired token with client_key/client_secret in the form body, rotates both tokens, and connects", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+    const provider = await connectPlatformProvider(
+      ENV,
+      "tiktok",
+      storedToken("tiktok", {
+        accessToken: "tt-access-old",
+        refreshToken: "tt-refresh-old",
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      }),
+    );
+    expect(provider).not.toBeNull();
+    expect(provider?.id).toBe("tiktok");
+    const refresh = requests.find((r) => r.url.includes("open.tiktokapis.com/v2/oauth/token/"));
+    expect(refresh).toBeDefined();
+    // No Basic auth — TikTok takes the key/secret in the form body.
+    expect(refresh?.headers.Authorization).toBeUndefined();
+    const form = new URLSearchParams(refresh?.body ?? "");
+    expect(form.get("grant_type")).toBe("refresh_token");
+    expect(form.get("refresh_token")).toBe("tt-refresh-old");
+    expect(form.get("client_key")).toBe("tt-id");
+    expect(form.get("client_secret")).toBe("tt-secret");
+    // The rotated tokens are persisted (the connect path verifies the
+    // new access token against /v2/user/info/ first).
+    expect(provider?.currentCredentials.accessToken).toBe("tt-access-2");
+    expect(provider?.currentCredentials.refreshToken).toBe("tt-refresh-2");
+  });
+
   it("mastodon: connects directly with the stored token (no expiry, no refresh)", async () => {
     const { fetchImpl, requests } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -1038,7 +1166,7 @@ describe("connectPlatformProvider", () => {
   });
 
   it("covers every platform in CONNECT_PLATFORMS (no reddit)", async () => {
-    expect(CONNECT_PLATFORMS).toHaveLength(11);
+    expect(CONNECT_PLATFORMS).toHaveLength(12);
     expect(CONNECT_PLATFORMS).not.toContain("reddit");
     const { fetchImpl } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -1078,6 +1206,14 @@ describe("connectPlatformProvider", () => {
         token: storedToken("x", {
           accessToken: "x-access",
           refreshToken: "x-refresh",
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+      },
+      {
+        platform: "tiktok",
+        token: storedToken("tiktok", {
+          accessToken: "tt-access",
+          refreshToken: "tt-refresh",
           expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         }),
       },
