@@ -2791,3 +2791,53 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   request is under review (up to 5 business days). After approval,
   regenerate the token WITH upload scope and re-enter it in
   Settings; until then Vimeo uploads are refused.
+
+## 2026-12-04 — v0.2.1 desktop updater fix (published release)
+
+- v0.2.1 (commit 6aee5f5, tag v0.2.1): the v0.2.0 desktop release had
+  no updater artifacts and was a draft, so the Tauri updater endpoint
+  (releases/latest/download/latest.json) 404'd. Fix:
+  `apps/desktop/src-tauri/tauri.conf.json` bundle now has
+  `"createUpdaterArtifacts": true` (plugins.updater untouched), and
+  `.github/workflows/release-desktop.yml` now has
+  `releaseDraft: false` (tagName dispatch fallback untouched).
+  Version bumped 0.2.0 → 0.2.1 in root package.json,
+  apps/web/package.json, tauri.conf.json, apps/web/src/index.ts
+  APP_VERSION, apps/extension/package.json, release/version.json +
+  release/changelog.json (new v0.2.1 entry, no download URLs), and the
+  synced copies apps/web/public/release/version.json +
+  changelog.json (the web app serves these as /release/version.json).
+- Verification before push: web typecheck pass, web build pass,
+  update-client tests 21/21 pass.
+- Release Desktop run 47373968504 (tag push v0.2.1) green in 14m19s —
+  all three matrix jobs success (Linux, macOS, Windows). Release
+  "Social Hub v0.2.1" is PUBLISHED (not draft):
+  latest.json + Social.Hub_0.2.1_aarch64.dmg,
+  Social.Hub_0.2.1_amd64.AppImage (+ .sig), .deb (+ .sig),
+  _x64-setup.exe (+ .sig), _x64_en-US.msi (+ .sig).
+  https://github.com/bulbulewu/social-hub/releases/latest/download/latest.json
+  resolves (302 → 200) and latest.json v0.2.1 covers
+  windows-x86_64 (+ -msi, -nsis) and linux-x86_64 (+ -appimage, -deb),
+  each with a signature.
+- GAP — macOS has NO latest.json entry: bundle targets are only
+  ["msi","nsis","dmg","appimage","deb"], and a .dmg is not a Tauri
+  updater artifact, so no darwin platform was generated (no .dmg.sig
+  either). The .dmg is on the release for manual download, but macOS
+  in-app updates will not work. Likely fix: add "app" to bundle
+  targets so a signed .app.tar.gz is produced — NOT done in v0.2.1,
+  needs a decision + a v0.2.2.
+- Android: the v0.2.1 tag also triggered Release Android run
+  47373968456 — SUCCESS, signed release APK built. BUT the APK
+  (app-release.apk) went to a SEPARATE DRAFT release (id 469409294,
+  name "v0.2.1", tag v0.2.1, draft=true), not to the published
+  "Social Hub v0.2.1" release — release-android.yml uses
+  `draft: true`, and it created its draft before the desktop run
+  published its own release for the same tag. The AAB is kept as
+  workflow artifact social-hub-v0.2.1-aab. The APK needs moving onto
+  the published release (or the Android workflow changing to
+  draft:false / upload into the existing release) — NOT done here.
+- Known remaining version drift (not touched in v0.2.1): Cargo.toml,
+  apps/desktop/package.json + src/index.ts DESKTOP_CONFIG.version,
+  apps/android/package.json, apps/extension version constants
+  (src/index.ts, wxt.config.ts, background.ts, sidepanel/main.tsx),
+  packages/*/package.json and backend workers still say 0.2.0.
