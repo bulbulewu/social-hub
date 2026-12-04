@@ -2841,3 +2841,54 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   apps/android/package.json, apps/extension version constants
   (src/index.ts, wxt.config.ts, background.ts, sidepanel/main.tsx),
   packages/*/package.json and backend workers still say 0.2.0.
+
+## 2026-12-04 — v0.2.2 macOS updater artifact fix (published release)
+
+- v0.2.2 (tag v0.2.2; version-bump content landed in commit 08fd792
+  together with the Google Search Console verification file — the
+  commit message says only "Google Search Console domain verification
+  file", do not amend it): bundle `targets` in
+  `apps/desktop/src-tauri/tauri.conf.json` now include `"app"`, so the
+  macOS build produces a signed `.app.tar.gz` (+ `.sig`) and
+  latest.json gains `darwin-aarch64` (+ `-app`) entries. The .dmg alone
+  is not a Tauri updater artifact, which is why v0.2.1 had no darwin
+  entry. Updater plugin block untouched.
+- Version synced 0.2.1/0.2.0 → 0.2.2 everywhere: all 18 package.json
+  files, APP_VERSION, DESKTOP_CONFIG.version, Cargo.toml,
+  tauri.conf.json, Android versionName 0.2.2 / versionCode 3, extension
+  version constants (src/index.ts, wxt.config.ts, background.ts,
+  sidepanel/main.tsx), API worker VERSION, release/version.json +
+  changelog.json (new v0.2.2 entry; download map added after the
+  release in commit b8d0c4c) and the synced public copies. Left
+  untouched on purpose: Tumblr User-Agent string (`SocialHub/0.2.0`)
+  + its test, update-client test fixtures (they test version
+  comparison, not the app version), and historical release entries.
+- Verification before push: web typecheck pass, web build pass (PWA
+  precache 22 entries), update-client tests 21/21 pass.
+- Release Desktop run 47378659670 (tag push v0.2.2) green in ~9m07s —
+  all three matrix jobs success. Release "Social Hub v0.2.2" is
+  PUBLISHED (not draft), 14 assets: latest.json +
+  Social.Hub_aarch64.app.tar.gz (+ .sig) + .dmg,
+  .AppImage (+ .sig), .deb (+ .sig), _x64-setup.exe (+ .sig),
+  _x64_en-US.msi (+ .sig), app-release.apk,
+  social-hub-extension-v0.2.2.zip.
+  https://github.com/bulbulewu/social-hub/releases/latest/download/latest.json
+  resolves 302 → 200 and latest.json v0.2.2 covers darwin-aarch64 (+
+  -app), windows-x86_64 (+ -msi, -nsis) and linux-x86_64 (+ -appimage,
+  -deb), each with a signature. macOS in-app updates now work.
+- Android: Release Android run 47378659674 green in ~3m51s, signed
+  release APK built (8,628,560 bytes, versionCode 3). As in v0.2.1 the
+  APK first landed in a SEPARATE DRAFT release (id 469439984, tag
+  v0.2.2) — moved onto the published release via the API (asset
+  upload, size verified) and the draft deleted. The AAB is kept as
+  workflow artifact social-hub-v0.2.2-aab. Extension zip rebuilt
+  locally (`wxt zip`, 142,098 bytes, Chrome MV3) and uploaded to the
+  published release.
+- Download map: release/version.json + changelog.json (root + public
+  copies) now point at the v0.2.2 assets; all 6 download URLs verified
+  HTTP 200 (windows .msi, macos .dmg, linux .deb, AppImage, Android
+  APK, extension zip).
+- Note: the API worker VERSION string is 0.2.2 in code but the
+  deployed Worker was NOT redeployed in this release — its /health
+  still reports 0.2.0 until the next Worker deploy. No Worker
+  redeploy was needed for this fix.
