@@ -1,7 +1,23 @@
 {
-  "latest": "0.2.0",
+  "latest": "0.2.1",
   "minSupported": "0.1.0",
   "releases": [
+    {
+      "date": "2026-12-04",
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.1 — ডেস্কটপ আপডেটার ঠিক করা হয়েছে",
+      "title_en": "Social Hub v0.2.1 — Desktop updater fix",
+      "type": "app",
+      "version": "0.2.1",
+      "what_changed_bn": "ডেস্কটপ অ্যাপের স্বয়ংক্রিয় আপডেট কাজ করছিল না — আপডেটার ফাইল তৈরি হচ্ছিল না এবং রিলিজটি ড্রাফট ছিল। এখন আপডেটার ফাইল তৈরি হয় এবং রিলিজ প্রকাশিত হয়, তাই অ্যাপ নিজে থেকে নতুন সংস্করণ জানাতে পারবে।",
+      "what_changed_en": "The desktop app's automatic updater was not working — updater artifacts were not being created and the release was a draft. Updater artifacts are now created and the release is published, so the app can notify about new versions itself.",
+      "what_to_do_bn": [
+        "অ্যাপটি খুললে আপডেটের বিজ্ঞপ্তি দেখলে আপডেট করুন।"
+      ],
+      "what_to_do_en": [
+        "Update when the app shows an update notification."
+      ]
+    },
     {
       "date": "2026-12-01",
       "severity": "optional",

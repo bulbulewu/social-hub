@@ -78,7 +78,7 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.0' }}
           releaseName: "Social Hub ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.0' }}"
           releaseBody: "See release/changelog.json for what changed and what to do."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           projectPath: apps/desktop
           args: --target ${{ matrix.target }}
