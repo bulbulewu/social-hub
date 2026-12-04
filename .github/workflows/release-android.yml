@@ -91,7 +91,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: apps/android/android/app/build/outputs/apk/release/app-release.apk
-          draft: true
+          draft: false
           body: "Android APK for Social Hub ${{ github.ref_name }}. See release/changelog.json for what changed and what to do."
 
       - name: Keep the AAB for the Play Store upload
