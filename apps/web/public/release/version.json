@@ -5,8 +5,12 @@
     {
       "date": "2026-12-04",
       "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/Social.Hub_0.2.1_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/Social.Hub_0.2.1_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/Social.Hub_0.2.1_amd64.deb",
         "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/Social.Hub_0.2.1_amd64.AppImage",
-        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/Social.Hub_0.2.1_amd64.deb"
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.1/social-hub-extension-v0.2.1.zip"
       },
       "severity": "optional",
       "title_bn": "Social Hub v0.2.1 — ডেস্কটপ আপডেটার ঠিক করা হয়েছে",
