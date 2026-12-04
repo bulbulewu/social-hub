@@ -1,0 +1,26 @@
+{
+  "version": "platform-mastodon-releases-2026-12-04",
+  "date": "2026-12-04",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "mastodon",
+  "title_bn": "Mastodon releases পরিবর্তন হয়েছে",
+  "title_en": "Mastodon releases changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: Releases · mastodon/mastodon · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on anoth (প্রভাবিত ফিচার: Mastodon পোস্ট, Mastodon মেট্রিক্স, Mastodon লিসনিং)",
+  "what_changed_en": "The official changelog page has new text: Releases · mastodon/mastodon · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on anoth (Affected features: Mastodon posting, Mastodon metrics, Mastodon listening)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "mastodon"
+  ],
+  "source_url": "https://github.com/mastodon/mastodon/releases",
+  "diff_excerpt": "Releases · mastodon/mastodon · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on anoth",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}
