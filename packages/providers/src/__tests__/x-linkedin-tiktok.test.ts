@@ -273,6 +273,11 @@ describe("TikTokProvider", () => {
   it("inbox mode (default): sends a DRAFT and reports draft: true", async () => {
     const { provider, requests } = live("inbox", false);
     await provider.connect();
+    // Creator info is fetched with GET /v2/user/info/?fields=… —
+    // the v2 endpoint is GET-only; POST returns 404 (fixed 2026-12-04).
+    const account = requests.find((r) => r.url.includes("/user/info/"));
+    expect(account?.method).toBe("GET");
+    expect(new URL(account?.url ?? "").searchParams.get("fields")).toBe("open_id,display_name");
     const res = await provider.publish(videoPost("t1"));
     expect(res.ok).toBe(true);
     expect(res.draft).toBe(true);

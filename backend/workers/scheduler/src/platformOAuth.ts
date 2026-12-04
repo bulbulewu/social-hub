@@ -82,9 +82,10 @@
 //             Basic auth — grant_type, code, redirect_uri,
 //             code_verifier = the PKCE verifier generated in the
 //             web app)
-//             profile POST https://open.tiktokapis.com/v2/user/info/
-//             (JSON body {fields: ["open_id", "display_name"]},
-//             Bearer access token — same call the adapter uses)
+//             profile GET https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name
+//             (fields as a query param, Bearer access token — same
+//             call the adapter uses; the v2 user-info endpoint is
+//             GET-only — POSTing there returns 404, fixed 2026-12-04)
 //             (TikTok Login Kit + Content Posting API; access
 //             tokens last 24h, refresh rotates both tokens)
 //   Telegram  profile GET https://api.telegram.org/bot<token>/getMe
@@ -1031,16 +1032,17 @@ async function exchangeTikTok(
       "tiktok: no refresh token was granted — reconnect and accept the consent screen",
     );
   }
-  // Verify the creator with the same POST /v2/user/info/ call the
-  // adapter uses (fields open_id + display_name).
-  const meRes = await fetchImpl(TIKTOK_USER_INFO_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${tokens.access_token}`,
-      "Content-Type": "application/json",
+  // Verify the creator with the same GET /v2/user/info/ call the
+  // adapter uses (fields open_id + display_name as a query param).
+  // The v2 user-info endpoint is GET-only — POST returns 404.
+  const meRes = await fetchImpl(
+    `${TIKTOK_USER_INFO_URL}?fields=${encodeURIComponent("open_id,display_name")}`,
+    {
+      headers: {
+        Authorization: `Bearer ${tokens.access_token}`,
+      },
     },
-    body: JSON.stringify({ fields: ["open_id", "display_name"] }),
-  });
+  );
   if (!meRes.ok) {
     throw new CallbackError(
       502,
@@ -1055,7 +1057,7 @@ async function exchangeTikTok(
   if (!user?.open_id) {
     throw new CallbackError(
       502,
-      "could not verify the TikTok account (POST /v2/user/info/)",
+      "could not verify the TikTok account (GET /v2/user/info/)",
       "account_verify_failed",
     );
   }

@@ -185,7 +185,7 @@ function linkedinRules(): FixtureRule[] {
 function tiktokRules(): FixtureRule[] {
   return [
     rule(
-      (u, m) => m === "POST" && u.includes("/v2/user/info/"),
+      (u, m) => m === "GET" && u.includes("/v2/user/info/"),
       () =>
         cannedResponse(200, { data: { user: { display_name: "Demo Creator", open_id: "demo_tiktok_user_1" } } }),
     ),

@@ -14,7 +14,9 @@
 //   POST https://open.tiktokapis.com/v2/post/publish/status/fetch/
 //     — poll the publish status.
 //   Source: { source: "PULL_FROM_URL", video_url } or FILE_UPLOAD.
-//   Creator info: POST /v2/user/info/ (display_name, open_id).
+//   Creator info: GET /v2/user/info/?fields=open_id,display_name
+//     (fields is a query param; the v2 endpoint is GET-only —
+//     POST returns 404, fixed 2026-12-04).
 //   Login Kit OAuth (wired live 2026-12-04, mirroring X):
 //   authorize GET https://www.tiktok.com/v2/auth/authorize/
 //     (client_key, response_type=code, scope, redirect_uri, state,
@@ -129,11 +131,11 @@ export class TikTokProvider extends BaseProvider {
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {
-    const { body } = await this.requestJson(`${API_BASE}/user/info/`, {
-      method: "POST",
-      headers: this.authHeaders(),
-      body: { fields: ["open_id", "display_name"] },
-    });
+    // v2 user-info is GET-only with fields as a query param.
+    const { body } = await this.requestJson(
+      `${API_BASE}/user/info/?fields=${encodeURIComponent("open_id,display_name")}`,
+      { headers: this.authHeaders() },
+    );
     const user = (body as { data?: { user?: { open_id?: string; display_name?: string } } }).data?.user;
     if (!user?.open_id) throw new Error("could not resolve the TikTok creator (user/info)");
     return { accountId: user.open_id, displayName: user.display_name ?? user.open_id };

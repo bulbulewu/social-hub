@@ -249,6 +249,12 @@ function stubFetch(options: StubOptions = {}) {
       });
     }
     if (input.includes("open.tiktokapis.com/v2/user/info/")) {
+      // TikTok's v2 user-info endpoint is GET-only with fields as a
+      // query param — like the real API, POST returns 404 here so a
+      // method regression fails the suite instead of passing silently.
+      if (method !== "GET") {
+        return jsonResponse(404, { error: { code: 404, message: "not found" } });
+      }
       return jsonResponse(200, {
         data: { user: { open_id: "tt_1", display_name: "Alice" } },
       });
@@ -667,8 +673,11 @@ describe("handlePlatformOAuthCallback", () => {
       "https://social-hub-murex-psi.vercel.app/auth/tiktok/callback",
     );
     const verify = requests.find((r) => r.url.includes("open.tiktokapis.com/v2/user/info/"));
-    expect(verify?.method).toBe("POST");
-    expect(JSON.parse(verify?.body ?? "{}")).toEqual({ fields: ["open_id", "display_name"] });
+    // TikTok's v2 user-info endpoint is GET-only with fields as a
+    // query param — POSTing there returns 404 (fixed 2026-12-04).
+    expect(verify?.method).toBe("GET");
+    expect(new URL(verify?.url ?? "").searchParams.get("fields")).toBe("open_id,display_name");
+    expect(verify?.body).toBeUndefined();
     const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
     expect(stored.provider).toBe("tiktok");
     expect(stored.access_token).toBe("tt-access");

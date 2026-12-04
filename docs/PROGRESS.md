@@ -2638,9 +2638,10 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   `requireOAuthSecrets` (Worker secrets `TIKTOK_CLIENT_KEY` /
   `TIKTOK_CLIENT_SECRET`, public key accepted from the callback
   body), `exchangeTikTok` (form code exchange + `code_verifier`,
-  verify via `POST /v2/user/info/` with fields open_id +
-  display_name — the same call the adapter uses, refresh token
-  required), `buildProvider` (default inbox/draft mode — the
+  verify via `GET /v2/user/info/?fields=open_id,display_name` —
+  the v2 user-info endpoint is GET-only with `fields` as a query
+  param (POST returned 404 and broke the connect — fixed 2026-12-04),
+  refresh token required), `buildProvider` (default inbox/draft mode — the
   adapter refuses Direct Post until the app passes TikTok's audit,
   so a connected account never publishes a private surprise post),
   and `CONNECT_PLATFORMS` — so `buildRegistry` registers TikTok
@@ -2681,6 +2682,26 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   failures (uuid "ws-1"), verified failing identically on clean
   main. Typecheck all packages pass; web build passes (PWA
   precache 21 entries).
+- TikTok connect fix (2026-12-04 18:12): the first live connect
+  attempts failed at the callback with
+  `account_verify_failed: could not verify the TikTok account
+  (TikTok API returned 404)` — TikTok's authorization itself
+  worked (fresh code, scopes user.info.basic + video.upload).
+  Root cause: the Worker (`exchangeTikTok`) and the adapter
+  (`fetchAccount`) both called `POST /v2/user/info/` with a JSON
+  body, but TikTok's v2 user-info endpoint is GET-only with
+  `fields` as a query param — POST has no route there, hence 404
+  (the v1 API on open-api.tiktok.com was POST; v2 is GET).
+  Fixed to `GET /v2/user/info/?fields=open_id,display_name` in
+  `platformOAuth.ts` + `tiktok.ts`; the scheduler mock now
+  answers 404 to non-GET user/info calls and both test suites
+  assert GET + the `fields` query param, so a method regression
+  fails instead of passing against mocks (verified: reverting
+  the two source files makes 1 test fail in each suite).
+  Also fixed the stale local `.env` VITE_TIKTOK_CLIENT_KEY (16
+  chars) to the sandbox key (18 chars, matches
+  TIKTOK_SANDBOX_CLIENT_KEY). Scheduler Worker redeployed with
+  the fix; connect retry is the parent's next step.
 
 ## 2026-12-04 — X live OAuth connect wired (PKCE)
 
