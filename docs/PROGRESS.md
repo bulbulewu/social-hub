@@ -2619,3 +2619,29 @@ size + parent `15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ` all confirmed.
 Every AI agent working on this repo must read `AGENTS.md` first
 (10 rules + prompt structure). All user-facing text lives in i18n files.
 No API keys, tokens or passwords in code — `.env` only, never committed.
+
+## 2026-12-04 — Platform live-connect: Tumblr connected; public /privacy page
+
+- Tumblr CONNECTED 2026-12-04 10:26: account mojar-dhamaka
+  (https://www.tumblr.com/mojar-dhamaka), OAuth app "Social Hub"
+  registered, scheduler Worker secrets TUMBLR_CLIENT_ID +
+  TUMBLR_CLIENT_SECRET set (deploy_workers.py scheduler spec
+  extended), Vercel env VITE_TUMBLR_CLIENT_ID (Production, Config
+  type) + redeploy Ready (DyE86vB5u8hRYuvjyu9BLWMceDya). Settings
+  shows "Tumblr Connected: মজার ধামাকা". Live platforms now 6:
+  YouTube, Mastodon, Telegram, Bluesky, Vimeo, Tumblr.
+- Public /privacy page added (commit 6477a23): apps/web/src/pages/
+  Privacy.tsx + App.tsx /privacy route before the auth gate, no
+  login, no app chrome. Bilingual static legal text lives in the
+  page file (exception to the i18n rule — it is a legal document,
+  not UI copy). Typecheck + build pass; web tests 127 passed, 3
+  failed — the 3 are the known pre-existing reportSchedules.test.ts
+  demo-mode failures (uuid "ws-1"), unchanged. Live verified:
+  https://social-hub-murex-psi.vercel.app/privacy serves the new
+  bundle (contains the policy text). Pinterest requires this URL
+  for its app form.
+- Vimeo caveat (2026-12-04 09:01): connected, but the token lacks
+  the upload scope — Vimeo disables it while the upload-access
+  request is under review (up to 5 business days). After approval,
+  regenerate the token WITH upload scope and re-enter it in
+  Settings; until then Vimeo uploads are refused.
