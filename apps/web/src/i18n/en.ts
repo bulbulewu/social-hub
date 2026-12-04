@@ -1187,9 +1187,9 @@ export const en: Strings = {
         "Put the Client ID in Vercel (VITE_YOUTUBE_CLIENT_ID) and the Client Secret in a Worker secret (YOUTUBE_CLIENT_SECRET), then connect with the button below.",
       ],
       x: [
-        "Create a project/app in the X Developer Portal (Free tier: 1,500 posts/month).",
-        "Enable OAuth 2.0 PKCE with the tweet.write + media.write scopes.",
-        "Put the Client ID in a Worker secret — more reads/volume needs a paid plan.",
+        "Create your own app at developer.x.com — choose the Web App (confidential) type (Free tier: 1,500 posts/month).",
+        "Set the callback URL to https://social-hub-murex-psi.vercel.app/auth/x/callback and request the tweet.read, tweet.write, users.read, offline.access and media.write scopes.",
+        "Put the Client ID in Vercel (VITE_X_CLIENT_ID) and the Client Secret in a Worker secret (X_CLIENT_SECRET), then connect with the button below — posts are 280 characters on free/Basic accounts.",
       ],
       linkedin: [
         "Create an app in the LinkedIn Developer Portal.",

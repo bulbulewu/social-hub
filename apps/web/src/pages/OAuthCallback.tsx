@@ -15,6 +15,7 @@ import { supabase } from "../lib/supabase";
 import {
   exchangePlatformCode,
   platformCallbackPath,
+  takeXCodeVerifier,
   type OAuthPlatformId,
 } from "../lib/platformConnect";
 import type { PageId } from "../lib/pages";
@@ -71,6 +72,12 @@ export function OAuthCallbackPage({
         code,
         workspaceId,
         accessToken,
+        // X requires PKCE: the verifier generated at authorize time
+        // is taken out of sessionStorage (single-use) and sent with
+        // the code so the Worker can complete the exchange.
+        ...(platform === "x"
+          ? { codeVerifier: takeXCodeVerifier(workspaceId) }
+          : {}),
       });
       if (cancelled) return;
       if (res.ok) {
@@ -202,4 +209,8 @@ export function GoogleBusinessCallbackPage({ onNavigate }: { onNavigate: (page: 
 
 export function ThreadsCallbackPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
   return <OAuthCallbackPage platform="threads" onNavigate={onNavigate} />;
+}
+
+export function XCallbackPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
+  return <OAuthCallbackPage platform="x" onNavigate={onNavigate} />;
 }

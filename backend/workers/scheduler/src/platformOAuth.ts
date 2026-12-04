@@ -1,13 +1,14 @@
 // Platform OAuth — connect callbacks + token verify + stored-token
-// loading for the scheduler Worker (10 Phase 10 platforms, 2026-12-02).
-// Mirrors youtubeOAuth.ts exactly (same JWT verify, workspace
-// membership check, service-role-only token storage, loader/connector
-// shape). Reddit is deliberately absent: Reddit stopped accepting new
-// public Data API requests on 2026-10-31, so no new app can get a key
-// and no connect flow is built for it.
+// loading for the scheduler Worker (10 Phase 10 platforms + X,
+// wired 2026-12-04). Mirrors youtubeOAuth.ts exactly (same JWT
+// verify, workspace membership check, service-role-only token
+// storage, loader/connector shape). Reddit is deliberately absent:
+// Reddit stopped accepting new public Data API requests on
+// 2026-10-31, so no new app can get a key and no connect flow is
+// built for it.
 //
 // Flow (OAuth platforms — tumblr, pinterest, vk, vimeo,
-// google_business, threads):
+// google_business, threads, x):
 //  1. The web app opens the platform's authorize URL (provider
 //     beginOAuth) with redirect_uri =
 //     https://social-hub-murex-psi.vercel.app/auth/<platform>/callback
@@ -65,6 +66,14 @@
 //             works per the official overview, so the v1.0 profile
 //             call keeps it; the OAuth token calls use the .com host
 //             the current docs show.)
+//   X         token POST https://api.x.com/2/oauth2/token (form,
+//             HTTP Basic client_id:client_secret for this
+//             confidential Web App client, code_verifier = the
+//             PKCE verifier generated in the web app)
+//             profile GET https://api.x.com/2/users/me
+//             (X API v2 OAuth 2.0 Authorization Code + PKCE —
+//             PKCE required even for confidential clients;
+//             access tokens last 2h, refresh rotates both tokens)
 //   Telegram  profile GET https://api.telegram.org/bot<token>/getMe
 //             (core.telegram.org/bots/api, Bot API 10.5)
 //   Bluesky   session POST https://bsky.social/xrpc/com.atproto.server.createSession
@@ -96,6 +105,7 @@ import {
   VimeoProvider,
   VkProvider,
   WooCommerceProvider,
+  XProvider,
   type BaseProvider,
 } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
@@ -118,6 +128,7 @@ export const OAUTH_PLATFORMS = [
   "vimeo",
   "google_business",
   "threads",
+  "x",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -145,6 +156,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "google_business",
   "threads",
   "woocommerce",
+  "x",
 ];
 export type ConnectPlatformId = (typeof CONNECT_PLATFORMS)[number];
 
@@ -171,6 +183,8 @@ export interface PlatformOAuthEnv {
   GOOGLE_BUSINESS_CLIENT_SECRET?: string;
   THREADS_CLIENT_ID?: string;
   THREADS_APP_SECRET?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
 }
 
 /** One stored connection, as loadPlatformTokens reads it back. */
@@ -467,6 +481,15 @@ function requireOAuthSecrets(
       if (!env.THREADS_CLIENT_ID) throw missing("THREADS_CLIENT_ID");
       if (!env.THREADS_APP_SECRET) throw missing("THREADS_APP_SECRET");
       return { clientId: env.THREADS_CLIENT_ID, clientSecret: env.THREADS_APP_SECRET };
+    case "x": {
+      // The X client id is public (VITE_X_CLIENT_ID in the web app),
+      // so a `clientId` from the callback body is accepted when the
+      // Worker secret is not set; the secret itself is Worker-only.
+      const clientId = env.X_CLIENT_ID ?? bodyClientId;
+      if (!clientId) throw missing("X_CLIENT_ID");
+      if (!env.X_CLIENT_SECRET) throw missing("X_CLIENT_SECRET");
+      return { clientId, clientSecret: env.X_CLIENT_SECRET };
+    }
   }
 }
 
@@ -907,6 +930,7 @@ async function exchangeOAuthCode(
   code: string,
   redirectUri: string,
   fetchImpl: FetchFn,
+  codeVerifier?: string,
 ): Promise<StoredConnection> {
   switch (platform) {
     case "tumblr":
@@ -921,7 +945,86 @@ async function exchangeOAuthCode(
       return exchangeGoogleBusiness(clientId, clientSecret, code, redirectUri, fetchImpl);
     case "threads":
       return exchangeThreads(clientId, clientSecret, code, redirectUri, fetchImpl);
+    case "x":
+      return exchangeX(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
   }
+}
+
+const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
+const X_ME_URL = "https://api.x.com/2/users/me";
+
+async function exchangeX(
+  clientId: string,
+  clientSecret: string,
+  code: string,
+  redirectUri: string,
+  codeVerifier: string | undefined,
+  fetchImpl: FetchFn,
+): Promise<StoredConnection> {
+  // X requires PKCE even for confidential clients: the verifier the
+  // web app generated at authorize time must arrive with the code.
+  // Without it the exchange is refused — and a stale/empty verifier
+  // means the connect flow was restarted, so say so plainly.
+  if (!codeVerifier) {
+    throw new CallbackError(
+      400,
+      "x: PKCE code_verifier missing — restart the connect flow from Settings",
+      "missing_code_verifier",
+    );
+  }
+  const form = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: codeVerifier,
+    client_id: clientId,
+  });
+  const res = await fetchImpl(X_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      // Confidential (Web App) client: HTTP Basic auth,
+      // client_id:client_secret (X OAuth 2.0 docs).
+      Authorization: basicAuth(clientId, clientSecret),
+    },
+    body: form.toString(),
+  });
+  const tokens = await readTokenResponse(res, "x", "the authorization code was refused");
+  if (!tokens.access_token) {
+    throw new CallbackError(502, "x: the token exchange returned no access token");
+  }
+  if (!tokens.refresh_token) {
+    // The adapter requests scope offline.access, so a refresh token
+    // must come back; without one the connection dies after 2 hours.
+    throw new CallbackError(
+      400,
+      "x: no refresh token was granted — reconnect and accept the consent screen",
+    );
+  }
+  const meRes = await fetchImpl(X_ME_URL, {
+    headers: { Authorization: `Bearer ${tokens.access_token}` },
+  });
+  if (!meRes.ok) {
+    throw new CallbackError(
+      502,
+      `could not verify the X account (X API returned ${meRes.status})`,
+      "account_verify_failed",
+    );
+  }
+  const me = (await meRes.json()) as {
+    data?: { id?: string; username?: string; name?: string };
+  };
+  if (!me.data?.id || !me.data.username) {
+    throw new CallbackError(502, "could not verify the X account (GET /2/users/me)", "account_verify_failed");
+  }
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: expiresAtFrom(tokens.expires_in),
+    accountExternalId: me.data.id,
+    accountName: `@${me.data.username}`,
+    extra: {},
+  };
 }
 
 /** POST /oauth/:platform/callback — exchange the code, verify the
@@ -934,8 +1037,11 @@ export async function handlePlatformOAuthCallback(
     code: string;
     workspaceId: string;
     authHeader: string | null;
-    /** Public client id (Pinterest/VK) when the Worker secret is not set. */
+    /** Public client id (Pinterest/VK/X) when the Worker secret is not set. */
     clientId?: string;
+    /** PKCE code_verifier (X only) — generated in the web app at
+     *  authorize time and sent with the code. */
+    codeVerifier?: string;
   },
   fetchImpl: FetchFn = fetch,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -960,6 +1066,7 @@ export async function handlePlatformOAuthCallback(
       code,
       platformCallbackUrl(platform),
       fetchImpl,
+      input.codeVerifier,
     );
     const { accountId } = await storeConnection(
       supabaseUrl,
@@ -1486,14 +1593,25 @@ function buildProvider(
         consumerSecret: extraString(extra, "consumerSecret"),
         productId: extraString(extra, "productId"),
       });
+    case "x":
+      return new XProvider({
+        ...live,
+        credentials: {
+          accessToken: token.accessToken ?? undefined,
+          refreshToken: token.refreshToken ?? undefined,
+          clientId: env.X_CLIENT_ID,
+          clientSecret: env.X_CLIENT_SECRET,
+          expiresAt: token.expiresAt ?? undefined,
+        },
+      });
   }
   // Unreachable for a ConnectPlatformId, but TypeScript needs the
   // ending return (and a non-platform string must not build anything).
   return null;
 }
 
-/** Persist tokens rotated by a successful refresh (Tumblr, Pinterest
- *  and Bluesky rotate the refresh token on every use; without this
+/** Persist tokens rotated by a successful refresh (Tumblr, Pinterest,
+ *  Bluesky and X rotate the refresh token on every use; without this
  *  the NEXT run would refresh with the stale stored token and the
  *  account would need a reconnect). Best-effort: a storage failure
  *  is logged, never fatal — the in-memory tokens still publish this
@@ -1552,7 +1670,8 @@ async function persistRefreshedTokens(
  *  failed. Every other platform refreshes only when its stored token
  *  is expired or expires within 5 minutes; platforms with no refresh
  *  endpoint (Mastodon, Vimeo, WooCommerce, Telegram) carry no
- *  expiry, so they connect directly. */
+ *  expiry, so they connect directly. X access tokens last 2 hours
+ *  and the refresh rotates both tokens (persisted above). */
 export async function connectPlatformProvider(
   env: PlatformOAuthEnv,
   platform: ConnectPlatformId,

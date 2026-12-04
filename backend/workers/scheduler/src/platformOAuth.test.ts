@@ -29,6 +29,8 @@ const ENV: PlatformOAuthEnv = {
   GOOGLE_BUSINESS_CLIENT_SECRET: "gbp-secret",
   THREADS_CLIENT_ID: "th-id",
   THREADS_APP_SECRET: "th-secret",
+  X_CLIENT_ID: "x-id",
+  X_CLIENT_SECRET: "x-secret",
 };
 
 interface RecordedRequest {
@@ -206,6 +208,27 @@ function stubFetch(options: StubOptions = {}) {
     }
     if (input.includes("graph.threads.com/refresh_access_token")) {
       return jsonResponse(200, { access_token: "th-long-2", expires_in: 5184000 });
+    }
+    // --- X ---
+    if (input.includes("api.x.com/2/oauth2/token")) {
+      const form = new URLSearchParams(body ?? "");
+      if (form.get("grant_type") === "refresh_token") {
+        return jsonResponse(200, {
+          access_token: "x-access-2",
+          refresh_token: "x-refresh-2",
+          expires_in: 7200,
+        });
+      }
+      return jsonResponse(200, {
+        access_token: "x-access",
+        ...(options.dropRefresh ? {} : { refresh_token: "x-refresh" }),
+        expires_in: 7200,
+      });
+    }
+    if (input.includes("api.x.com/2/users/me")) {
+      return jsonResponse(200, {
+        data: { id: "123", username: "alice", name: "Alice" },
+      });
     }
     // --- Telegram ---
     if (input.includes("api.telegram.org/bot") && input.includes("/getMe")) {
@@ -517,6 +540,77 @@ describe("handlePlatformOAuthCallback", () => {
           r.method === "PATCH",
       ),
     ).toBe(true);
+  });
+
+  it("x: exchanges the code with PKCE + Basic auth, verifies the account and stores the tokens — never returning them", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "x",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      ok: true,
+      accountName: "@alice",
+      displayName: "@alice",
+      accountId: "acc_1",
+    });
+    expect(JSON.stringify(res.body)).not.toContain("x-refresh");
+    const exchange = requests.find((r) => r.url.includes("api.x.com/2/oauth2/token"));
+    expect(exchange?.method).toBe("POST");
+    // Confidential Web App client: HTTP Basic auth, id:secret.
+    expect(exchange?.headers.Authorization).toBe(`Basic ${btoa("x-id:x-secret")}`);
+    const form = new URLSearchParams(exchange?.body ?? "");
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("code")).toBe("good-code");
+    expect(form.get("code_verifier")).toBe("verifier-abc-123");
+    expect(form.get("client_id")).toBe("x-id");
+    expect(form.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/x/callback",
+    );
+    const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.provider).toBe("x");
+    expect(stored.access_token).toBe("x-access");
+    expect(stored.refresh_token).toBe("x-refresh");
+    expect(stored.account_id).toBe("123");
+    expect(stored.account_name).toBe("@alice");
+  });
+
+  it("x: fails without a PKCE code_verifier (400, missing_code_verifier) — and stores nothing", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(ENV, "x", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("missing_code_verifier");
+    expect(requests.some((r) => r.url.includes("api.x.com"))).toBe(false);
+    expect(requests.some((r) => r.url.includes("/rest/v1/platform_oauth_tokens"))).toBe(false);
+  });
+
+  it("x: fails when X refuses the code (502) — and stores nothing", async () => {
+    const { fetchImpl, requests } = stubFetch({
+      fail: { match: "api.x.com/2/oauth2/token", status: 400, body: { error: "invalid_grant" } },
+    });
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "x",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(502);
+    expect(requests.some((r) => r.url.includes("/rest/v1/platform_oauth_tokens"))).toBe(false);
+  });
+
+  it("x: fails when X returns no refresh token (400)", async () => {
+    const { fetchImpl } = stubFetch({ dropRefresh: true });
+    const res = await handlePlatformOAuthCallback(
+      ENV,
+      "x",
+      { ...CALLBACK_INPUT, codeVerifier: "verifier-abc-123" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(400);
+    expect(String(res.body.error)).toContain("refresh token");
   });
 });
 
@@ -902,6 +996,30 @@ describe("connectPlatformProvider", () => {
     expect(requests.some((r) => r.url.includes("api.tumblr.com/v2/oauth2/token"))).toBe(false);
   });
 
+  it("x: refreshes an expired token with Basic auth, rotates both tokens, and connects", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+    const provider = await connectPlatformProvider(
+      ENV,
+      "x",
+      storedToken("x", {
+        accessToken: "x-access-old",
+        refreshToken: "x-refresh-old",
+        expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      }),
+    );
+    expect(provider).not.toBeNull();
+    expect(provider?.id).toBe("x");
+    const refresh = requests.find((r) => r.url.includes("api.x.com/2/oauth2/token"));
+    expect(refresh).toBeDefined();
+    expect(refresh?.headers.Authorization).toBe(`Basic ${btoa("x-id:x-secret")}`);
+    expect(new URLSearchParams(refresh?.body ?? "").get("grant_type")).toBe("refresh_token");
+    // The rotated tokens are persisted (the connect path verifies the
+    // new access token against /2/users/me first).
+    expect(provider?.currentCredentials.accessToken).toBe("x-access-2");
+    expect(provider?.currentCredentials.refreshToken).toBe("x-refresh-2");
+  });
+
   it("mastodon: connects directly with the stored token (no expiry, no refresh)", async () => {
     const { fetchImpl, requests } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -920,7 +1038,7 @@ describe("connectPlatformProvider", () => {
   });
 
   it("covers every platform in CONNECT_PLATFORMS (no reddit)", async () => {
-    expect(CONNECT_PLATFORMS).toHaveLength(10);
+    expect(CONNECT_PLATFORMS).toHaveLength(11);
     expect(CONNECT_PLATFORMS).not.toContain("reddit");
     const { fetchImpl } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -953,6 +1071,14 @@ describe("connectPlatformProvider", () => {
           accessToken: "ck_x",
           refreshToken: null,
           extra: { storeUrl: "https://shop.example", consumerSecret: "cs_y" },
+        }),
+      },
+      {
+        platform: "x",
+        token: storedToken("x", {
+          accessToken: "x-access",
+          refreshToken: "x-refresh",
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         }),
       },
     ];

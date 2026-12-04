@@ -224,7 +224,7 @@ export async function buildRegistry(
       );
     }
   }
-  // The 10 Phase 10 platforms — same pattern, one platform at a time.
+  // The Phase 10 platforms + X — same pattern, one platform at a time.
   for (const platform of CONNECT_PLATFORMS) {
     if (!duePlatforms.has(platform)) continue;
     await registerPlatform(env, registry, platform);
@@ -313,7 +313,8 @@ export default {
     }
     // 10-platform OAuth callback + token verify (platformOAuth.ts).
     // POST /oauth/:platform/callback — {code, workspaceId} (+ optional
-    // public `clientId` for Pinterest/VK) + Bearer JWT ->
+    // public `clientId` for Pinterest/VK/X, + PKCE `codeVerifier` for
+    // X) + Bearer JWT ->
     // {ok:true, accountName, displayName, accountId} or {error, code}.
     // POST /oauth/:platform/verify — {workspaceId, credentials} +
     // Bearer JWT -> {ok:true, displayName, accountName, accountId} or
@@ -330,10 +331,11 @@ export default {
         } catch {
           return json({ error: "invalid JSON body" }, 400, cors);
         }
-        const { code, workspaceId, clientId } = (body ?? {}) as {
+        const { code, workspaceId, clientId, codeVerifier } = (body ?? {}) as {
           code?: unknown;
           workspaceId?: unknown;
           clientId?: unknown;
+          codeVerifier?: unknown;
         };
         if (
           typeof code !== "string" ||
@@ -349,6 +351,9 @@ export default {
           authHeader: request.headers.get("Authorization"),
           ...(typeof clientId === "string" && clientId
             ? { clientId }
+            : {}),
+          ...(typeof codeVerifier === "string" && codeVerifier
+            ? { codeVerifier }
             : {}),
         });
         return json(result.body, result.status, cors);

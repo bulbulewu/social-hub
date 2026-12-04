@@ -88,6 +88,73 @@ describe("XProvider", () => {
     expect(res.ok).toBe(true);
     expect(res.externalId?.startsWith("demo_x_")).toBe(true);
   });
+
+  it("beginOAuth uses a real S256 PKCE challenge (never a placeholder)", () => {
+    const provider = new XProvider({
+      credentials: { clientId: "x-client-id" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    const url = provider.beginOAuth("https://example.invalid/auth/x/callback", "ws_1", "real-challenge-abc");
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe("https://x.com/i/oauth2/authorize");
+    expect(parsed.searchParams.get("code_challenge")).toBe("real-challenge-abc");
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(parsed.searchParams.get("client_id")).toBe("x-client-id");
+    expect(parsed.searchParams.get("state")).toBe("ws_1");
+  });
+
+  it("beginOAuth refuses a live authorize URL without a PKCE challenge", () => {
+    const provider = new XProvider({
+      credentials: { clientId: "x-client-id" },
+      demoMode: false,
+      sleep: async () => {},
+    });
+    expect(() => provider.beginOAuth("https://example.invalid/auth/x/callback", "ws_1")).toThrow(
+      /PKCE code_challenge/,
+    );
+  });
+
+  it("beginOAuth returns null in demo mode (no client id)", () => {
+    const provider = new XProvider({ sleep: async () => {} });
+    expect(provider.beginOAuth("https://example.invalid/auth/x/callback", "ws_1", "challenge")).toBeNull();
+  });
+
+  it("refreshToken authenticates a confidential client with Basic auth and rotates the refresh token", async () => {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("/2/oauth2/token")) {
+        return cannedResponse(200, {
+          access_token: "x-access-2",
+          refresh_token: "x-refresh-2",
+          expires_in: 7200,
+        });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new XProvider({
+      http: client,
+      credentials: {
+        accessToken: "x-access-old",
+        refreshToken: "x-refresh-old",
+        clientId: "x-client-id",
+        clientSecret: "x-client-secret",
+      },
+      sleep: async () => {},
+    });
+    const res = await provider.refreshToken();
+    expect(res.ok).toBe(true);
+    const tokenReq = requests.find((r) => r.url.includes("/2/oauth2/token"));
+    expect(tokenReq).toBeDefined();
+    const headers = (tokenReq?.headers ?? {}) as Record<string, string>;
+    const auth = headers.Authorization ?? headers.authorization ?? "";
+    expect(auth).toBe(`Basic ${btoa("x-client-id:x-client-secret")}`);
+    expect(new URLSearchParams((tokenReq?.body as string) ?? "").get("grant_type")).toBe(
+      "refresh_token",
+    );
+    expect(provider.currentCredentials.accessToken).toBe("x-access-2");
+    expect(provider.currentCredentials.refreshToken).toBe("x-refresh-2");
+  });
 });
 
 describe("LinkedInProvider", () => {

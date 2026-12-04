@@ -66,20 +66,22 @@ deliberately has none — no new Data API keys are possible). Web side
 only: the Worker exchange/verify endpoints are built separately, to
 this contract.
 
-- **OAuth** (Tumblr, Pinterest, VK, Vimeo, Google Business, Threads):
+- **OAuth** (Tumblr, Pinterest, VK, Vimeo, Google Business, Threads, X):
   Settings shows a Connect button (same tab) when the public client id
   is configured as a `VITE_` env var
   (`VITE_TUMBLR_CLIENT_ID`, `VITE_PINTEREST_CLIENT_ID`,
   `VITE_VK_CLIENT_ID`, `VITE_VIMEO_CLIENT_ID`,
-  `VITE_GOOGLE_BUSINESS_CLIENT_ID`, `VITE_THREADS_CLIENT_ID`; the
-  secret stays a Worker secret under the plain name). The authorize URL
-  comes from each adapter's `beginOAuth(redirectUri, workspaceId)`;
+  `VITE_GOOGLE_BUSINESS_CLIENT_ID`, `VITE_THREADS_CLIENT_ID`,
+  `VITE_X_CLIENT_ID`; the secret stays a Worker secret under the plain
+  name). The authorize URL comes from each adapter's `beginOAuth(redirectUri, workspaceId)`;
   redirect URI `https://social-hub-murex-psi.vercel.app/auth/<platform>/callback`
   (generic callback page `apps/web/src/pages/OAuthCallback.tsx`, routes
   in `App.tsx`; the Vercel catch-all rewrite already serves it).
   The page POSTs `{code, workspaceId}` + the Supabase JWT to
   `POST {SCHEDULER_WORKER_URL}/oauth/<platform>/callback`; the Worker
   answers `{ok:true, accountName}` or `{ok:false, error, code}`.
+  X additionally POSTs the PKCE `codeVerifier` (generated in the web
+  app at authorize time, kept in sessionStorage until the callback).
 - **Token verify** (Telegram, Bluesky, Mastodon, WooCommerce, Vimeo
   via a personal access token): Settings shows a credential form
   (`apps/web/src/components/TokenConnectForm.tsx`); the typed values
@@ -143,6 +145,7 @@ this contract.
 
 - Endpoints: `POST /2/tweets` (`{text, media_ids?}`), `POST /2/media/upload` (INIT / APPEND / FINALIZE), `GET /2/users/me`, `POST /2/oauth2/token` (code exchange / refresh).
 - Auth: OAuth 2.0 Authorization Code with PKCE; access tokens expire (~2h) and refresh via `offline.access`.
+- **Live connect (wired 2026-12-04):** the web app generates the PKCE pair at authorize time (`generatePkcePair` in `apps/web/src/lib/platformConnect.ts` — verifier in sessionStorage, S256 challenge in the authorize URL) and the callback page sends the verifier with the code to the scheduler Worker, which exchanges it at `POST /2/oauth2/token` with HTTP Basic auth (`client_id:client_secret`, confidential Web App client) and verifies `GET /2/users/me`. Refresh also uses Basic auth and rotates both tokens (persisted by the scheduler). Worker secrets: `X_CLIENT_ID` / `X_CLIENT_SECRET`; web env: `VITE_X_CLIENT_ID`.
 - Scopes and why: `tweet.read` (required alongside write), `tweet.write` (create posts), `users.read` (resolve the account), `offline.access` (refresh tokens), `media.write` (v2 media upload — accounts connected without it must re-authorize).
 - Limits: free tier 1,500 posts/month (50/day); reads are very limited — treat X as **limited-free**. Character limit is 280 on free/Basic accounts (25,000 on Premium/+). No native scheduling — the scheduler publishes at the due time.
 - Honest limit in this build: live media upload fetches the bytes from the media URL server-side and runs the chunked INIT/APPEND/FINALIZE flow; if the media URL is not reachable server-side, publish fails with a clear error instead of silently posting text-only.

@@ -22,7 +22,7 @@ import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
 import {
   OAUTH_PLATFORMS,
   TOKEN_PLATFORMS,
-  platformAuthorizeUrl,
+  platformAuthorizeUrlAsync,
   platformClientId,
   type OAuthPlatformId,
   type TokenPlatformId,
@@ -219,12 +219,14 @@ export function SettingsPage() {
     if (url) window.location.href = url;
   };
 
-  // Same pattern for the Phase 10 OAuth platforms: open the platform's
-  // authorize URL in this tab; the platform redirects back to
-  // /auth/<platform>/callback with ?code= + ?state= (workspace id).
-  const connectPlatform = (platform: OAuthPlatformId) => {
+  // Same pattern for the Phase 10 OAuth platforms (+ X): open the
+  // platform's authorize URL in this tab; the platform redirects
+  // back to /auth/<platform>/callback with ?code= + ?state=
+  // (workspace id). Async because X needs a PKCE pair generated at
+  // authorize time (platformAuthorizeUrlAsync).
+  const connectPlatform = async (platform: OAuthPlatformId) => {
     if (!currentWorkspace) return;
-    const url = platformAuthorizeUrl(platform, currentWorkspace.id);
+    const url = await platformAuthorizeUrlAsync(platform, currentWorkspace.id);
     if (url) window.location.href = url;
   };
 
@@ -1220,7 +1222,7 @@ export function SettingsPage() {
                       <div className="space-y-1">
                         <button
                           type="button"
-                          onClick={() => connectPlatform(oauthPlatform)}
+                          onClick={() => void connectPlatform(oauthPlatform)}
                           disabled={!oauthClientId || !currentWorkspace}
                           title={
                             !oauthClientId

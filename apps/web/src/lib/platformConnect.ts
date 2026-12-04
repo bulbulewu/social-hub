@@ -1,17 +1,25 @@
-// Web-side connect helpers for the 10 Phase 10 platforms (Telegram,
-// Bluesky, Tumblr, Pinterest, Mastodon, VK, Vimeo, Google Business,
-// Threads, WooCommerce). Mirrors lib/youtubeConnect.ts.
+// Web-side connect helpers for the 11 Phase 10 platforms + X
+// (Telegram, Bluesky, Tumblr, Pinterest, Mastodon, VK, Vimeo,
+// Google Business, Threads, WooCommerce, X). Mirrors
+// lib/youtubeConnect.ts.
 //
 // Two connect shapes exist, exactly like the adapters:
 // - OAuth platforms (tumblr, pinterest, vk, vimeo, google_business,
-//   threads): the client ID is PUBLIC — it appears in the authorize
-//   URL — so it ships as a VITE_ env var. The client SECRET never
-//   leaves the scheduler Worker; the authorization code is exchanged
-//   there and the token is stored server-side only.
+//   threads, x): the client ID is PUBLIC — it appears in the
+//   authorize URL — so it ships as a VITE_ env var. The client
+//   SECRET never leaves the scheduler Worker; the authorization
+//   code is exchanged there and the token is stored server-side only.
 // - Token platforms (telegram, bluesky, mastodon, woocommerce, and
 //   vimeo via a personal access token): the user types the credential
 //   in Settings; it is POSTed straight to the Worker over HTTPS and
 //   is NEVER stored in the browser (no localStorage, no .env).
+//
+// X is OAuth with PKCE: the web app generates the code_verifier at
+// authorize time (generatePkcePair, below), stores it in
+// sessionStorage until the callback, and the callback page hands it
+// to the Worker with the code (field `codeVerifier`). X requires
+// PKCE even for confidential clients; the verifier never leaves
+// the browser except in that one POST to our own Worker.
 //
 // Reddit is deliberately absent: Reddit stopped accepting new public
 // Data API requests on 31 Oct 2026, so no new app can get a key and
@@ -23,6 +31,7 @@ import {
   TumblrProvider,
   VimeoProvider,
   VkProvider,
+  XProvider,
 } from "@social-hub/providers";
 import type { PlatformId } from "@social-hub/providers";
 import { SCHEDULER_WORKER_URL } from "./youtubeConnect";
@@ -40,6 +49,7 @@ export const OAUTH_PLATFORMS = [
   "vimeo",
   "google_business",
   "threads",
+  "x",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -67,6 +77,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "google_business",
   "threads",
   "woocommerce",
+  "x",
 ];
 
 /** Public client-id env var per OAuth platform (VITE_ = public, safe
@@ -79,6 +90,7 @@ export const OAUTH_CLIENT_ID_ENV: Record<OAuthPlatformId, string> = {
   vimeo: "VITE_VIMEO_CLIENT_ID",
   google_business: "VITE_GOOGLE_BUSINESS_CLIENT_ID",
   threads: "VITE_THREADS_CLIENT_ID",
+  x: "VITE_X_CLIENT_ID",
 };
 
 /** Redirect URI the platform sends the user back to after consent. */
@@ -106,7 +118,7 @@ export function platformClientId(
 }
 
 type OAuthProvider = {
-  beginOAuth: (redirectUri: string, state?: string) => string | null;
+  beginOAuth: (redirectUri: string, state?: string, codeChallenge?: string) => string | null;
 };
 
 function oauthProviderFor(
@@ -126,12 +138,16 @@ function oauthProviderFor(
       return new GoogleBusinessProvider({ credentials: { clientId }, demoMode: false });
     case "threads":
       return new ThreadsProvider({ credentials: { clientId }, demoMode: false });
+    case "x":
+      return new XProvider({ credentials: { clientId }, demoMode: false });
   }
 }
 
 /** Authorize URL for the given workspace (the workspace id travels
  *  as ?state=, like the YouTube flow), or null when the client id is
- *  not configured (the UI then shows the setup steps). */
+ *  not configured (the UI then shows the setup steps). X returns
+ *  null here — it needs a real PKCE challenge, so Settings must use
+ *  platformAuthorizeUrlAsync for it (see below). */
 export function platformAuthorizeUrl(
   platform: OAuthPlatformId,
   workspaceId: string,
@@ -142,9 +158,90 @@ export function platformAuthorizeUrl(
 ): string | null {
   const clientId = platformClientId(platform, env);
   if (!clientId) return null;
+  if (platform === "x") return null;
   return oauthProviderFor(platform, clientId).beginOAuth(
     platformCallbackUrl(platform),
     workspaceId,
+  );
+}
+
+/** PKCE pair (RFC 7636): a 64-character verifier from the
+ *  [A-Za-z0-9-._~] alphabet, and its base64url(SHA-256) S256
+ *  challenge. X requires PKCE even for confidential clients. */
+export interface PkcePair {
+  verifier: string;
+  challenge: string;
+}
+
+const PKCE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+export async function generatePkcePair(): Promise<PkcePair> {
+  const cryptoObj = globalThis.crypto;
+  if (!cryptoObj?.getRandomValues || !cryptoObj.subtle) {
+    throw new Error("PKCE needs WebCrypto (crypto.getRandomValues + subtle) — unavailable here");
+  }
+  const random = new Uint8Array(64);
+  cryptoObj.getRandomValues(random);
+  const verifier = Array.from(random, (b) => PKCE_ALPHABET[b % PKCE_ALPHABET.length]).join("");
+  const digest = await cryptoObj.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+  return { verifier, challenge };
+}
+
+/** sessionStorage key for the pending X PKCE verifier, per
+ *  workspace. The verifier is single-use: the callback page takes
+ *  it out (takeXCodeVerifier) and it never reaches localStorage. */
+export function xPkceVerifierKey(workspaceId: string): string {
+  return `social-hub:x:pkce-verifier:${workspaceId}`;
+}
+
+function sessionStore(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Read + delete the stored X PKCE verifier for a workspace.
+ *  Returns undefined when there is none (e.g. the connect flow was
+ *  restarted) — the Worker then refuses the exchange with a clear
+ *  "restart the connect flow" error instead of a cryptic X error. */
+export function takeXCodeVerifier(workspaceId: string): string | undefined {
+  const store = sessionStore();
+  if (!store) return undefined;
+  const key = xPkceVerifierKey(workspaceId);
+  const verifier = store.getItem(key) ?? undefined;
+  if (verifier) store.removeItem(key);
+  return verifier;
+}
+
+/** Async authorize URL: the PKCE path for X (generate the pair,
+ *  store the verifier, build the URL with the real challenge);
+ *  every other platform delegates to the sync builder. Returns null
+ *  when the client id is not configured. */
+export async function platformAuthorizeUrlAsync(
+  platform: OAuthPlatformId,
+  workspaceId: string,
+  env: Record<string, string | undefined> = import.meta.env as Record<
+    string,
+    string | undefined
+  >,
+): Promise<string | null> {
+  const clientId = platformClientId(platform, env);
+  if (!clientId) return null;
+  if (platform !== "x") {
+    return platformAuthorizeUrl(platform, workspaceId, env);
+  }
+  const { verifier, challenge } = await generatePkcePair();
+  sessionStore()?.setItem(xPkceVerifierKey(workspaceId), verifier);
+  return oauthProviderFor("x", clientId).beginOAuth(
+    platformCallbackUrl("x"),
+    workspaceId,
+    challenge,
   );
 }
 
@@ -160,15 +257,21 @@ export interface PlatformExchangeResult {
 /** POST an OAuth authorization code to the scheduler Worker (with
  *  the signed-in user's Supabase JWT). The Worker verifies the
  *  session and the workspace, exchanges the code, and stores the
- *  token — the token itself is never returned here. */
+ *  token — the token itself is never returned here. For X, pass the
+ *  PKCE `codeVerifier` taken from sessionStorage by the callback
+ *  page — without it X refuses the exchange. */
 export async function exchangePlatformCode(
   platform: OAuthPlatformId,
-  input: { code: string; workspaceId: string; accessToken: string },
+  input: { code: string; workspaceId: string; accessToken: string; codeVerifier?: string },
 ): Promise<PlatformExchangeResult> {
   const res = await postToWorker(
     `/oauth/${platform}/callback`,
     input.accessToken,
-    { code: input.code, workspaceId: input.workspaceId },
+    {
+      code: input.code,
+      workspaceId: input.workspaceId,
+      ...(input.codeVerifier ? { codeVerifier: input.codeVerifier } : {}),
+    },
   );
   if (!res.ok) return { ok: false, error: res.error, errorCode: res.errorCode };
   return { ok: true, displayName: res.displayName };

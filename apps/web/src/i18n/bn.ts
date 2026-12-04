@@ -1184,9 +1184,9 @@ export const bn = {
         "Client ID Vercel-এ (VITE_YOUTUBE_CLIENT_ID) ও Client Secret Worker secret-এ (YOUTUBE_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন।",
       ],
       x: [
-        "X Developer Portal-এ প্রজেক্ট/অ্যাপ বানান (Free tier: মাসে ১,৫০০ পোস্ট)।",
-        "OAuth 2.0 PKCE চালু করে tweet.write + media.write স্কোপ নিন।",
-        "Client ID Worker secret-এ বসান — বেশি পড়া/ভলিউমে পেইড প্ল্যান লাগবে।",
+        "developer.x.com-এ নিজের অ্যাপ বানান — Web App (confidential) ধরন নিন (Free tier: মাসে ১,৫০০ পোস্ট)।",
+        "Callback URL https://social-hub-murex-psi.vercel.app/auth/x/callback বসান, আর tweet.read, tweet.write, users.read, offline.access ও media.write স্কোপ নিন।",
+        "Client ID Vercel-এ (VITE_X_CLIENT_ID) আর Client Secret Worker secret-এ (X_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন — ফ্রি/Basic অ্যাকাউন্টে পোস্ট ২৮০ অক্ষর।",
       ],
       linkedin: [
         "LinkedIn Developer Portal-এ অ্যাপ বানান।",

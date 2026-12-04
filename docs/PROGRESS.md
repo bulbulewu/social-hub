@@ -2620,6 +2620,43 @@ Every AI agent working on this repo must read `AGENTS.md` first
 (10 rules + prompt structure). All user-facing text lives in i18n files.
 No API keys, tokens or passwords in code — `.env` only, never committed.
 
+## 2026-12-04 — X live OAuth connect wired (PKCE)
+
+- X OAuth connect built end-to-end, mirroring Tumblr/Pinterest:
+  `packages/providers/src/x.ts` `beginOAuth` now takes a real S256
+  PKCE challenge (the old `"CHALLENGE_FROM_PKCE"` placeholder is
+  gone — live authorize without a challenge throws) and
+  `doRefreshToken` authenticates a confidential client with HTTP
+  Basic auth (`client_id:client_secret`); web side
+  `apps/web/src/lib/platformConnect.ts` generates the PKCE pair
+  (`generatePkcePair`, verifier in sessionStorage, single-use via
+  `takeXCodeVerifier`), adds `"x"` to OAUTH_PLATFORMS /
+  CONNECT_PLATFORMS / `VITE_X_CLIENT_ID`, and the generic
+  `OAuthCallback.tsx` page sends `codeVerifier` with the code;
+  scheduler `platformOAuth.ts` gains the `"x"` case in
+  `requireOAuthSecrets` (Worker secrets `X_CLIENT_ID` /
+  `X_CLIENT_SECRET`, public id accepted from the callback body),
+  `exchangeX` (Basic-auth code exchange + `GET /2/users/me`
+  verify, refresh token required), `buildProvider`, and
+  `CONNECT_PLATFORMS` — so `buildRegistry` registers X accounts
+  for due posts automatically. `index.ts` passes `codeVerifier`
+  through. X app already exists ("Mojar Dhamaka Social Hub", app
+  ID 33706902, OAuth 2.0 confidential Web App, Read+write,
+  callback https://social-hub-murex-psi.vercel.app/auth/x/callback);
+  keys are in `.env` as X_CLIENT_ID / X_CLIENT_SECRET /
+  X_API_KEY / X_API_KEY_SECRET / X_BEARER_TOKEN / VITE_X_CLIENT_ID
+  (never in chat/commits).
+- NOT yet done (parent): scheduler Worker redeploy with the X
+  secrets + Vercel env var `VITE_X_CLIENT_ID` (Production) +
+  redeploy (needs the user's 2FA code) + the Settings OAuth
+  connect step. Until then the Connect button is disabled (no
+  client id in the web bundle) and X stays demo.
+- Tests: provider PKCE + Basic-auth refresh tests, web PKCE pair /
+  async authorize / verifier / exchange tests, scheduler X
+  callback (PKCE + Basic auth + missing-verifier 400 + refused
+  code 502 + no-refresh 400) and X refresh-before-connect tests —
+  all mocked, no live X call made.
+
 ## 2026-12-04 — Platform live-connect: Tumblr connected; public /privacy page
 
 - Tumblr CONNECTED 2026-12-04 10:26: account mojar-dhamaka

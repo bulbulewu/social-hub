@@ -37,16 +37,28 @@ export class XProvider extends BaseProvider {
     );
   }
 
-  override beginOAuth(redirectUri: string, state?: string): string | null {
+  // OAuth 2.0 Authorization Code + PKCE (X requires PKCE even for
+  // confidential clients — see docs/API_NOTES.md). The caller
+  // (apps/web platformConnect) generates the code_verifier, hashes
+  // it S256 into the challenge, stores the verifier in
+  // sessionStorage, and passes the challenge here; the callback then
+  // hands the verifier to the scheduler Worker, which sends it in
+  // the token exchange. A live authorize URL without a real
+  // challenge can never exchange, so refusing here is safer than
+  // emitting the old "CHALLENGE_FROM_PKCE" placeholder.
+  override beginOAuth(redirectUri: string, state?: string, codeChallenge?: string): string | null {
     const clientId = this.credentials.clientId;
     if (this.demoMode || !clientId) return null;
+    if (!codeChallenge) {
+      throw new Error("X OAuth requires a PKCE code_challenge (S256) — generate one first");
+    }
     const params = new URLSearchParams({
       response_type: "code",
       client_id: clientId,
       redirect_uri: redirectUri,
       scope: "tweet.read tweet.write users.read offline.access media.write",
       state: state ?? "x",
-      code_challenge: "CHALLENGE_FROM_PKCE",
+      code_challenge: codeChallenge,
       code_challenge_method: "S256",
     });
     return `https://x.com/i/oauth2/authorize?${params.toString()}`;
@@ -70,9 +82,22 @@ export class XProvider extends BaseProvider {
       refresh_token: this.credentials.refreshToken,
       client_id: this.credentials.clientId ?? "",
     }).toString();
+    // Confidential clients (Web App / Automated App) authenticate the
+    // token endpoint with HTTP Basic auth, client_id:client_secret
+    // (X OAuth 2.0 docs). Public clients have no secret and send the
+    // client_id in the body only. The refresh response rotates the
+    // refresh token — the caller persists the new one.
+    const headers: Record<string, string> = {
+      "Content-Type": "application/x-www-form-urlencoded",
+    };
+    if (this.credentials.clientSecret) {
+      headers.Authorization = `Basic ${btoa(
+        `${this.credentials.clientId ?? ""}:${this.credentials.clientSecret}`,
+      )}`;
+    }
     const res = await this.requestRaw(`${API_BASE}/oauth2/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers,
       body: form,
     });
     const body = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };

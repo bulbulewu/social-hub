@@ -8,11 +8,15 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   OAUTH_PLATFORMS,
   exchangePlatformCode,
+  generatePkcePair,
   platformAuthorizeUrl,
+  platformAuthorizeUrlAsync,
   platformCallbackPath,
   platformCallbackUrl,
   platformClientId,
+  takeXCodeVerifier,
   verifyPlatformCredentials,
+  xPkceVerifierKey,
   type OAuthPlatformId,
 } from "./platformConnect";
 import { SCHEDULER_WORKER_URL } from "./youtubeConnect";
@@ -24,6 +28,7 @@ const FAKE_ENV: Record<string, string> = {
   VITE_VIMEO_CLIENT_ID: "vimeo-test-id",
   VITE_GOOGLE_BUSINESS_CLIENT_ID: "gbp-test-id",
   VITE_THREADS_CLIENT_ID: "threads-test-id",
+  VITE_X_CLIENT_ID: "x-test-id",
 };
 
 const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
@@ -33,7 +38,23 @@ const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
   vimeo: "https://api.vimeo.com/oauth/authorize",
   google_business: "https://accounts.google.com/o/oauth2/v2/auth",
   threads: "https://threads.com/oauth/authorize",
+  x: "https://x.com/i/oauth2/authorize",
 };
+
+/** sessionStorage is absent in the node test env — stub a Map-backed one. */
+function stubSessionStorage() {
+  const map = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  });
+  return map;
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -61,7 +82,10 @@ describe("platformClientId / platformAuthorizeUrl", () => {
     }
   });
 
-  it.each(OAUTH_PLATFORMS)(
+  // X needs a real PKCE challenge, so the sync builder returns
+  // null for it — the async builder is covered below.
+  const SYNC_PLATFORMS = OAUTH_PLATFORMS.filter((p) => p !== "x");
+  it.each(SYNC_PLATFORMS)(
     "builds the %s authorize URL with client id, callback and workspace state",
     (platform) => {
       const url = platformAuthorizeUrl(platform, "ws_1", FAKE_ENV);
@@ -77,10 +101,73 @@ describe("platformClientId / platformAuthorizeUrl", () => {
     },
   );
 
+  it("returns null for x on the sync builder (X needs the async PKCE path)", () => {
+    expect(platformAuthorizeUrl("x", "ws_1", FAKE_ENV)).toBeNull();
+  });
+
   it("requests offline access for Google Business (refresh token)", () => {
     const url = platformAuthorizeUrl("google_business", "ws_1", FAKE_ENV);
     const parsed = new URL(url as string);
     expect(parsed.searchParams.get("access_type")).toBe("offline");
+  });
+});
+
+describe("X PKCE authorize (platformAuthorizeUrlAsync)", () => {
+  it("generates a 64-char verifier whose S256 challenge matches", async () => {
+    const { verifier, challenge } = await generatePkcePair();
+    expect(verifier).toMatch(/^[A-Za-z0-9\-._~]{64}$/);
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(verifier),
+    );
+    const expected = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    expect(challenge).toBe(expected);
+    expect(challenge).not.toContain("CHALLENGE_FROM_PKCE");
+  });
+
+  it("builds the x authorize URL with the real challenge and stores the verifier", async () => {
+    const store = stubSessionStorage();
+    const url = await platformAuthorizeUrlAsync("x", "ws_1", FAKE_ENV);
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(AUTHORIZE_HOSTS.x);
+    expect(parsed.searchParams.get("client_id")).toBe("x-test-id");
+    expect(parsed.searchParams.get("redirect_uri")).toBe(platformCallbackUrl("x"));
+    expect(parsed.searchParams.get("state")).toBe("ws_1");
+    const challenge = parsed.searchParams.get("code_challenge");
+    expect(challenge).toBeTruthy();
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+    // The verifier is stored for the callback and matches the challenge.
+    const verifier = store.get(xPkceVerifierKey("ws_1"));
+    expect(verifier).toBeTruthy();
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(verifier as string),
+    );
+    const expected = btoa(String.fromCharCode(...new Uint8Array(digest)))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    expect(challenge).toBe(expected);
+    // takeXCodeVerifier is single-use: it returns the verifier once,
+    // then it is gone.
+    expect(takeXCodeVerifier("ws_1")).toBe(verifier);
+    expect(takeXCodeVerifier("ws_1")).toBeUndefined();
+    expect(store.has(xPkceVerifierKey("ws_1"))).toBe(false);
+  });
+
+  it("returns null without a client id (and stores no verifier)", async () => {
+    const store = stubSessionStorage();
+    expect(await platformAuthorizeUrlAsync("x", "ws_1", {})).toBeNull();
+    expect(store.has(xPkceVerifierKey("ws_1"))).toBe(false);
+  });
+
+  it("delegates non-X platforms to the sync builder", async () => {
+    const url = await platformAuthorizeUrlAsync("tumblr", "ws_1", FAKE_ENV);
+    expect(url).toBe(platformAuthorizeUrl("tumblr", "ws_1", FAKE_ENV));
   });
 });
 
@@ -121,6 +208,29 @@ describe("exchangePlatformCode", () => {
     expect(JSON.parse(seenInit?.body as string)).toEqual({
       code: "good-code",
       workspaceId: "ws_1",
+    });
+  });
+
+  it("includes the PKCE codeVerifier for x (and only when given)", async () => {
+    let seenBody = "";
+    vi.stubGlobal(
+      "fetch",
+      async (_url: string, init: RequestInit) => {
+        seenBody = init.body as string;
+        return jsonResponse(200, { ok: true, accountName: "@alice" });
+      },
+    );
+    const res = await exchangePlatformCode("x", {
+      code: "good-code",
+      workspaceId: "ws_1",
+      accessToken: "jwt",
+      codeVerifier: "verifier-abc-123",
+    });
+    expect(res).toEqual({ ok: true, displayName: "@alice" });
+    expect(JSON.parse(seenBody)).toEqual({
+      code: "good-code",
+      workspaceId: "ws_1",
+      codeVerifier: "verifier-abc-123",
     });
   });
 
