@@ -1564,6 +1564,74 @@ export const en: Strings = {
     total: "Total messages",
     keywordNote: "Keyword analysis — no key needed. Re-analyze with AI from the Inbox.",
   },
+  // Public landing page (/)
+  landing: {
+    eyebrow: "Social media all-in-one",
+    title: "All your social media, in one place",
+    subtitle:
+      "Plan, publish and track posts across all your platforms from a single Social Hub dashboard.",
+    signIn: "Sign in",
+    platformsTitle: "17 platforms + blogs",
+    platformsNote:
+      "You connect your own accounts — your accounts and keys stay yours.",
+    platforms: [
+      "YouTube",
+      "Facebook",
+      "Instagram",
+      "X",
+      "TikTok",
+      "Pinterest",
+      "Threads",
+      "Bluesky",
+      "Reddit",
+      "Telegram",
+      "Tumblr",
+      "VK",
+      "Mastodon",
+      "Vimeo",
+      "LinkedIn",
+      "Google Business",
+      "WooCommerce",
+      "WordPress",
+      "Blogger",
+      "Medium",
+    ],
+    featuresTitle: "What you can do",
+    features: [
+      {
+        title: "Scheduler + calendar",
+        description: "Plan posts ahead and see what goes out when, on a calendar.",
+      },
+      {
+        title: "AI writer",
+        description: "Draft captions and posts with your own free Gemini key.",
+      },
+      {
+        title: "Analytics + PDF export",
+        description: "See how each post performs and download reports as PDF.",
+      },
+      {
+        title: "Unified inbox",
+        description: "Read and reply to comments and messages from every platform in one place.",
+      },
+      {
+        title: "Bulk posting + queues",
+        description: "Post in bulk and queue content to publish on schedule.",
+      },
+    ],
+    priceTitle: "Price",
+    priceAmount: "৳300",
+    priceNote: "One-time payment — no monthly charge.",
+    paymentTitle: "How to buy",
+    paymentNote:
+      "Pay with bKash or Nagad, then email us below — your account will be set up.",
+    contactLabel: "Email to buy",
+    contactEmail: "bulbulworka1@gmail.com",
+    honestNote:
+      "Note: some platform connections are still in demo — direct publishing to every platform is rolling out step by step. Email us for details.",
+    privacy: "Privacy Policy",
+    terms: "Terms of Service",
+  },
   footer: {
     note: "Social Hub — free, BYOK. Your keys and accounts stay yours.",
   },

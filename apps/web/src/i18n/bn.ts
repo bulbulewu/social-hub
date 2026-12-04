@@ -1561,6 +1561,74 @@ export const bn = {
     total: "মোট মেসেজ",
     keywordNote: "কীওয়ার্ড দিয়ে বিশ্লেষণ — কোনো কী লাগে না। ইনবক্সে AI দিয়ে আবার বিশ্লেষণ করা যায়।",
   },
+  // Public landing page (/)
+  landing: {
+    eyebrow: "সোশ্যাল মিডিয়া অল-ইন-ওয়ান",
+    title: "সব সোশ্যাল মিডিয়া, এক জায়গায়",
+    subtitle:
+      "Social Hub দিয়ে আপনার সব প্ল্যাটফর্মের পোস্ট সাজান, প্রকাশ করুন আর ফলাফল দেখুন — একটাই ড্যাশবোর্ড থেকে।",
+    signIn: "সাইন ইন করুন",
+    platformsTitle: "১৭টি প্ল্যাটফর্ম + ব্লগ",
+    platformsNote:
+      "আপনি নিজের অ্যাকাউন্টগুলো নিজে যুক্ত করবেন — আপনার অ্যাকাউন্ট আর চাবি আপনারই থাকবে।",
+    platforms: [
+      "YouTube",
+      "Facebook",
+      "Instagram",
+      "X",
+      "TikTok",
+      "Pinterest",
+      "Threads",
+      "Bluesky",
+      "Reddit",
+      "Telegram",
+      "Tumblr",
+      "VK",
+      "Mastodon",
+      "Vimeo",
+      "LinkedIn",
+      "Google Business",
+      "WooCommerce",
+      "WordPress",
+      "Blogger",
+      "Medium",
+    ],
+    featuresTitle: "যা যা করতে পারবেন",
+    features: [
+      {
+        title: "শিডিউলার + ক্যালেন্ডার",
+        description: "পোস্ট আগেই সাজিয়ে রাখুন, ক্যালেন্ডারে দেখুন কবে কী যাবে।",
+      },
+      {
+        title: "AI লেখক",
+        description: "আপনার নিজের ফ্রি Gemini চাবি দিয়ে ক্যাপশন আর পোস্টের খসড়া লিখুন।",
+      },
+      {
+        title: "অ্যানালিটিক্স + PDF এক্সপোর্ট",
+        description: "কোন পোস্ট কেমন চলছে দেখুন, রিপোর্ট PDF-এ নামিয়ে নিন।",
+      },
+      {
+        title: "ইউনিফাইড ইনবক্স",
+        description: "সব প্ল্যাটফর্মের কমেন্ট আর মেসেজ এক জায়গায় দেখুন ও জবাব দিন।",
+      },
+      {
+        title: "বাল্ক পোস্টিং + কিউ",
+        description: "একসাথে অনেক পোস্ট দিন, কিউতে সাজিয়ে সময়মতো প্রকাশ করুন।",
+      },
+    ],
+    priceTitle: "দাম",
+    priceAmount: "৳৩০০",
+    priceNote: "এককালীন — কোনো মাসিক চার্জ নেই।",
+    paymentTitle: "কীভাবে কিনবেন",
+    paymentNote:
+      "bKash বা Nagad-এ পেমেন্ট করে নিচের ইমেইলে জানান — অ্যাকাউন্ট খুলে দেওয়া হবে।",
+    contactLabel: "কেনার জন্য ইমেইল করুন",
+    contactEmail: "bulbulworka1@gmail.com",
+    honestNote:
+      "নোট: কিছু প্ল্যাটফর্ম সংযোগ এখনো ডেমো অবস্থায় আছে — সব প্ল্যাটফর্মে সরাসরি প্রকাশ ধাপে ধাপে চালু হচ্ছে। বিস্তারিত জানতে ইমেইল করুন।",
+    privacy: "গোপনীয়তা নীতি",
+    terms: "ব্যবহারের শর্তাবলি",
+  },
   footer: {
     note: "Social Hub — ফ্রি, BYOK। আপনার কী ও অ্যাকাউন্ট আপনারই থাকবে।",
   },

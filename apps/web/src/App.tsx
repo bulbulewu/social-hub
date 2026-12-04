@@ -30,6 +30,7 @@ import { parseSharePath } from "./lib/shareLinks";
 import { ShareDashboardPage } from "./pages/ShareDashboard";
 import { PrivacyPage } from "./pages/Privacy";
 import { TermsPage } from "./pages/Terms";
+import { LandingPage } from "./pages/Landing";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -66,6 +67,8 @@ function Shell() {
     const path = window.location.pathname;
     const onSpecialPath =
       path === YOUTUBE_CALLBACK_PATH ||
+      path === "/" ||
+      path === "/login" ||
       path === "/privacy" ||
       path === "/terms" ||
       OAUTH_PLATFORMS.some((p) => path === platformCallbackPath(p)) ||
@@ -140,6 +143,18 @@ function Shell() {
     window.location.pathname === "/terms"
   ) {
     return <TermsPage />;
+  }
+
+  // Public landing page: / renders the marketing page with NO login
+  // and NO app chrome when signed out; signed-in users fall through
+  // to the app below. The sign-in button links to /login, which the
+  // auth gate below renders as the sign-in screen.
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === "/" &&
+    !user
+  ) {
+    return <LandingPage />;
   }
 
   // Public share route (Phase 11): /share/:token renders the
