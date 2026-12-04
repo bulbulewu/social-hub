@@ -2702,6 +2702,32 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   chars) to the sandbox key (18 chars, matches
   TIKTOK_SANDBOX_CLIENT_KEY). Scheduler Worker redeployed with
   the fix; connect retry is the parent's next step.
+- TikTok FILE_UPLOAD fix (2026-12-04 18:35): connect worked, but
+  the first draft publish failed — the scheduler marked the target
+  `auth: tiktok: Please review our URL ownership verification
+  rules at …/content-posting-api-media-transfer-guide/#pull_from_url`.
+  Root cause: `tiktok.ts` `doPublish` hardcoded
+  `source: "PULL_FROM_URL"` with the Supabase media URL, but
+  TikTok only pulls from a domain/URL prefix the app has verified
+  ownership of (here: the Vercel domain) — Supabase Storage can
+  never be a verified TikTok property, so every PULL_FROM_URL
+  publish fails 403 `url_ownership_unverified`. Fixed to
+  `FILE_UPLOAD`: init takes `source_info: {source: "FILE_UPLOAD",
+  video_size, chunk_size, total_chunk_count}` and returns
+  `publish_id` + `upload_url`; the Worker fetches the media in
+  10 MB Range chunks (HEAD content-length first, 1-byte Range
+  probe fallback — the whole file is never held in memory) and
+  PUTs each chunk to the upload_url with
+  `Content-Range: bytes {first}-{last}/{total}` (206 per chunk,
+  201 on the last; `total_chunk_count = floor(size / chunk_size)`,
+  final chunk carries trailing bytes; under-5 MB videos go up as
+  a single chunk). Fixtures now return `upload_url` + answer chunk
+  PUTs with 201; the inbox/direct tests assert FILE_UPLOAD, the
+  chunk plan, both Content-Range headers, and that no request
+  carries PULL_FROM_URL (regression guard proven: reverting the
+  source makes exactly those 2 tests fail). `docs/API_NOTES.md`
+  TikTok section updated. Scheduler Worker redeployed with the
+  fix; the draft retest is the parent's next step.
 
 ## 2026-12-04 — X live OAuth connect wired (PKCE)
 

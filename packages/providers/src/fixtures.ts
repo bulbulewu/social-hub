@@ -191,11 +191,21 @@ function tiktokRules(): FixtureRule[] {
     ),
     rule(
       (u, m) => m === "POST" && u.includes("/post/publish/inbox/video/init/"),
-      () => cannedResponse(200, { data: { publish_id: demoId("tiktok", "draft_1") } }),
+      () =>
+        cannedResponse(200, {
+          data: { publish_id: demoId("tiktok", "draft_1"), upload_url: "https://open-upload.tiktokapis.com/demo-upload" },
+        }),
     ),
     rule(
       (u, m) => m === "POST" && u.includes("/post/publish/video/init/"),
-      () => cannedResponse(200, { data: { publish_id: demoId("tiktok", "post_1") } }),
+      () =>
+        cannedResponse(200, {
+          data: { publish_id: demoId("tiktok", "post_1"), upload_url: "https://open-upload.tiktokapis.com/demo-upload" },
+        }),
+    ),
+    rule(
+      (u, m) => m === "PUT" && u.includes("open-upload.tiktokapis.com/demo-upload"),
+      () => cannedResponse(201, {}),
     ),
     rule(
       (u, m) => m === "POST" && u.includes("/post/publish/status/fetch/"),

@@ -245,15 +245,46 @@ describe("LinkedInProvider", () => {
 
 describe("TikTokProvider", () => {
   function live(mode: "inbox" | "direct", audited: boolean) {
+    // The test video is 25,000,000 bytes: floor(25/10) = 2 chunks
+    // ([0, 10 MB) and [10 MB, 25 MB)) per TikTok's chunk rules.
+    const VIDEO_SIZE = 25_000_000;
+    const UPLOAD_URL = "https://open-upload.tiktokapis.com/test-upload";
     const { client, requests } = createRecordingClient((req) => {
       if (req.url.includes("/user/info/")) {
         return cannedResponse(200, { data: { user: { display_name: "Demo Creator", open_id: "tt_1" } } });
       }
+      if (req.method === "HEAD") {
+        return cannedResponse(200, "", { "content-length": String(VIDEO_SIZE) });
+      }
+      if (req.method === "GET" && req.url.includes("example.invalid/clip.mp4")) {
+        const match = /bytes=(\d+)-(\d+)/.exec((req.headers as Record<string, string>).Range ?? "");
+        const start = Number(match?.[1] ?? 0);
+        const end = Number(match?.[2] ?? VIDEO_SIZE - 1);
+        const len = end - start + 1;
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (name: string) =>
+              name.toLowerCase() === "content-range"
+                ? `bytes ${start}-${end}/${VIDEO_SIZE}`
+                : name.toLowerCase() === "content-length"
+                  ? String(len)
+                  : null,
+          },
+          json: async () => ({}),
+          text: async () => "",
+          arrayBuffer: async () => new Uint8Array(len).buffer,
+        };
+      }
       if (req.url.includes("/post/publish/inbox/video/init/")) {
-        return cannedResponse(200, { data: { publish_id: "tt_draft_9" } });
+        return cannedResponse(200, { data: { publish_id: "tt_draft_9", upload_url: UPLOAD_URL } });
       }
       if (req.url.includes("/post/publish/video/init/")) {
-        return cannedResponse(200, { data: { publish_id: "tt_post_9" } });
+        return cannedResponse(200, { data: { publish_id: "tt_post_9", upload_url: UPLOAD_URL } });
+      }
+      if (req.method === "PUT" && req.url === UPLOAD_URL) {
+        return cannedResponse(201, {});
       }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });
@@ -270,7 +301,7 @@ describe("TikTokProvider", () => {
   const videoPost = (id: string) =>
     postInput(id, { media: [{ url: "https://example.invalid/clip.mp4", kind: "video" }] });
 
-  it("inbox mode (default): sends a DRAFT and reports draft: true", async () => {
+  it("inbox mode (default): uploads the video with FILE_UPLOAD and reports draft: true", async () => {
     const { provider, requests } = live("inbox", false);
     await provider.connect();
     // Creator info is fetched with GET /v2/user/info/?fields=… —
@@ -282,7 +313,23 @@ describe("TikTokProvider", () => {
     expect(res.ok).toBe(true);
     expect(res.draft).toBe(true);
     expect(res.externalId).toBe("tt_draft_9");
-    expect(requests.some((r) => r.url.includes("/post/publish/inbox/video/init/"))).toBe(true);
+    const init = requests.find((r) => r.url.includes("/post/publish/inbox/video/init/"));
+    expect(init?.method).toBe("POST");
+    const initBody = JSON.parse((init?.body as string) ?? "{}") as {
+      source_info?: { source?: string; video_size?: number; chunk_size?: number; total_chunk_count?: number };
+    };
+    // FILE_UPLOAD, never PULL_FROM_URL: TikTok only pulls from a
+    // verified domain, and the app's media lives on Supabase Storage
+    // (every PULL_FROM_URL publish fails 403 url_ownership_unverified).
+    expect(initBody.source_info?.source).toBe("FILE_UPLOAD");
+    expect(initBody.source_info?.video_size).toBe(25_000_000);
+    expect(initBody.source_info?.chunk_size).toBe(10_000_000);
+    expect(initBody.source_info?.total_chunk_count).toBe(2);
+    expect(requests.some((r) => typeof r.body === "string" && r.body.includes("PULL_FROM_URL"))).toBe(false);
+    const puts = requests.filter((r) => r.method === "PUT" && r.url.includes("open-upload.tiktokapis.com"));
+    expect(puts).toHaveLength(2);
+    expect((puts[0]?.headers as Record<string, string>)["Content-Range"]).toBe("bytes 0-9999999/25000000");
+    expect((puts[1]?.headers as Record<string, string>)["Content-Range"]).toBe("bytes 10000000-24999999/25000000");
   });
 
   it("direct mode without an audit is refused (never a private surprise post)", async () => {
@@ -295,12 +342,20 @@ describe("TikTokProvider", () => {
   });
 
   it("direct mode with audited=true publishes directly", async () => {
-    const { provider } = live("direct", true);
+    const { provider, requests } = live("direct", true);
     await provider.connect();
     const res = await provider.publish(videoPost("t3"));
     expect(res.ok).toBe(true);
     expect(res.draft).toBeUndefined();
     expect(res.externalId).toBe("tt_post_9");
+    const init = requests.find((r) => r.url.includes("/post/publish/video/init/"));
+    const initBody = JSON.parse((init?.body as string) ?? "{}") as {
+      source_info?: { source?: string; video_size?: number; chunk_size?: number; total_chunk_count?: number };
+    };
+    expect(initBody.source_info?.source).toBe("FILE_UPLOAD");
+    expect(initBody.source_info?.video_size).toBe(25_000_000);
+    expect(initBody.source_info?.total_chunk_count).toBe(2);
+    expect(requests.filter((r) => r.method === "PUT")).toHaveLength(2);
   });
 
   it("rejects text-only posts (TikTok needs a video)", async () => {
