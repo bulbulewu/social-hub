@@ -19,7 +19,7 @@ export default defineConfig({
     name: "Social Hub — Share & Schedule",
     description:
       "Quick composer for Social Hub: share any page, schedule posts, and get notified about app updates and platform API changes.",
-    version: "0.2.1",
+    version: "0.2.2",
     default_locale: "en",
     permissions: ["storage", "activeTab", "contextMenus", "alarms", "notifications"],
     host_permissions: ["https://raw.githubusercontent.com/*"],
