@@ -28,6 +28,7 @@ import { YOUTUBE_CALLBACK_PATH } from "./lib/youtubeConnect";
 import { OAUTH_PLATFORMS, platformCallbackPath } from "./lib/platformConnect";
 import { parseSharePath } from "./lib/shareLinks";
 import { ShareDashboardPage } from "./pages/ShareDashboard";
+import { PrivacyPage } from "./pages/Privacy";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
 // stays small; it loads only when the user opens the Media page.
@@ -64,6 +65,7 @@ function Shell() {
     const path = window.location.pathname;
     const onSpecialPath =
       path === YOUTUBE_CALLBACK_PATH ||
+      path === "/privacy" ||
       OAUTH_PLATFORMS.some((p) => path === platformCallbackPath(p)) ||
       parseSharePath(path) !== null;
     if (!onSpecialPath) {
@@ -116,6 +118,16 @@ function Shell() {
     if (callbackPlatform) {
       return <OAuthCallbackPage platform={callbackPlatform} onNavigate={navigate} />;
     }
+  }
+
+  // Public privacy policy (Pinterest etc. require a public
+  // privacy-policy URL before an app can connect): /privacy renders
+  // with NO login and NO app chrome, like the share page above.
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === "/privacy"
+  ) {
+    return <PrivacyPage />;
   }
 
   // Public share route (Phase 11): /share/:token renders the
