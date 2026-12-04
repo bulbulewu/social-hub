@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2026-12-04",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/Social.Hub_0.2.2_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/Social.Hub_0.2.2_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/Social.Hub_0.2.2_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/Social.Hub_0.2.2_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.2/social-hub-extension-v0.2.2.zip"
+      },
       "severity": "optional",
       "title_bn": "Social Hub v0.2.2 — macOS-এ স্বয়ংক্রিয় আপডেট ঠিক করা হয়েছে",
       "title_en": "Social Hub v0.2.2 — macOS automatic updates fix",
