@@ -52,4 +52,25 @@ describe("usage storage", () => {
     clearUsage(store);
     expect(loadUsageEntries(store)).toHaveLength(0);
   });
+
+  it("summaries count only the requested workspace's calls", () => {
+    const store = memoryStorage();
+    const at = new Date("2026-12-03T10:00:00Z");
+    recordAiUsage(store, "gemini", "caption", at, "ws-a");
+    recordAiUsage(store, "gemini", "caption", at, "ws-a");
+    recordAiUsage(store, "pollinations", "image", at, "ws-b");
+    expect(loadUsageSummary(store, at, "ws-a").allTime.total).toBe(2);
+    expect(loadUsageSummary(store, at, "ws-b").allTime.total).toBe(1);
+    expect(loadUsageSummary(store, at, "ws-a").allTime.byFeature).toEqual({ caption: 2 });
+  });
+
+  it("clearUsage with a workspace id leaves other workspaces' counts intact", () => {
+    const store = memoryStorage();
+    const at = new Date("2026-12-03T10:00:00Z");
+    recordAiUsage(store, "gemini", "caption", at, "ws-a");
+    recordAiUsage(store, "gemini", "caption", at, "ws-b");
+    clearUsage(store, "ws-a");
+    expect(loadUsageSummary(store, at, "ws-a").allTime.total).toBe(0);
+    expect(loadUsageSummary(store, at, "ws-b").allTime.total).toBe(1);
+  });
 });

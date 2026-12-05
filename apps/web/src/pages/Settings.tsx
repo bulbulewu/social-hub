@@ -71,17 +71,21 @@ const USAGE_FEATURE_ORDER = [
   "other",
 ] as const;
 
-function UsageSection() {
+function UsageSection({ workspaceId }: { workspaceId: string | null }) {
   const { strings } = useSettings();
   const t = strings.usage;
-  const [summary, setSummary] = useState<UsageSummary>(() => loadUsageSummary(usageStorage()));
+  const [summary, setSummary] = useState<UsageSummary>(() =>
+    loadUsageSummary(usageStorage(), new Date(), workspaceId),
+  );
   const [note, setNote] = useState("");
+  // Reload whenever the current workspace changes — the counts are
+  // per workspace, so workspace A's usage must never show in B.
   useEffect(() => {
-    setSummary(loadUsageSummary(usageStorage()));
-  }, []);
+    setSummary(loadUsageSummary(usageStorage(), new Date(), workspaceId));
+  }, [workspaceId]);
   const reset = () => {
-    clearUsage(usageStorage());
-    setSummary(loadUsageSummary(usageStorage()));
+    clearUsage(usageStorage(), workspaceId);
+    setSummary(loadUsageSummary(usageStorage(), new Date(), workspaceId));
     setNote(t.resetDone);
   };
   const rows = [
@@ -946,7 +950,7 @@ export function SettingsPage() {
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.gemini.storedNote}</p>
       </Card>
 
-      <UsageSection />
+      <UsageSection workspaceId={currentWorkspace?.id ?? null} />
 
       <Card title={strings.mcp.title} subtitle={strings.mcp.subtitle}>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">

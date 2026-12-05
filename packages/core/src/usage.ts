@@ -33,6 +33,13 @@ export interface UsageEntry {
   feature: UsageFeature;
   /** ISO timestamp the call completed. */
   at: string;
+  /**
+   * Workspace the call was made from (Phase A, Workstream 3).
+   * Entries recorded before workspace scoping have no workspaceId
+   * and are only counted by unscoped summaries — a per-workspace
+   * summary counts only its own workspace's entries.
+   */
+  workspaceId?: string;
 }
 
 /** Keep at most this many entries (oldest dropped first). */
@@ -47,13 +54,22 @@ export function recordUsage(
   provider: UsageProvider,
   feature: UsageFeature,
   at: Date = new Date(),
+  workspaceId?: string | null,
 ): UsageEntry[] {
   const cutoff = at.getTime() - USAGE_RETENTION_DAYS * 86_400_000;
   const kept = entries.filter((e) => {
     const t = new Date(e.at).getTime();
     return Number.isFinite(t) && t >= cutoff;
   });
-  const next = [...kept, { provider, feature, at: at.toISOString() }];
+  const next = [
+    ...kept,
+    {
+      provider,
+      feature,
+      at: at.toISOString(),
+      ...(workspaceId ? { workspaceId } : {}),
+    },
+  ];
   return next.length > MAX_USAGE_ENTRIES ? next.slice(next.length - MAX_USAGE_ENTRIES) : next;
 }
 
@@ -89,18 +105,27 @@ function addToPeriod(period: UsagePeriodSummary, entry: UsageEntry): void {
 /**
  * Summarise stored entries. `now` defaults to today (injectable for
  * tests). "This week" is the rolling last 7 days; "this month" is the
- * current calendar month (local time).
+ * current calendar month (local time). When `workspaceId` is given,
+ * only that workspace's entries are counted (pre-scoping entries
+ * without a workspaceId are excluded — they cannot be attributed).
  */
-export function summarizeUsage(entries: UsageEntry[], now: Date = new Date()): UsageSummary {
+export function summarizeUsage(
+  entries: UsageEntry[],
+  now: Date = new Date(),
+  workspaceId?: string | null,
+): UsageSummary {
+  const scoped = workspaceId
+    ? entries.filter((e) => e.workspaceId === workspaceId)
+    : entries;
   const summary: UsageSummary = {
     thisWeek: emptyPeriod(),
     thisMonth: emptyPeriod(),
     allTime: emptyPeriod(),
-    entries: entries.length,
+    entries: scoped.length,
   };
   const weekCutoff = now.getTime() - 7 * 86_400_000;
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  for (const entry of entries) {
+  for (const entry of scoped) {
     const t = new Date(entry.at).getTime();
     if (!Number.isFinite(t)) continue;
     addToPeriod(summary.allTime, entry);

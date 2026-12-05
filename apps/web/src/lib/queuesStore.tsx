@@ -21,6 +21,7 @@ import {
 import { appMode, supabase } from "./supabase";
 import { useAuth } from "./auth";
 import {
+  filterDemoQueuesForWorkspace,
   loadDemoQueues,
   moveQueueItem,
   newQueueId,
@@ -91,7 +92,7 @@ export function QueuesProvider({ children }: { children: ReactNode }) {
       setQueues(await loadLiveQueues(workspaceId));
       return;
     }
-    setQueues(loadDemoQueues().filter((q) => q.workspaceId === workspaceId));
+    setQueues(filterDemoQueuesForWorkspace(loadDemoQueues(), workspaceId));
   }, [workspaceId, loadLiveQueues]);
 
   useEffect(() => {

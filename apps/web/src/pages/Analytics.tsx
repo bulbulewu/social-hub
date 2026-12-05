@@ -9,7 +9,7 @@
 // fonts are Latin-1 only, so Bengali names render as "?" (numbers
 // are always exact). In demo mode the rows are demo rows and the
 // answer is labelled demo.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { answerQuestion, engagementOf, runQuery } from "@social-hub/ai";
 import {
   aggregateMetrics,
@@ -59,6 +59,11 @@ import {
   saveKpiGoals,
   updateKpiGoalInList,
 } from "../lib/kpiGoals";
+import {
+  createKeywordMonitorToStore,
+  loadKeywordMonitors,
+  saveKeywordMonitors,
+} from "../lib/keywordMonitors";
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { useBranding } from "../lib/branding";
 import { ReportSchedulesSection } from "../components/ReportSchedules";
@@ -92,30 +97,6 @@ const DEMO_MENTIONS: Mention[] = [
     publishedAt: "2026-11-28T09:00:00Z",
   },
 ];
-
-const MONITOR_KEY = "sh_keyword_monitors_v1";
-
-function loadMonitors(): KeywordMonitor[] {
-  try {
-    const raw = localStorage.getItem(MONITOR_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as KeywordMonitor[];
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // Ignore.
-  }
-  return [
-    {
-      id: "mon_demo_1",
-      workspaceId: "demo",
-      keyword: "winter sale",
-      platform: "youtube",
-      enabled: true,
-      createdAt: "2026-11-28",
-    },
-  ];
-}
 
 function downloadFile(filename: string, text: string, mime: string): void {
   const blob = new Blob([text], { type: mime });
@@ -151,6 +132,13 @@ function CompetitorsSection({
   const [competitors, setCompetitors] = useState<Competitor[]>(() =>
     loadCompetitors(storage, workspaceId),
   );
+  // Reload whenever the current workspace changes — the initial
+  // state above only knows the workspace active at mount; without
+  // this, workspace A's competitors would stay visible in B and a
+  // save there would copy them into B.
+  useEffect(() => {
+    setCompetitors(loadCompetitors(storage, workspaceId));
+  }, [storage, workspaceId]);
   const [name, setName] = useState("");
   const [platform, setPlatform] = useState<string>("youtube");
   const [handle, setHandle] = useState("");
@@ -431,6 +419,12 @@ function GoalsSection({
   const t = strings.kpiGoals;
   const storage = useMemo(() => browserStorage(), []);
   const [goals, setGoals] = useState<KpiGoal[]>(() => loadKpiGoals(storage, workspaceId));
+  // Reload whenever the current workspace changes (same reason as
+  // CompetitorsSection above — stale goals would otherwise be saved
+  // into the wrong workspace).
+  useEffect(() => {
+    setGoals(loadKpiGoals(storage, workspaceId));
+  }, [storage, workspaceId]);
   const [metric, setMetric] = useState<KpiMetric>("reach");
   const [target, setTarget] = useState("");
   const [periodStart, setPeriodStart] = useState(() => new Date().toISOString().slice(0, 10));
@@ -764,7 +758,18 @@ export function AnalyticsPage() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfNote, setPdfNote] = useState("");
   const [pdfError, setPdfError] = useState("");
-  const [monitors, setMonitors] = useState<KeywordMonitor[]>(loadMonitors);
+  const monitorStorage = useMemo(() => browserStorage(), []);
+  // Keyword monitors are per workspace (lib/keywordMonitors.ts):
+  // the list is reloaded on every workspace switch, and a monitor
+  // added here is stamped with the current workspace — the old code
+  // kept one global list with workspaceId "demo" for every workspace.
+  const workspaceId = currentWorkspace?.id ?? "demo";
+  const [monitors, setMonitors] = useState<KeywordMonitor[]>(() =>
+    loadKeywordMonitors(monitorStorage, workspaceId, workspaceId),
+  );
+  useEffect(() => {
+    setMonitors(loadKeywordMonitors(monitorStorage, workspaceId, workspaceId));
+  }, [monitorStorage, workspaceId]);
   const [keyword, setKeyword] = useState("");
   const [monitorPlatform, setMonitorPlatform] = useState<ListeningPlatform | "any">("youtube");
   const [monitorError, setMonitorError] = useState("");
@@ -849,21 +854,13 @@ export function AnalyticsPage() {
       setMonitorError(strings.analytics.monitorKeywordRequired);
       return;
     }
-    const monitor: KeywordMonitor = {
-      id: `mon_${Date.now().toString(36)}`,
-      workspaceId: "demo",
-      keyword: keyword.trim(),
-      platform: monitorPlatform,
-      enabled: true,
-      createdAt: new Date().toISOString(),
-    };
+    const monitor = createKeywordMonitorToStore(
+      { keyword, platform: monitorPlatform },
+      workspaceId,
+    );
     const next = [...monitors, monitor];
     setMonitors(next);
-    try {
-      localStorage.setItem(MONITOR_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage failures.
-    }
+    saveKeywordMonitors(monitorStorage, workspaceId, next);
     setKeyword("");
     setMonitorError("");
   };

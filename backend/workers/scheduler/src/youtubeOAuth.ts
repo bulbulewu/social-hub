@@ -274,29 +274,46 @@ async function runCallback(
   //    youtube_oauth_tokens (migration 0006). The accounts row keeps
   //    only the reference `youtube_oauth_tokens:<row id>`.
   //
-  //    MATCHED BY CHANNEL, not by workspace: a workspace can hold
-  //    several YouTube accounts, and the old code looked up
-  //    social_accounts by (workspace_id, provider=youtube) and
-  //    PATCHed the first row — so connecting a second channel
-  //    OVERWROTE the মজার ধামাকা connection. The channel id is
-  //    unique per Google account, so the token row for THIS channel
-  //    decides: found => the same channel is re-consenting (e.g. to
+  //    MATCHED BY CHANNEL *WITHIN THIS WORKSPACE*, not by workspace
+  //    and not by channel alone: a workspace can hold several
+  //    YouTube accounts, and the old code looked up social_accounts
+  //    by (workspace_id, provider=youtube) and PATCHed the first
+  //    row — so connecting a second channel OVERWROTE the মজার
+  //    ধামাকা connection. The channel id is unique per Google
+  //    account, so the token row for THIS channel decides: found in
+  //    THIS workspace => the same channel is re-consenting (e.g. to
   //    grant the new Analytics scope), update its rows in place;
-  //    not found => a new channel, insert fresh rows and never touch
-  //    the other channels' rows.
+  //    not found in this workspace => a new channel (or the same
+  //    channel in a DIFFERENT workspace), insert fresh rows and
+  //    never touch the other workspace's rows. The channel lookup
+  //    alone cannot decide this: youtube_oauth_tokens has no
+  //    workspace_id, so the owning social_accounts row's
+  //    workspace_id is checked before any reuse.
   const tokenByChannel = await sbRest<{ id: string; social_account_id: string }[]>(
     supabaseUrl,
     serviceKey,
     fetchImpl,
     `youtube_oauth_tokens?select=id,social_account_id&channel_id=eq.${encodeURIComponent(channelId)}`,
   );
+  let reuse: { accountId: string; tokenRowId: string } | null = null;
+  if (tokenByChannel.length > 0) {
+    const candidate = tokenByChannel[0]!;
+    const owner = await sbRest<{ id: string; workspace_id: string }[]>(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      `social_accounts?select=id,workspace_id&id=eq.${encodeURIComponent(candidate.social_account_id)}`,
+    );
+    if (owner.length > 0 && owner[0]!.workspace_id === workspaceId) {
+      reuse = { accountId: candidate.social_account_id, tokenRowId: candidate.id };
+    }
+  }
   let accountId: string;
   let tokenRowId: string;
-  if (tokenByChannel.length > 0) {
-    // Same channel re-connecting: update its rows in place.
-    const existingToken = tokenByChannel[0]!;
-    accountId = existingToken.social_account_id;
-    tokenRowId = existingToken.id;
+  if (reuse) {
+    // Same channel re-connecting in this workspace: update its rows in place.
+    accountId = reuse.accountId;
+    tokenRowId = reuse.tokenRowId;
     await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
       method: "PATCH",
       body: JSON.stringify({ display_name: channelTitle, status: "active" }),

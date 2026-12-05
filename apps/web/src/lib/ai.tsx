@@ -4,11 +4,15 @@
 // the rest of the app keeps working.
 import { useCallback, useEffect, useState } from "react";
 import { browserKeyStore, GeminiClient, GeminiError } from "@social-hub/ai";
-import { geminiUsageRecorder, usageStorage } from "./usage";
+import { geminiUsageRecorder, setUsageWorkspaceId, usageStorage } from "./usage";
+import { useAuth } from "./auth";
 
 // Phase 11 usage counting: every successful live Gemini call the
 // client makes is recorded once, locally (see lib/usage.ts). Demo
-// answers and failed calls never report.
+// answers and failed calls never report. The recorder reads the
+// current workspace id at call time (set by useAi below), so calls
+// are counted per workspace — switching workspaces never mixes the
+// counts.
 const recordGeminiCall = geminiUsageRecorder(usageStorage());
 
 const store = browserKeyStore();
@@ -23,9 +27,15 @@ export interface AiState {
 }
 
 export function useAi(): AiState {
+  const { currentWorkspace } = useAuth();
   const [client, setClient] = useState<GeminiClient>(() => new GeminiClient({ onAiCall: recordGeminiCall }));
   const [hasKey, setHasKey] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  // Keep AI usage recording pointed at the current workspace.
+  useEffect(() => {
+    setUsageWorkspaceId(currentWorkspace?.id ?? null);
+  }, [currentWorkspace]);
 
   useEffect(() => {
     let alive = true;

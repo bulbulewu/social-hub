@@ -191,7 +191,11 @@ export async function saveSchedule(
   }
   const all = readLocal<ReportSchedule>(storage, SCHEDULES_KEY);
   if (existingId) {
-    const prev = all.find((s) => s.id === existingId);
+    // Match id AND workspace: updating by id alone would let a
+    // schedule from another workspace be overwritten (and moved)
+    // into this one.
+    const prev = all.find((s) => s.id === existingId && s.workspaceId === workspaceId);
+    if (!prev) throw new Error("not_found");
     const updated: ReportSchedule = {
       ...(prev ?? buildReportSchedule(input, workspaceId, existingId, now)),
       ...buildReportSchedule(input, workspaceId, existingId, now),

@@ -11,7 +11,7 @@
 // token), Medium (Markdown export only — no live Medium publish is
 // faked). Without a site/key every provider returns a labelled demo
 // result; nothing is really published.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BloggerProvider, MediumExport, WordPressProvider } from "@social-hub/providers";
 import { qrPngDataUrl, qrSvg, totalBioClicks } from "@social-hub/core";
 import { useSettings } from "../lib/settings";
@@ -37,6 +37,13 @@ export function BioPage() {
   const { posts } = usePosts();
   const workspaceId = currentWorkspace?.id ?? "demo";
   const [page, setPage] = useState(() => loadBioPage(workspaceId));
+  // Reload the bio page whenever the current workspace changes —
+  // the initial state above only knows the workspace active at
+  // mount; without this, edits after a switch would save into the
+  // previous workspace's page.
+  useEffect(() => {
+    setPage(loadBioPage(workspaceId));
+  }, [workspaceId]);
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");

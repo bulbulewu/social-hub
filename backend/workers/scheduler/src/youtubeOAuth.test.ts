@@ -58,6 +58,11 @@ interface StubOptions {
   /** Existing youtube_oauth_tokens rows keyed by channel_id — what
    *  the callback's channel lookup returns. */
   tokenRowsByChannel?: Record<string, { id: string; social_account_id: string }[]>;
+  /** Owning workspace per social_accounts row id — what the
+   *  callback's channel-reuse ownership check returns. A token row
+   *  is only reused when its account lives in the callback's
+   *  workspace; unknown ids return no row. */
+  accountWorkspaceById?: Record<string, string>;
   /** Existing tracked_youtube_channels rows for the callback's
    *  (workspace_id, channel_id) lookup. */
   trackedChannels?: { id: string; owner_account_email: string | null }[];
@@ -113,6 +118,14 @@ function stubFetch(options: StubOptions = {}) {
       return jsonResponse(200, options.channels ?? { items: [{ id: "ch_1", snippet: { title: "Test Channel" } }] });
     }
     if (input.includes("/rest/v1/social_accounts?")) {
+      // The callback's channel-reuse ownership check looks one
+      // account row up by id; other queries get the plain list.
+      const idMatch = input.match(/id=eq\.([^&]+)/);
+      if (idMatch) {
+        const id = decodeURIComponent(idMatch[1]!);
+        const ws = options.accountWorkspaceById?.[id];
+        return jsonResponse(200, ws ? [{ id, workspace_id: ws }] : []);
+      }
       return jsonResponse(200, options.accounts ?? []);
     }
     if (input.includes("/rest/v1/social_accounts")) {
@@ -233,6 +246,7 @@ describe("handleYouTubeOAuthCallback", () => {
     // (seeded by migration 0020) must survive untouched.
     const { fetchImpl, requests } = stubFetch({
       tokenRowsByChannel: { ch_1: [{ id: "tok_9", social_account_id: "acc_9" }] },
+      accountWorkspaceById: { acc_9: "ws_1" },
       trackedChannels: [{ id: "tracked_9", owner_account_email: "owner@example.com" }],
     });
     const res = await handleYouTubeOAuthCallback(
@@ -290,6 +304,7 @@ describe("handleYouTubeOAuthCallback", () => {
     // CHANNEL decides — its account row is updated in place.
     const { fetchImpl, requests } = stubFetch({
       tokenRowsByChannel: { ch_1: [{ id: "tok_9", social_account_id: "acc_9" }] },
+      accountWorkspaceById: { acc_9: "ws_1" },
     });
     const res = await handleYouTubeOAuthCallback(
       ENV,
@@ -372,6 +387,47 @@ describe("handleYouTubeOAuthCallback", () => {
     expect(stored.social_account_id).toBe("acc_1");
     expect(stored.channel_id).toBe("ch_2");
     expect(stored.refresh_token).toBe("yt-refresh-1");
+  });
+
+  it("creates a NEW account row when the same channel is connected in ANOTHER workspace", async () => {
+    // Isolation (Phase A, Workstream 3): the token lookup is by
+    // channel_id, and youtube_oauth_tokens has no workspace_id — so
+    // a channel already connected in ws_2 must NOT be reused when
+    // it is connected in ws_1. Reusing it would PATCH ws_2's
+    // account/token rows from ws_1's connect flow.
+    const { fetchImpl, requests } = stubFetch({
+      tokenRowsByChannel: { ch_1: [{ id: "tok_old", social_account_id: "acc_old" }] },
+      accountWorkspaceById: { acc_old: "ws_2" },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.channelId).toBe("ch_1");
+    // A fresh account row is created in ws_1…
+    const accountPost = requests.find(
+      (r) => r.url.includes("/rest/v1/social_accounts") && r.method === "POST",
+    );
+    expect(accountPost).toBeDefined();
+    const created = JSON.parse(accountPost?.body ?? "{}") as Record<string, unknown>;
+    expect(created.workspace_id).toBe("ws_1");
+    expect(res.body.accountId).toBe("acc_1");
+    // …and ws_2's rows are never PATCHed (the ownership check
+    // itself is a GET on acc_old — that read is expected).
+    expect(
+      requests.some((r) => r.url.includes("id=eq.acc_old") && r.method === "PATCH"),
+    ).toBe(false);
+    expect(
+      requests.some((r) => r.url.includes("id=eq.tok_old") && r.method === "PATCH"),
+    ).toBe(false);
+    // The tracked-channel link is for ws_1's new account.
+    const trackedPost = requests.find(
+      (r) => r.url.includes("/rest/v1/tracked_youtube_channels") && r.method === "POST",
+    );
+    expect(trackedPost).toBeDefined();
+    expect(JSON.parse(trackedPost?.body ?? "{}").workspace_id).toBe("ws_1");
   });
 
   it("rejects a missing or invalid session (401)", async () => {

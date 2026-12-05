@@ -88,7 +88,7 @@ export function ShareLinksSection() {
   const revoke = async (id: string) => {
     setError("");
     setMsg("");
-    const ok = await revokeShareLink(db, browserStorage(), id);
+    const ok = await revokeShareLink(db, browserStorage(), id, currentWorkspace.id);
     if (!ok) {
       setError(t.revokeFailed);
       return;

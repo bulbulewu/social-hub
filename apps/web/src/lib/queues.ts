@@ -145,6 +145,11 @@ export function loadDemoQueues(): Queue[] {
   }
 }
 
+/** Demo queues visible in one workspace — strictly that workspace's rows. */
+export function filterDemoQueuesForWorkspace(queues: Queue[], workspaceId: string): Queue[] {
+  return queues.filter((q) => q.workspaceId === workspaceId);
+}
+
 export function saveDemoQueues(list: Queue[]): void {
   try {
     localStorage.setItem(QUEUES_KEY, JSON.stringify(list));

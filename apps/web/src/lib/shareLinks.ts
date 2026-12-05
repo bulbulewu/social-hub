@@ -305,10 +305,14 @@ function saveDemoLinks(storage: StorageLike, links: StoredDemoLink[]): void {
 }
 
 /** Demo dashboard: demo analytics rows + demo scheduled posts, both
- *  clearly labelled demo by the page. Live data never flows here. */
+ *  clearly labelled demo by the page. Live data never flows here.
+ *  `workspaceId` scopes the scheduled posts to that workspace —
+ *  without it, a demo link for workspace A would list workspace B's
+ *  scheduled posts too. */
 export function buildDemoPublicDashboard(
   workspaceName: string,
   linkName: string,
+  workspaceId?: string,
 ): PublicDashboard {
   const rows = getAnalyticsRows();
   const reach = rows.reduce((s, r) => s + r.reach, 0);
@@ -327,7 +331,11 @@ export function buildDemoPublicDashboard(
     perPlatformMap.set(r.platform, row);
   }
   const scheduledPosts: PublicScheduledPost[] = loadDemoPosts()
-    .filter((p) => p.status === "scheduled")
+    .filter(
+      (p) =>
+        p.status === "scheduled" &&
+        (workspaceId === undefined || p.workspaceId === workspaceId),
+    )
     .sort((a, b) => (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? ""))
     .slice(0, 50)
     .map((p) => ({
@@ -419,11 +427,14 @@ export async function listShareLinks(
 }
 
 /** Revoke a link. Takes effect immediately: the next resolution
- *  re-checks the row and refuses it. Returns false on failure. */
+ *  re-checks the row and refuses it. Returns false on failure.
+ *  In demo mode `workspaceId` scopes the revoke to that workspace's
+ *  links (live mode is guarded by the RLS update policy). */
 export async function revokeShareLink(
   db: ShareDb | null,
   storage: StorageLike,
   id: string,
+  workspaceId?: string,
 ): Promise<boolean> {
   const revokedAt = new Date().toISOString();
   if (db) {
@@ -431,7 +442,9 @@ export async function revokeShareLink(
     return !error;
   }
   const links = loadDemoLinks(storage);
-  const link = links.find((l) => l.id === id);
+  const link = links.find(
+    (l) => l.id === id && (workspaceId === undefined || l.workspaceId === workspaceId),
+  );
   if (!link) return false;
   link.revokedAt = revokedAt;
   saveDemoLinks(storage, links);
@@ -466,7 +479,7 @@ export async function resolveShareToken(
   if (!link) return { ok: false, error: "unavailable" };
   return {
     ok: true,
-    dashboard: buildDemoPublicDashboard(link.workspaceName, link.name),
+    dashboard: buildDemoPublicDashboard(link.workspaceName, link.name, link.workspaceId),
     demo: true,
   };
 }

@@ -35,6 +35,13 @@ import {
 } from "./demo";
 import { DEFAULT_TIMEZONE } from "./timezone";
 import { planTargetRebuild } from "./targetRebuild";
+import {
+  browserDemoStorage,
+  migrateLegacyDemoKey,
+  readScopedRawDemo,
+  writeScopedRawDemo,
+  type DemoStorageLike,
+} from "./demoStore";
 import type { YouTubePrivacy } from "@social-hub/providers";
 import {
   applyBulkDelete,
@@ -51,6 +58,65 @@ export type Role = "owner" | "editor" | "approver" | "viewer";
 const APPROVAL_KEY = "sh_approval_required_v1";
 const TIMEZONE_KEY = "sh_timezone_v1";
 const BULK_OPS_KEY = "sh_bulk_operations_v1";
+
+/**
+ * Demo posts created before workspaces existed carry an empty
+ * `workspaceId` (the Phase 1 draft migration in lib/demo.ts). They
+ * belong to the user's first (original) workspace — assign them
+ * there once, so they stop showing up in EVERY workspace (the old
+ * refresh filter `!p.workspaceId || ...` leaked them everywhere).
+ * Returns the list with orphans stamped, and whether anything changed.
+ */
+export function assignOrphanDemoPosts(
+  posts: Post[],
+  firstWorkspaceId: string | null,
+): { posts: Post[]; changed: boolean } {
+  if (!firstWorkspaceId) return { posts, changed: false };
+  let changed = false;
+  const next = posts.map((p) => {
+    if (p.workspaceId) return p;
+    changed = true;
+    return { ...p, workspaceId: firstWorkspaceId };
+  });
+  return { posts: next, changed };
+}
+
+/** Demo posts visible in one workspace — strictly that workspace's rows. */
+export function filterDemoPostsForWorkspace(posts: Post[], workspaceId: string): Post[] {
+  return posts.filter((p) => p.workspaceId === workspaceId);
+}
+
+/** Read the approval/timezone setting for one workspace (demo
+ *  storage). The legacy global value is migrated once into the
+ *  owning workspace (see lib/demoStore.ts); a workspace that never
+ *  saved its own value gets the default (approval ON, default
+ *  timezone) — never another workspace's value. */
+export function loadApprovalRequiredFor(
+  storage: DemoStorageLike,
+  workspaceId: string | null,
+  ownerWorkspaceId: string | null,
+): boolean {
+  if (workspaceId) {
+    migrateLegacyDemoKey(storage, APPROVAL_KEY, ownerWorkspaceId);
+    const scoped = readScopedRawDemo(storage, APPROVAL_KEY, workspaceId);
+    if (scoped === "off") return false;
+    if (scoped === "on") return true;
+  }
+  return true; // Default ON — nothing publishes without approval.
+}
+
+export function loadTimezoneFor(
+  storage: DemoStorageLike,
+  workspaceId: string | null,
+  ownerWorkspaceId: string | null,
+): string {
+  if (workspaceId) {
+    migrateLegacyDemoKey(storage, TIMEZONE_KEY, ownerWorkspaceId);
+    const scoped = readScopedRawDemo(storage, TIMEZONE_KEY, workspaceId);
+    if (scoped) return scoped;
+  }
+  return DEFAULT_TIMEZONE;
+}
 
 /** Phase 11: demo-mode bulk-operation storage (live mode uses the bulk_operations table). */
 function loadDemoBulkOperations(wsId: string): BulkOperation[] {
@@ -93,6 +159,14 @@ function loadTimezone(): string {
     // Ignore.
   }
   return DEFAULT_TIMEZONE;
+}
+
+/** The workspace legacy (pre-workspace) demo settings belong to:
+ *  the first demo workspace when one exists, else the workspace
+ *  open at upgrade time. */
+function settingsOwnerWorkspaceId(workspaceId: string | null): string | null {
+  const first = loadDemoWorkspaces()[0]?.id ?? null;
+  return first ?? workspaceId;
 }
 
 export interface CreatePostInput {
@@ -194,23 +268,51 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const canApprove = role === "owner" || role === "approver";
   const canEdit = role === "owner" || role === "editor" || role === "approver";
 
-  const setApprovalRequired = useCallback((on: boolean) => {
-    try {
-      localStorage.setItem(APPROVAL_KEY, on ? "on" : "off");
-    } catch {
-      // Ignore.
-    }
-    setApprovalRequiredState(on);
-  }, []);
+  const setApprovalRequired = useCallback(
+    (on: boolean) => {
+      // Per-workspace setting: toggling it in workspace B never
+      // changes workspace A.
+      if (workspaceId) {
+        writeScopedRawDemo(browserDemoStorage(), APPROVAL_KEY, workspaceId, on ? "on" : "off");
+      } else {
+        try {
+          localStorage.setItem(APPROVAL_KEY, on ? "on" : "off");
+        } catch {
+          // Ignore.
+        }
+      }
+      setApprovalRequiredState(on);
+    },
+    [workspaceId],
+  );
 
-  const setTimezone = useCallback((tz: string) => {
-    try {
-      localStorage.setItem(TIMEZONE_KEY, tz);
-    } catch {
-      // Ignore.
-    }
-    setTimezoneState(tz);
-  }, []);
+  const setTimezone = useCallback(
+    (tz: string) => {
+      if (workspaceId) {
+        writeScopedRawDemo(browserDemoStorage(), TIMEZONE_KEY, workspaceId, tz);
+      } else {
+        try {
+          localStorage.setItem(TIMEZONE_KEY, tz);
+        } catch {
+          // Ignore.
+        }
+      }
+      setTimezoneState(tz);
+    },
+    [workspaceId],
+  );
+
+  // Reload the per-workspace approval/timezone settings whenever the
+  // current workspace changes (the initial state above only knows
+  // the legacy global value — a switch must not keep workspace A's
+  // settings visible in workspace B).
+  useEffect(() => {
+    if (!workspaceId) return;
+    const storage = browserDemoStorage();
+    const owner = settingsOwnerWorkspaceId(workspaceId);
+    setApprovalRequiredState(loadApprovalRequiredFor(storage, workspaceId, owner));
+    setTimezoneState(loadTimezoneFor(storage, workspaceId, owner));
+  }, [workspaceId]);
 
   // -- Live (Supabase) loaders -------------------------------------------
   const loadLivePosts = useCallback(async (wsId: string): Promise<Post[]> => {
@@ -307,7 +409,11 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       setBulkOperations(pruneExpiredOperations(await loadLiveBulkOperations(workspaceId)));
       return;
     }
-    setPosts(loadDemoPosts().filter((p) => !p.workspaceId || p.workspaceId === workspaceId));
+    // Persist the one-time orphan assignment so legacy posts stop
+    // leaking into every workspace.
+    const assigned = assignOrphanDemoPosts(loadDemoPosts(), loadDemoWorkspaces()[0]?.id ?? null);
+    if (assigned.changed) saveDemoPosts(assigned.posts);
+    setPosts(filterDemoPostsForWorkspace(assigned.posts, workspaceId));
     setWorkspaceEvergreenPausedState(
       Boolean(loadDemoWorkspaces().find((w) => w.id === workspaceId)?.evergreenPaused),
     );

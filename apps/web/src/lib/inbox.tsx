@@ -46,7 +46,15 @@ import {
 } from "@social-hub/core";
 import { appMode, supabase } from "./supabase";
 import { useAuth } from "./auth";
-import { newId } from "./demo";
+import { loadDemoWorkspaces, newId } from "./demo";
+import {
+  browserDemoStorage,
+  migrateLegacyDemoKey,
+  readScopedDemo,
+  scopedDemoKey,
+  writeScopedDemo,
+  type DemoStorageLike,
+} from "./demoStore";
 
 export type ThreadStatus = "new" | "replied" | "done";
 
@@ -85,20 +93,125 @@ const ENGINE_KEY = "sh_inbox_engine_v1";
 const AUTOREPLY_LOG_KEY = "sh_auto_reply_log_v1";
 const LIVE_KEY = "sh_live_auto_replies_v1";
 
+/** Scoped demo-storage key for one inbox list in one workspace. */
+export function inboxDemoKey(base: string, workspaceId: string): string {
+  return scopedDemoKey(base, workspaceId);
+}
+
+/** The workspace pre-workspace legacy inbox data belongs to: the
+ *  first demo workspace when one exists, else the workspace open at
+ *  upgrade time. */
+export function inboxLegacyOwnerId(workspaceId: string | null): string | null {
+  const first = loadDemoWorkspaces()[0]?.id ?? null;
+  return first ?? workspaceId;
+}
+
+/** All demo-mode inbox lists for one workspace (pure + injectable,
+ *  so isolation tests can feed rows from two workspaces into one
+ *  store and check only the current workspace's rows come back). */
+export interface DemoInboxLists {
+  threads: InboxThread[];
+  rules: AutomationRule[];
+  runs: AutomationRun[];
+  savedReplies: SavedReply[];
+  autoReplyLog: AutoReplyLogEntry[];
+  liveAutoReplies: boolean;
+}
+
+export function loadDemoInboxLists(
+  storage: DemoStorageLike,
+  workspaceId: string,
+  ownerWorkspaceId: string | null,
+): DemoInboxLists {
+  for (const base of [
+    THREADS_KEY,
+    RULES_KEY,
+    RUNS_KEY,
+    REPLIES_KEY,
+    AUTOREPLY_LOG_KEY,
+    LIVE_KEY,
+  ]) {
+    migrateLegacyDemoKey(storage, base, ownerWorkspaceId);
+  }
+  // Threads re-seed when the stored list is empty (the original
+  // demo behaviour); rules keep an explicitly emptied list empty.
+  const hasThreads =
+    storage.getItem(inboxDemoKey(THREADS_KEY, workspaceId)) !== null;
+  const threads = hasThreads
+    ? readScopedDemo<InboxThread[]>(storage, THREADS_KEY, workspaceId, [])
+    : seedThreads();
+  const rules = readScopedDemo<AutomationRule[]>(
+    storage,
+    RULES_KEY,
+    workspaceId,
+    seedRules(workspaceId),
+  );
+  const savedReplies = readScopedDemo<SavedReply[]>(
+    storage,
+    REPLIES_KEY,
+    workspaceId,
+    [],
+  );
+  return {
+    threads: threads.length > 0 ? threads : seedThreads(),
+    rules,
+    runs: readScopedDemo<AutomationRun[]>(storage, RUNS_KEY, workspaceId, []),
+    savedReplies: savedReplies.length > 0 ? savedReplies : seedReplies(),
+    autoReplyLog: readScopedDemo<AutoReplyLogEntry[]>(storage, AUTOREPLY_LOG_KEY, workspaceId, []),
+    liveAutoReplies: readScopedDemo<boolean>(storage, LIVE_KEY, workspaceId, false),
+  };
+}
+
+export function saveDemoInboxLists(
+  storage: DemoStorageLike,
+  workspaceId: string,
+  lists: {
+    threads: InboxThread[];
+    rules: AutomationRule[];
+    runs: AutomationRun[];
+    savedReplies?: SavedReply[];
+    autoReplyLog?: AutoReplyLogEntry[];
+    liveAutoReplies?: boolean;
+  },
+): void {
+  writeScopedDemo(storage, THREADS_KEY, workspaceId, lists.threads);
+  writeScopedDemo(storage, RULES_KEY, workspaceId, lists.rules);
+  writeScopedDemo(storage, RUNS_KEY, workspaceId, lists.runs);
+  if (lists.savedReplies !== undefined) {
+    writeScopedDemo(storage, REPLIES_KEY, workspaceId, lists.savedReplies);
+  }
+  if (lists.autoReplyLog !== undefined) {
+    writeScopedDemo(storage, AUTOREPLY_LOG_KEY, workspaceId, lists.autoReplyLog);
+  }
+  if (lists.liveAutoReplies !== undefined) {
+    writeScopedDemo(storage, LIVE_KEY, workspaceId, lists.liveAutoReplies);
+  }
+}
+
+/** Demo rule-engine state for one workspace (daily caps etc.). */
+export function loadDemoEngineState(
+  storage: DemoStorageLike,
+  workspaceId: string,
+  ownerWorkspaceId: string | null,
+): RuleEngineState {
+  migrateLegacyDemoKey(storage, ENGINE_KEY, ownerWorkspaceId);
+  return readScopedDemo<RuleEngineState>(storage, ENGINE_KEY, workspaceId, emptyRuleEngineState());
+}
+
+export function saveDemoEngineState(
+  storage: DemoStorageLike,
+  workspaceId: string,
+  state: RuleEngineState,
+): void {
+  writeScopedDemo(storage, ENGINE_KEY, workspaceId, state);
+}
+
 function read<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
-  }
-}
-
-function write(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore.
   }
 }
 
@@ -330,6 +443,16 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     read<RuleEngineState>(ENGINE_KEY, emptyRuleEngineState()),
   );
 
+  // The demo rule-engine state is per workspace: reload it whenever
+  // the current workspace changes (the initializer above only knows
+  // the legacy global value).
+  useEffect(() => {
+    if (appMode !== "demo" || !workspaceId) return;
+    setEngineState(
+      loadDemoEngineState(browserDemoStorage(), workspaceId, inboxLegacyOwnerId(workspaceId)),
+    );
+  }, [workspaceId]);
+
   const refresh = useCallback(async () => {
     if (!workspaceId) {
       setThreads([]);
@@ -421,18 +544,29 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         (wsRow as { live_auto_replies_enabled?: boolean } | null)
           ?.live_auto_replies_enabled ?? false,
       );
-      setSavedReplies(read<SavedReply[]>(REPLIES_KEY, seedReplies()));
+      // Saved replies are per workspace even in live mode (there is
+      // no saved_replies table yet — see the demo-mode note above).
+      setSavedReplies(
+        loadDemoInboxLists(browserDemoStorage(), workspaceId, inboxLegacyOwnerId(workspaceId))
+          .savedReplies,
+      );
       return;
     }
-    // Demo mode.
-    const seeded = read<InboxThread[]>(THREADS_KEY, []);
-    setThreads(seeded.length > 0 ? seeded : seedThreads());
-    setRules(read<AutomationRule[]>(RULES_KEY, seedRules(workspaceId)));
-    setRuns(read<AutomationRun[]>(RUNS_KEY, []));
-    setSavedReplies(read<SavedReply[]>(REPLIES_KEY, seedReplies()));
+    // Demo mode — every list is scoped to the current workspace
+    // (see loadDemoInboxLists): switching workspaces never shows
+    // another workspace's threads, rules, runs or replies.
+    const demo = loadDemoInboxLists(
+      browserDemoStorage(),
+      workspaceId,
+      inboxLegacyOwnerId(workspaceId),
+    );
+    setThreads(demo.threads);
+    setRules(demo.rules);
+    setRuns(demo.runs);
+    setSavedReplies(demo.savedReplies);
     // Phase 11 — demo auto-reply log + live opt-in (localStorage).
-    setAutoReplyLog(read<AutoReplyLogEntry[]>(AUTOREPLY_LOG_KEY, []));
-    setLiveAutoRepliesState(read<boolean>(LIVE_KEY, false));
+    setAutoReplyLog(demo.autoReplyLog);
+    setLiveAutoRepliesState(demo.liveAutoReplies);
   }, [workspaceId]);
 
   useEffect(() => {
@@ -440,17 +574,21 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   useEffect(() => {
-    if (appMode === "demo") write(ENGINE_KEY, engineState);
-  }, [engineState]);
+    if (appMode === "demo" && workspaceId) {
+      saveDemoEngineState(browserDemoStorage(), workspaceId, engineState);
+    }
+  }, [engineState, workspaceId]);
 
   const persistDemo = useCallback(
     (nextThreads: InboxThread[], nextRules: AutomationRule[], nextRuns: AutomationRun[]) => {
-      if (appMode !== "demo") return;
-      write(THREADS_KEY, nextThreads);
-      write(RULES_KEY, nextRules);
-      write(RUNS_KEY, nextRuns);
+      if (appMode !== "demo" || !workspaceId) return;
+      saveDemoInboxLists(browserDemoStorage(), workspaceId, {
+        threads: nextThreads,
+        rules: nextRules,
+        runs: nextRuns,
+      });
     },
-    [],
+    [workspaceId],
   );
 
   const reply = useCallback(
@@ -620,8 +758,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const setLiveAutoReplies = useCallback(
     async (enabled: boolean) => {
       setLiveAutoRepliesState(enabled);
-      if (appMode === "demo") {
-        write(LIVE_KEY, enabled);
+      if (appMode === "demo" && workspaceId) {
+        writeScopedDemo(browserDemoStorage(), LIVE_KEY, workspaceId, enabled);
         return;
       }
       if (appMode === "live" && supabase && workspaceId) {
@@ -665,21 +803,31 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     [persistDemo, threads, runs],
   );
 
-  const addSavedReply = useCallback((title: string, body: string) => {
-    setSavedReplies((prev) => {
-      const next = [...prev, { id: newId("reply"), title, body }];
-      write(REPLIES_KEY, next);
-      return next;
-    });
-  }, []);
+  const addSavedReply = useCallback(
+    (title: string, body: string) => {
+      setSavedReplies((prev) => {
+        const next = [...prev, { id: newId("reply"), title, body }];
+        if (workspaceId) {
+          writeScopedDemo(browserDemoStorage(), REPLIES_KEY, workspaceId, next);
+        }
+        return next;
+      });
+    },
+    [workspaceId],
+  );
 
-  const deleteSavedReply = useCallback((id: string) => {
-    setSavedReplies((prev) => {
-      const next = prev.filter((r) => r.id !== id);
-      write(REPLIES_KEY, next);
-      return next;
-    });
-  }, []);
+  const deleteSavedReply = useCallback(
+    (id: string) => {
+      setSavedReplies((prev) => {
+        const next = prev.filter((r) => r.id !== id);
+        if (workspaceId) {
+          writeScopedDemo(browserDemoStorage(), REPLIES_KEY, workspaceId, next);
+        }
+        return next;
+      });
+    },
+    [workspaceId],
+  );
 
   const simulateComment = useCallback(
     (body: string, senderName: string) => {
@@ -716,7 +864,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       };
       setAutoReplyLog((prev) => {
         const next = [...prev, logEntry];
-        write(AUTOREPLY_LOG_KEY, next);
+        writeScopedDemo(browserDemoStorage(), AUTOREPLY_LOG_KEY, workspaceId, next);
         return next;
       });
       const run: AutomationRun = {

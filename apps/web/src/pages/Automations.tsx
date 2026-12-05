@@ -6,7 +6,7 @@
 // fetches — CORS — the Worker does the live fetching in production).
 // Live mode: the same feed configs are read by the RSS Worker
 // (backend/workers/rss) from the rss_feeds table.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_DAILY_CAP,
   csvTemplate,
@@ -22,33 +22,22 @@ import {
   type RuleAction,
 } from "@social-hub/core";
 import { DEMO_PLATFORMS, newId, type DemoPlatform, type PostMediaItem } from "../lib/demo";
+import { useAuth } from "../lib/auth";
 import { usePosts } from "../lib/posts";
 import { useSettings } from "../lib/settings";
 import { useInbox } from "../lib/inbox";
 import { useAi } from "../lib/ai";
 import { appMode } from "../lib/supabase";
 import { Card } from "../components/ui";
+import {
+  browserStorage as rssStorage,
+  createRssFeedToStore,
+  loadRssFeeds,
+  saveRssFeeds,
+  type StoredFeed,
+} from "../lib/rssFeeds";
 
-const FEEDS_KEY = "sh_rss_feeds_v1";
 const SEEN_KEY = "sh_rss_seen_v1";
-
-interface StoredFeed {
-  id: string;
-  url: string;
-  template: string;
-  frequency: "hourly" | "daily" | "weekly";
-  platforms: DemoPlatform[];
-  mode: "draft" | "scheduled";
-}
-
-function loadFeeds(): StoredFeed[] {
-  try {
-    const raw = localStorage.getItem(FEEDS_KEY);
-    return raw ? (JSON.parse(raw) as StoredFeed[]) : [];
-  } catch {
-    return [];
-  }
-}
 
 function loadSeen(): Record<string, string[]> {
   try {
@@ -61,9 +50,17 @@ function loadSeen(): Record<string, string[]> {
 
 export function AutomationsPage() {
   const { strings } = useSettings();
+  const { currentWorkspace } = useAuth();
   const { createPost, approvalRequired } = usePosts();
   const { rules, runs, addRule, toggleRule, deleteRule, setRuleMode } = useInbox();
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // RSS feeds are per workspace (lib/rssFeeds.ts): the list is
+  // reloaded on every workspace switch, and a feed added here is
+  // stamped with the current workspace — the old code kept one
+  // global list with no workspace id at all.
+  const workspaceId = currentWorkspace?.id ?? "demo";
+  const feedStorage = useMemo(() => rssStorage(), []);
 
   // -- Automation rules (Phase 8) ----------------------------------------
   const [ruleName, setRuleName] = useState("");
@@ -181,7 +178,12 @@ export function AutomationsPage() {
   }, [csvResult]);
 
   // -- RSS ------------------------------------------------------------------
-  const [feeds, setFeeds] = useState<StoredFeed[]>(loadFeeds);
+  const [feeds, setFeeds] = useState<StoredFeed[]>(() =>
+    loadRssFeeds(feedStorage, workspaceId, workspaceId),
+  );
+  useEffect(() => {
+    setFeeds(loadRssFeeds(feedStorage, workspaceId, workspaceId));
+  }, [feedStorage, workspaceId]);
   const [feedUrl, setFeedUrl] = useState("");
   const [feedTemplate, setFeedTemplate] = useState(DEFAULT_RSS_TEMPLATE);
   const [feedFrequency, setFeedFrequency] = useState<StoredFeed["frequency"]>("daily");
@@ -191,11 +193,7 @@ export function AutomationsPage() {
 
   const saveFeeds = (next: StoredFeed[]) => {
     setFeeds(next);
-    try {
-      localStorage.setItem(FEEDS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore.
-    }
+    saveRssFeeds(feedStorage, workspaceId, next);
   };
 
   const addFeed = () => {
@@ -209,14 +207,16 @@ export function AutomationsPage() {
     }
     saveFeeds([
       ...feeds,
-      {
-        id: newId("feed"),
-        url: url.toString(),
-        template: feedTemplate,
-        frequency: feedFrequency,
-        platforms: feedPlatforms,
-        mode: feedMode,
-      },
+      createRssFeedToStore(
+        {
+          url: url.toString(),
+          template: feedTemplate,
+          frequency: feedFrequency,
+          platforms: feedPlatforms,
+          mode: feedMode,
+        },
+        workspaceId,
+      ),
     ]);
     setFeedUrl("");
     setRssMsg("");

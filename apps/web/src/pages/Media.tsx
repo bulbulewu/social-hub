@@ -310,11 +310,12 @@ export function MediaPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) 
     try {
       if (imageProvider === "pollinations") {
         // Free, no key — the anonymous Pollinations endpoint.
-        // Phase 11: a successful generation is counted once, locally.
+        // Phase 11: a successful generation is counted once, locally,
+        // against the current workspace (see lib/usage.ts).
         const res = await generatePollinationsImage(imagePromptForRatio(imageAspect, imagePrompt), {
           aspectRatio: imageAspect,
           fetchFn: fetchPollinationsHttp,
-          onCall: pollinationsUsageRecorder(usageStorage()),
+          onCall: pollinationsUsageRecorder(usageStorage(), () => currentWorkspace?.id ?? null),
         });
         setGeneratedImage({
           dataUrl: res.dataUrl,

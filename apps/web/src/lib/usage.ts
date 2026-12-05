@@ -28,29 +28,60 @@ export type { StorageLike } from "./competitors";
 
 const USAGE_KEY = "sh_ai_usage_v1";
 
+/**
+ * The workspace AI calls are recorded against. The Gemini recorder
+ * is created once at module load (lib/ai.tsx), before any component
+ * knows the current workspace, so the current workspace id is kept
+ * here and set by useAi() whenever it changes. There is only ever
+ * one current workspace at a time, so one module-level value is
+ * enough — and it keeps every call site (Gemini + Pollinations)
+ * recording against the same workspace.
+ */
+let currentWorkspaceId: string | null = null;
+
+/** Set the workspace AI usage is recorded against (called by useAi). */
+export function setUsageWorkspaceId(workspaceId: string | null): void {
+  currentWorkspaceId = workspaceId;
+}
+
+/** The workspace AI usage is currently recorded against. */
+export function getUsageWorkspaceId(): string | null {
+  return currentWorkspaceId;
+}
+
 /** The recorder every AI call site shares — one function, no duplicates. */
 export function recordAiUsage(
   storage: StorageLike,
   provider: UsageProvider,
   feature: UsageFeature,
   at: Date = new Date(),
+  workspaceId: string | null = currentWorkspaceId,
 ): void {
   try {
     const entries = loadUsageEntries(storage);
-    storage.setItem(USAGE_KEY, JSON.stringify(recordUsage(entries, provider, feature, at)));
+    storage.setItem(
+      USAGE_KEY,
+      JSON.stringify(recordUsage(entries, provider, feature, at, workspaceId)),
+    );
   } catch {
     // Ignore storage failures — usage counting must never break a feature.
   }
 }
 
 /** The GeminiClient `onAiCall` callback: records the call as it completes. */
-export function geminiUsageRecorder(storage: StorageLike): (call: AiCallRecord) => void {
-  return (call) => recordAiUsage(storage, call.provider, call.feature);
+export function geminiUsageRecorder(
+  storage: StorageLike,
+  getWorkspaceId: () => string | null = getUsageWorkspaceId,
+): (call: AiCallRecord) => void {
+  return (call) => recordAiUsage(storage, call.provider, call.feature, new Date(), getWorkspaceId());
 }
 
 /** The Pollinations `onCall` callback for one generated image. */
-export function pollinationsUsageRecorder(storage: StorageLike): () => void {
-  return () => recordAiUsage(storage, "pollinations", "image");
+export function pollinationsUsageRecorder(
+  storage: StorageLike,
+  getWorkspaceId: () => string | null = getUsageWorkspaceId,
+): () => void {
+  return () => recordAiUsage(storage, "pollinations", "image", new Date(), getWorkspaceId());
 }
 
 export function loadUsageEntries(storage: StorageLike): UsageEntry[] {
@@ -64,14 +95,30 @@ export function loadUsageEntries(storage: StorageLike): UsageEntry[] {
   }
 }
 
-export function loadUsageSummary(storage: StorageLike, now: Date = new Date()): UsageSummary {
-  return summarizeUsage(loadUsageEntries(storage), now);
+export function loadUsageSummary(
+  storage: StorageLike,
+  now: Date = new Date(),
+  workspaceId?: string | null,
+): UsageSummary {
+  return summarizeUsage(loadUsageEntries(storage), now, workspaceId);
 }
 
-/** Clear the locally counted usage (the counts are local-only, so this only clears this browser). */
-export function clearUsage(storage: StorageLike): void {
+/**
+ * Clear the locally counted usage. With a workspace id, only that
+ * workspace's entries are cleared (plus pre-scoping entries, which
+ * cannot be attributed to any workspace); without one, everything
+ * is cleared. Other workspaces' counts are never touched.
+ */
+export function clearUsage(storage: StorageLike, workspaceId?: string | null): void {
   try {
-    storage.setItem(USAGE_KEY, JSON.stringify([]));
+    if (!workspaceId) {
+      storage.setItem(USAGE_KEY, JSON.stringify([]));
+      return;
+    }
+    const kept = loadUsageEntries(storage).filter(
+      (e) => e.workspaceId !== undefined && e.workspaceId !== workspaceId,
+    );
+    storage.setItem(USAGE_KEY, JSON.stringify(kept));
   } catch {
     // Ignore storage failures.
   }
