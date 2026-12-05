@@ -76,7 +76,10 @@ export interface PostStore {
   listDue(now: string): Promise<DueTarget[]>;
   /** Atomically claim a target. False = another run already claimed it. */
   claimTarget(targetId: string, attemptId: string): Promise<boolean>;
-  markPublished(targetId: string, externalId: string, publishedAt: string): Promise<void>;
+  /** Mark published. `url` (optional) is the public permalink, written
+   *  to post_targets.external_url when the provider returned one
+   *  (migration 0022). Existing 3-arg call sites keep working. */
+  markPublished(targetId: string, externalId: string, publishedAt: string, url?: string): Promise<void>;
   markFailed(targetId: string, error: string): Promise<void>;
   listTargetsForPost(postId: string): Promise<TargetStatus[]>;
   markPostPublished(postId: string, publishedAt?: string): Promise<void>;
@@ -364,6 +367,13 @@ export async function runScheduler(
 
     let lastError = "";
     let published = false;
+    // Meta-only rate-limit rule (Workstream B): a rate-limited
+    // Facebook/Instagram target is NOT retried in this run and is
+    // NOT failed — it stays pending for a later run. (The claim lock
+    // stays until it goes stale, STALE_LOCK_MS, then the next run
+    // reclaims it.) Every other platform keeps the retry behaviour
+    // below.
+    let metaRateLimited = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       entry.attempts = attempt;
       const result = await provider.publish(input);
@@ -372,6 +382,7 @@ export async function runScheduler(
           target.targetId,
           result.externalId ?? "",
           result.publishedAt ?? nowIso,
+          result.url,
         );
         entry.outcome = "published";
         report.published += 1;
@@ -380,6 +391,13 @@ export async function runScheduler(
       }
       const err = result.error;
       lastError = err ? `${err.kind}: ${err.message}` : "unknown publish error";
+      if (
+        err?.kind === "rate_limited" &&
+        (target.platform === "facebook" || target.platform === "instagram")
+      ) {
+        metaRateLimited = true;
+        break;
+      }
       if (!err || !isRetryable(err.kind) || err.permanent) break;
       if (attempt < maxAttempts) {
         // A rate limit's retryAfterMs is authoritative; otherwise use
@@ -393,10 +411,16 @@ export async function runScheduler(
     }
 
     if (!published) {
-      await store.markFailed(target.targetId, lastError);
-      entry.outcome = "failed";
-      entry.error = lastError;
-      report.failed += 1;
+      if (metaRateLimited) {
+        entry.outcome = "skipped";
+        entry.error = lastError;
+        report.skipped += 1;
+      } else {
+        await store.markFailed(target.targetId, lastError);
+        entry.outcome = "failed";
+        entry.error = lastError;
+        report.failed += 1;
+      }
     }
     await settlePost(target.postId, target.workspaceId, published ? undefined : lastError);
   }

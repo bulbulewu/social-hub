@@ -43,6 +43,14 @@ import {
 } from "./youtubeOAuth";
 import { handleYouTubeGrowthPreview } from "./growthPreview";
 import {
+  getMetaStatus,
+  handleMetaConnect,
+  handleMetaLive,
+  handleMetaTestPost,
+  isMetaPlatform,
+  registerMetaPlatform,
+} from "./meta";
+import {
   CONNECT_PLATFORMS,
   connectPlatformProvider,
   handlePlatformOAuthCallback,
@@ -77,6 +85,17 @@ export interface Env {
   GOOGLE_BUSINESS_CLIENT_SECRET?: string;
   THREADS_CLIENT_ID?: string;
   THREADS_APP_SECRET?: string;
+  // Meta Graph API (meta.ts, Workstream B). The user's own Meta app:
+  // the Page token + IG token are long-lived server tokens — they
+  // live ONLY as Worker secrets, never in the browser or repo. No
+  // Meta app exists yet (developer phone verification in progress),
+  // so these are unset until the user supplies them.
+  META_APP_ID?: string;
+  META_APP_SECRET?: string;
+  META_PAGE_ID?: string;
+  META_PAGE_ACCESS_TOKEN?: string;
+  META_IG_USER_ID?: string;
+  META_IG_ACCESS_TOKEN?: string;
 }
 
 interface ScheduledEvent {
@@ -234,6 +253,21 @@ export async function buildRegistry(
   for (const platform of CONNECT_PLATFORMS) {
     if (!duePlatforms.has(platform)) continue;
     await registerPlatform(env, registry, platform);
+  }
+  // Meta (Facebook Page + Instagram, Workstream B): server-token
+  // providers from Worker env only (see meta.ts). A platform whose
+  // provider cannot connect stays unregistered, so its targets stay
+  // pending — never failed for our own token problem.
+  for (const platform of ["facebook", "instagram"] as const) {
+    if (!duePlatforms.has(platform)) continue;
+    const provider = await registerMetaPlatform(env, platform).catch(() => null);
+    if (provider) {
+      registry.register(provider);
+    } else {
+      console.error(
+        `scheduler: meta ${platform} could not connect — its targets stay pending`,
+      );
+    }
   }
   return registry;
 }
@@ -469,6 +503,79 @@ export default {
         { store },
       );
       return json(result.body, result.status, cors);
+    }
+    // Meta Graph API (meta.ts, Workstream B).
+    // POST /meta/status — {workspaceId} + Bearer JWT ->
+    //   {ok, meta: {booleans only}, facebook: {...}, instagram: {...}}.
+    // POST /meta/connect — {workspaceId, platform} + Bearer JWT ->
+    //   {ok, displayName} or {error, code} (setup_incomplete /
+    //   token_expired / not_professional / not_linked).
+    // POST /meta/test-post — {workspaceId, platform} + Bearer JWT ->
+    //   {ok, externalId, url?} or {error} (publishes one real test post).
+    // POST /meta/live — {workspaceId, platform, live} + Bearer JWT ->
+    //   {ok, liveEnabled} or {error, code: "not_verified"}.
+    // Unknown platform -> 400. Tokens are never returned.
+    if (request.method === "POST" && url.pathname.startsWith("/meta/")) {
+      const action = url.pathname.slice("/meta/".length);
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const { workspaceId, platform, live } = (body ?? {}) as {
+        workspaceId?: unknown;
+        platform?: unknown;
+        live?: unknown;
+      };
+      if (typeof workspaceId !== "string" || !workspaceId) {
+        return json({ error: "workspaceId is required" }, 400, cors);
+      }
+      const authHeader = request.headers.get("Authorization");
+      if (action === "status") {
+        const result = await getMetaStatus(env, { workspaceId, authHeader });
+        return json(result.body, result.status, cors);
+      }
+      if (typeof platform !== "string" || !isMetaPlatform(platform)) {
+        return json(
+          { error: `unknown platform: ${String(platform ?? "")}`, code: "unknown_platform" },
+          400,
+          cors,
+        );
+      }
+      if (action === "connect") {
+        const result = await handleMetaConnect(env, {
+          workspaceId,
+          platform,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "test-post") {
+        const result = await handleMetaTestPost(env, {
+          workspaceId,
+          platform,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "live") {
+        if (typeof live !== "boolean") {
+          return json({ error: "live is required (true/false)" }, 400, cors);
+        }
+        const result = await handleMetaLive(env, {
+          workspaceId,
+          platform,
+          live,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      return json(
+        { error: `unknown meta action: ${action}`, code: "unknown_platform" },
+        400,
+        cors,
+      );
     }
     if (request.method !== "POST" || url.pathname !== "/run") {
       return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404, cors);
