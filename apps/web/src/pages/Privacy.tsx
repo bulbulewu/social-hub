@@ -12,7 +12,7 @@ export function PrivacyPage() {
       <main className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10 dark:border-slate-800 dark:bg-slate-900">
         <h1 className="text-2xl font-bold">Social Hub — Privacy Policy</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Last updated: 4 December 2026
+          Last updated: 5 December 2026
         </p>
 
         <p className="mt-6">
@@ -56,6 +56,29 @@ export function PrivacyPage() {
           that service&apos;s own privacy policy.
         </p>
 
+        <h2 className="mt-8 text-lg font-semibold">Google user data</h2>
+        <p className="mt-2">
+          When you connect YouTube, Social Hub requests two Google OAuth
+          scopes: https://www.googleapis.com/auth/youtube.upload and
+          https://www.googleapis.com/auth/youtube.readonly. We use
+          youtube.upload only to upload videos you wrote or scheduled to
+          your own YouTube channel, with the title, description, privacy
+          setting and publish time you chose, and only after your
+          approval. We use youtube.readonly only to verify your channel
+          when you connect it (channels.list) and to read back the details
+          of videos the app uploaded for you. We do not read your
+          comments, subscriptions, watch history or any other Google data.
+        </p>
+        <p className="mt-2">
+          Your YouTube refresh token is stored server-side in your own
+          Supabase project (service-role only, never in the browser, never
+          shared with anyone). Disconnecting YouTube in Settings deletes
+          the stored token immediately. We do not sell, share or transmit
+          your Google user data to any third party. Our use of information
+          received from Google APIs adheres to the Google API Services User
+          Data Policy, including the Limited Use requirements.
+        </p>
+
         <h2 className="mt-8 text-lg font-semibold">Your choices</h2>
         <p className="mt-2">
           You can disconnect any platform at any time from Settings, which
@@ -80,7 +103,7 @@ export function PrivacyPage() {
 
         <h1 className="text-2xl font-bold">Social Hub — গোপনীয়তা নীতি</h1>
         <p className="mt-1 text-sm text-slate-500">
-          সর্বশেষ হালনাগাদ: ৪ ডিসেম্বর ২০২৬
+          সর্বশেষ হালনাগাদ: ৫ ডিসেম্বর ২০২৬
         </p>
         <p className="mt-6">
           Social Hub একটি ফ্রি ব্যক্তিগত সোশ্যাল মিডিয়া ড্যাশবোর্ড। আপনি
@@ -97,10 +120,28 @@ export function PrivacyPage() {
           পাঠানো হয়। আমরা বিজ্ঞাপন দিই না, আপনার তথ্য বিক্রি করি না,
           আর আপনার অনুমোদন ছাড়া কিছু প্রকাশ করি না।
         </p>
-        <p className="mt-4">
-          যেকোনো প্ল্যাটফর্ম Settings থেকে বিচ্ছিন্ন করা যায়, তাতে তার
-          টোকেন মুছে যায়। তথ্যের অনুলিপি বা মুছে ফেলার অনুরোধের জন্য
-          ইমেইল করুন: bulbulworka1@gmail.com।
+        <h2 className="mt-8 text-lg font-semibold">Google ব্যবহারকারীর তথ্য</h2>
+        <p className="mt-2">
+          আপনি YouTube যুক্ত করলে, Social Hub দুটি Google OAuth স্কোপ
+          চায়: https://www.googleapis.com/auth/youtube.upload এবং
+          https://www.googleapis.com/auth/youtube.readonly। আমরা
+          youtube.upload শুধু আপনার নিজের YouTube চ্যানেলে আপনার লেখা বা
+          নির্ধারিত ভিডিও আপলোড করতে ব্যবহার করি — আপনার বেছে নেওয়া
+          শিরোনাম, বিবরণ, গোপনীয়তা সেটিং ও প্রকাশের সময়সহ, এবং শুধু
+          আপনার অনুমোদনের পর। আমরা youtube.readonly শুধু যুক্ত করার সময়
+          আপনার চ্যানেল যাচাই করতে (channels.list) এবং অ্যাপটি আপনার জন্য
+          আপলোড করা ভিডিওগুলোর বিবরণ পড়তে ব্যবহার করি। আমরা আপনার
+          মন্তব্য, সাবস্ক্রিপশন, দেখার ইতিহাস বা অন্য কোনো Google তথ্য
+          পড়ি না।
+        </p>
+        <p className="mt-2">
+          আপনার YouTube রিফ্রেশ টোকেন আপনার নিজের Supabase প্রকল্পে
+          সার্ভারে সংরক্ষিত থাকে (শুধু service-role, ব্রাউজারে কখনো নয়,
+          কারো সাথে ভাগ করা হয় না)। Settings থেকে YouTube বিচ্ছিন্ন করলে
+          সংরক্ষিত টোকেন সাথে সাথে মুছে যায়। আমরা আপনার Google
+          ব্যবহারকারীর তথ্য বিক্রি, ভাগ বা কোনো তৃতীয় পক্ষের কাছে পাঠাই
+          না। Google API থেকে পাওয়া তথ্যের আমাদের ব্যবহার Google API
+          Services User Data Policy মেনে চলে, Limited Use শর্তাবলীসহ।
         </p>
       </main>
     </div>

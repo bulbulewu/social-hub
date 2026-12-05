@@ -3044,3 +3044,9 @@ test B1–B9) found 2 fails. Both fixed, verified live in production
 - Tests: 3 new tests in `connectedAccounts.test.ts` (fake Supabase client: exact query asserted, rows without provider/display_name skipped, null/empty data → {}). No DOM harness exists (vitest `environment: node`), so the count itself is covered through the loader the card reads.
 - Verification: web typecheck + build pass; web tests 151 passed + 3 pre-existing `reportSchedules.test.ts` failures (verified identical on clean main via `git stash`: 148 passed + same 3 failed).
 - Still owed: live-browser check signed in as the user — Dashboard must show 8 (YouTube, Mastodon, Telegram, Bluesky, Vimeo, Tumblr, X, TikTok) with the "Live" subtitle, matching Settings.
+
+## 2026-12-05 — Privacy policy: "Google user data" section (Google verification prep)
+
+- Why: the /privacy page never named the `youtube.upload` / `youtube.readonly` scopes or described Google user-data handling (retention, deletion on disconnect, Limited Use) — the most commonly rejected item in Google verification.
+- Fix: new "Google user data" section in `apps/web/src/pages/Privacy.tsx` (English, exact text from the verification checklist §1a, + a Bangla translation in the same pattern as the rest of the page). Names both scopes, what each is used for, that no other Google data is read, server-side refresh-token storage (service-role only), immediate deletion on disconnect, no sale/share/transmission, and adherence to the Google API Services User Data Policy including Limited Use. "Last updated" moved to 5 December 2026 in both languages.
+- Verification: web typecheck + build pass; web tests 151 passed + 3 pre-existing `reportSchedules.test.ts` failures (same known failures).
