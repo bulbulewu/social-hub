@@ -2892,3 +2892,81 @@ No API keys, tokens or passwords in code — `.env` only, never committed.
   deployed Worker was NOT redeployed in this release — its /health
   still reports 0.2.0 until the next Worker deploy. No Worker
   redeploy was needed for this fix.
+
+## 2026-12-05 — B4 Updates Download button + B5 Composer confirm step (live in v0.2.2)
+
+Full practical re-test (overnight curl/API 21/21 pass + morning browser
+test B1–B9) found 2 fails. Both fixed, verified live in production
+(bundle index-DOkpMgUX contains the new strings).
+
+### B4 — Updates page showed NO Download button (commit e55ebb5)
+
+- Root cause: `evaluateUpdates()` in packages/update-client returned
+  only releases NEWER than the installed version, so at 0.2.2 (= latest)
+  `result.releases` was empty and Updates.tsx rendered the "noReleases"
+  text with zero release cards — the Download button code existed but
+  was never reached. The earlier claim that the button "enables when the
+  download map exists" was wrong in the live app.
+- Fix: new `allReleases` field on UpdateCheckResult (all valid releases,
+  newest first); `releases`/`updateAvailable`/`severity`/`blocked`
+  semantics unchanged. Updates.tsx now renders cards from
+  `allReleases`, each with ONE button PER platform asset
+  (Windows .msi, macOS .dmg, Linux .deb, Linux AppImage, Android .apk,
+  extension .zip, web) with i18n labels; entries without a download map
+  keep the graceful disabled button + note. UpdateScreen uses
+  `allReleases[0] ?? releases[0]`. Also added explicit `appImage` to
+  ReleaseDownload (the key the JSON files already use).
+- Stale i18n fixed (bn + en): `updates.checkNote`, `sourceNotLive`,
+  `downloadNotAvailable` no longer claim "no GitHub repo yet" — the repo
+  bulbulewu/social-hub exists and the production bundle already
+  contains VITE_GITHUB_REPO, so `resolveSource()` already picks the
+  GitHub source. No env rewiring was needed.
+- 0.2.0 download map NOT added: all 6 v0.2.0 asset URLs return HTTP
+  404 — draft-release assets are not publicly downloadable via
+  /releases/download/ (control check: v0.2.2 .msi returns 200). The
+  0.2.0 card shows the disabled button until that draft is published
+  or deleted (owner decision, not done here).
+- Tests: update-client 25/25 pass (+4 new); new Updates.test.ts 3/3
+  (0.2.2 yields 6 labelled buttons; 0.2.0 yields none; changelog copy
+  agrees with version.json). Web typecheck + build pass; web tests 139
+  passed + 3 pre-existing reportSchedules failures (verified identical
+  on clean main via stash). No live browser render was possible
+  (no browser in VM; Playwright Chromium download failed) — verified
+  via built bundle + vite preview serving /release/version.json.
+
+### B5 — Composer had NO Confirm step (commit 091ef9a)
+
+- Root cause: Composer.tsx `schedule()` called `createPost()`
+  immediately — clicking "Schedule" created the scheduled post at once
+  (a live browser test accidentally created a test post this way).
+- Fix: the Schedule/Submit button now opens a confirmation dialog
+  (existing Modal from components/ui.tsx) showing the post text
+  (truncated at 200 chars), selected platform labels, and the scheduled
+  date/time formatted in the chosen timezone (or the "no schedule time
+  — saves as draft" text). Confirm runs the previous save logic;
+  Cancel (also backdrop / ✕) creates nothing and leaves the form
+  intact. Edit path preserved: confirming while editing calls
+  `updatePost` (with an explicit note), never `createPost`. "Require
+  approval before publishing" default (ON) and all approval behaviour
+  untouched. New pure helpers in apps/web/src/lib/scheduleConfirm.ts
+  (+ 9 tests) and 6 new `composer.confirm*` i18n keys (bn + en).
+- Date picker: repo-wide search found NO app-side date-picker button
+  or component — the Composer field is a native `<input type="date">`
+  and "Show date picker" is Chrome's own accessible name for the
+  native calendar-indicator button. Nothing to fix in the app; no
+  custom date picker built.
+- Tests: web typecheck + build pass; new scheduleConfirm tests 9/9;
+  full web suite 148 passed + 3 pre-existing reportSchedules failures
+  (verified identical on clean main via stash). No DOM test harness
+  exists in the web app (vitest `environment: node`, no jsdom /
+  Testing Library), so no click-through component test was possible
+  without adding dependencies — behaviour is tested through the pure
+  helpers the dialog calls. A live-browser click check of the dialog
+  is still owed.
+
+### Related: Android workflow draft flag (commit 3979bb0)
+
+- `.github/workflows/release-android.yml`: `draft: true` → `false`,
+  so future APKs land directly on the published release instead of a
+  separate draft that has to be moved by hand (the v0.2.1/v0.2.2 dance).
+  YAML validated; pushed to main.
