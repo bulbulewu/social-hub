@@ -16,6 +16,13 @@
 //     developers.google.com/identity/protocols/oauth2/scopes#youtube —
 //     youtube.upload = "Manage your YouTube videos" only,
 //     youtube.readonly = "View your YouTube account".)
+//     + https://www.googleapis.com/auth/yt-analytics.readonly (v0.2.7:
+//     YouTube Analytics API — watch hours over the last 12 months
+//     and per-video views / subscribers gained over the last 28 days
+//     for the Growth section; the Data API cannot report either.
+//     Tokens granted BEFORE this scope was added lack it and answer
+//     403 on Analytics calls — the user must re-connect; prompt=consent
+//     is already set, so a fresh connect re-asks for all three scopes.)
 //   Scheduling: privacyStatus=private + status.publishAt (ISO 8601);
 //     YouTube flips it public at that time.
 //   Shorts: a vertical clip up to 3 minutes; YouTube classifies it as a
@@ -135,6 +142,11 @@ const UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
 /** Read scope — channels.list?mine=true (channel verification at
  *  connect time AND fetchAccount at publish time) needs it. */
 const READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
+/** YouTube Analytics API scope (v0.2.7, Growth section): watch hours
+ *  + per-video subscribers gained. Tokens granted before this scope
+ *  was added lack it — re-connect (prompt=consent) grants it. */
+export const YT_ANALYTICS_SCOPE =
+  "https://www.googleapis.com/auth/yt-analytics.readonly";
 
 export class YouTubeProvider extends BaseProvider {
   readonly quota: YouTubeQuotaTracker;
@@ -158,9 +170,11 @@ export class YouTubeProvider extends BaseProvider {
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      // Both scopes: upload for publishing, readonly so the channel
-      // can be verified (channels.list?mine=true) at connect time.
-      scope: `${UPLOAD_SCOPE} ${READONLY_SCOPE}`,
+      // All three scopes: upload for publishing, readonly so the
+      // channel can be verified (channels.list?mine=true) at connect
+      // time, analytics for watch hours + per-video subscribers
+      // gained (Growth section, v0.2.7).
+      scope: `${UPLOAD_SCOPE} ${READONLY_SCOPE} ${YT_ANALYTICS_SCOPE}`,
       response_type: "code",
       access_type: "offline",
       prompt: "consent",

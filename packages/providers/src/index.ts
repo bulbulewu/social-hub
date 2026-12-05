@@ -54,9 +54,21 @@ export {
   YOUTUBE_UPLOAD_COST_UNITS,
   YOUTUBE_THUMBNAIL_COST_UNITS,
   YOUTUBE_QUOTA_BLOCK_AT,
+  YT_ANALYTICS_SCOPE,
   todayKey,
 } from "./youtube";
 export type { YouTubeQuotaState, YouTubeProviderOptions } from "./youtube";
+// v0.2.7: YouTube Analytics API (Growth section) — watch hours +
+// per-video 28-day stats. 403 (token lacks the analytics scope)
+// degrades to null/empty, never throws.
+export {
+  YouTubeAnalyticsClient,
+  YT_ANALYTICS_MAX_VIDEOS_PER_CALL,
+} from "./youtubeAnalytics";
+export type {
+  YouTubeAnalyticsClientOptions,
+  YouTubeVideoStats28d,
+} from "./youtubeAnalytics";
 export { XProvider } from "./x";
 export { LinkedInProvider } from "./linkedin";
 export { TikTokProvider } from "./tiktok";

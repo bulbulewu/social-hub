@@ -68,10 +68,11 @@ const NO_CHANNEL_MESSAGE =
 
 /** Message shown when the granted permission does not include
  *  reading the channel (the token was granted before the app asked
- *  for youtube.readonly, or the user declined that scope). The fix
- *  is a fresh connect — prompt=consent re-asks for both scopes. */
+ *  for youtube.readonly, or the user declined that scope) — or the
+ *  YouTube Analytics scope (granted before v0.2.7). The fix is a
+ *  fresh connect — prompt=consent re-asks for all three scopes. */
 const INSUFFICIENT_SCOPE_MESSAGE =
-  "Google did not allow reading the channel — the permission granted earlier covers uploads only. Connect YouTube again and accept both permissions on the consent screen (read channel + upload videos).";
+  "Google did not allow reading the channel — the permission granted earlier does not cover all three YouTube permissions (upload videos, read channel, view YouTube Analytics). Connect YouTube again and accept all three permissions on the consent screen.";
 async function youTubeErrorReason(res: {
   json(): Promise<unknown>;
 }): Promise<string | null> {
@@ -238,9 +239,10 @@ async function runCallback(
   // A second distinct case: 403 insufficientPermissions. The
   // channels.list call needs a READ scope (youtube.readonly — see
   // packages/providers/src/youtube.ts; the authorize URL requests
-  // youtube.upload + youtube.readonly since v0.2.0). A token granted
-  // with only youtube.upload fails here even though the channel
-  // exists — the user must reconnect so Google grants the new scope.
+  // youtube.upload + youtube.readonly + yt-analytics.readonly since
+  // v0.2.7). A token granted with only youtube.upload fails here even
+  // though the channel exists — the user must reconnect so Google
+  // grants the new scope.
   const chRes = await fetchImpl(YOUTUBE_CHANNELS_URL, {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   });
@@ -271,20 +273,50 @@ async function runCallback(
   // 5. Store server-side: social_accounts row + the refresh token in
   //    youtube_oauth_tokens (migration 0006). The accounts row keeps
   //    only the reference `youtube_oauth_tokens:<row id>`.
-  const existing = await sbRest<{ id: string }[]>(
+  //
+  //    MATCHED BY CHANNEL, not by workspace: a workspace can hold
+  //    several YouTube accounts, and the old code looked up
+  //    social_accounts by (workspace_id, provider=youtube) and
+  //    PATCHed the first row — so connecting a second channel
+  //    OVERWROTE the মজার ধামাকা connection. The channel id is
+  //    unique per Google account, so the token row for THIS channel
+  //    decides: found => the same channel is re-consenting (e.g. to
+  //    grant the new Analytics scope), update its rows in place;
+  //    not found => a new channel, insert fresh rows and never touch
+  //    the other channels' rows.
+  const tokenByChannel = await sbRest<{ id: string; social_account_id: string }[]>(
     supabaseUrl,
     serviceKey,
     fetchImpl,
-    `social_accounts?select=id&workspace_id=eq.${encodeURIComponent(workspaceId)}&provider=eq.youtube`,
+    `youtube_oauth_tokens?select=id,social_account_id&channel_id=eq.${encodeURIComponent(channelId)}`,
   );
   let accountId: string;
-  if (existing.length > 0) {
-    accountId = existing[0]!.id;
+  let tokenRowId: string;
+  if (tokenByChannel.length > 0) {
+    // Same channel re-connecting: update its rows in place.
+    const existingToken = tokenByChannel[0]!;
+    accountId = existingToken.social_account_id;
+    tokenRowId = existingToken.id;
     await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
       method: "PATCH",
       body: JSON.stringify({ display_name: channelTitle, status: "active" }),
     });
+    await sbRest(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      `youtube_oauth_tokens?id=eq.${tokenRowId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          refresh_token: tokens.refresh_token,
+          channel_id: channelId,
+          channel_title: channelTitle,
+        }),
+      },
+    );
   } else {
+    // New channel for this workspace: fresh rows.
     const created = await sbRest<{ id: string }[]>(
       supabaseUrl,
       serviceKey,
@@ -304,33 +336,7 @@ async function runCallback(
       throw new CallbackError(500, "could not create the YouTube account row");
     }
     accountId = created[0]!.id;
-  }
-
-  const existingTokens = await sbRest<{ id: string }[]>(
-    supabaseUrl,
-    serviceKey,
-    fetchImpl,
-    `youtube_oauth_tokens?select=id&social_account_id=eq.${accountId}`,
-  );
-  let tokenRowId: string;
-  if (existingTokens.length > 0) {
-    tokenRowId = existingTokens[0]!.id;
-    await sbRest(
-      supabaseUrl,
-      serviceKey,
-      fetchImpl,
-      `youtube_oauth_tokens?id=eq.${tokenRowId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          refresh_token: tokens.refresh_token,
-          channel_id: channelId,
-          channel_title: channelTitle,
-        }),
-      },
-    );
-  } else {
-    const created = await sbRest<{ id: string }[]>(
+    const createdTokens = await sbRest<{ id: string }[]>(
       supabaseUrl,
       serviceKey,
       fetchImpl,
@@ -345,10 +351,10 @@ async function runCallback(
         }),
       },
     );
-    if (created.length === 0) {
+    if (createdTokens.length === 0) {
       throw new CallbackError(500, "could not store the YouTube token");
     }
-    tokenRowId = created[0]!.id;
+    tokenRowId = createdTokens[0]!.id;
   }
   await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
     method: "PATCH",

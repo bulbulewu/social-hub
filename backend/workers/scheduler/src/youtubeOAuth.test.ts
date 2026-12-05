@@ -55,6 +55,9 @@ interface StubOptions {
   accounts?: { id: string }[];
   /** Existing youtube_oauth_tokens rows. */
   tokenRows?: { id: string }[];
+  /** Existing youtube_oauth_tokens rows keyed by channel_id — what
+   *  the callback's channel lookup returns. */
+  tokenRowsByChannel?: Record<string, { id: string; social_account_id: string }[]>;
 }
 
 function stubFetch(options: StubOptions = {}) {
@@ -110,6 +113,14 @@ function stubFetch(options: StubOptions = {}) {
       return jsonResponse(200, [{ id: "acc_1" }]);
     }
     if (input.includes("/rest/v1/youtube_oauth_tokens?")) {
+      // The callback looks the token row up BY CHANNEL
+      // (channel_id=eq.<id>); other queries (loadYouTubeTokens) get
+      // the plain tokenRows list.
+      const channelMatch = input.match(/channel_id=eq\.([^&]+)/);
+      if (channelMatch) {
+        const channelId = decodeURIComponent(channelMatch[1]!);
+        return jsonResponse(200, options.tokenRowsByChannel?.[channelId] ?? []);
+      }
       return jsonResponse(200, options.tokenRows ?? []);
     }
     if (input.includes("/rest/v1/youtube_oauth_tokens")) {
@@ -172,9 +183,10 @@ describe("handleYouTubeOAuthCallback", () => {
   });
 
   it("updates the existing account and token rows instead of duplicating", async () => {
+    // Same channel (ch_1) re-consenting: the token row found BY
+    // CHANNEL decides — its account row is updated in place.
     const { fetchImpl, requests } = stubFetch({
-      accounts: [{ id: "acc_9" }],
-      tokenRows: [{ id: "tok_9" }],
+      tokenRowsByChannel: { ch_1: [{ id: "tok_9", social_account_id: "acc_9" }] },
     });
     const res = await handleYouTubeOAuthCallback(
       ENV,
@@ -198,6 +210,65 @@ describe("handleYouTubeOAuthCallback", () => {
           r.method === "PATCH",
       ),
     ).toBe(true);
+    // The token row is refreshed with the new refresh token.
+    const tokenPatch = requests.find(
+      (r) =>
+        r.url.includes("/rest/v1/youtube_oauth_tokens?id=eq.tok_9") && r.method === "PATCH",
+    );
+    expect(JSON.parse(tokenPatch?.body ?? "{}").refresh_token).toBe("yt-refresh-1");
+    // The account row is re-activated under the same id.
+    expect(
+      requests.some(
+        (r) =>
+          r.url.includes("/rest/v1/social_accounts?id=eq.acc_9") && r.method === "PATCH",
+      ),
+    ).toBe(true);
+  });
+
+  it("creates a NEW account row for a second channel — never overwrites the first", async () => {
+    // Regression (v0.2.7): the old code looked social_accounts up by
+    // (workspace_id, provider=youtube) and PATCHed the first row, so
+    // connecting a second YouTube channel OVERWROTE the first
+    // channel's connection. The callback now matches BY CHANNEL: the
+    // existing ch_1 token row must not be touched at all.
+    const { fetchImpl, requests } = stubFetch({
+      tokenRowsByChannel: { ch_1: [{ id: "tok_old", social_account_id: "acc_old" }] },
+      channels: { items: [{ id: "ch_2", snippet: { title: "Second Channel" } }] },
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.channelId).toBe("ch_2");
+    expect(res.body.channelTitle).toBe("Second Channel");
+    // A fresh social_accounts row is created for the new channel…
+    const accountPost = requests.find(
+      (r) => r.url.includes("/rest/v1/social_accounts") && r.method === "POST",
+    );
+    expect(accountPost).toBeDefined();
+    const created = JSON.parse(accountPost?.body ?? "{}") as Record<string, unknown>;
+    expect(created.workspace_id).toBe("ws_1");
+    expect(created.provider).toBe("youtube");
+    expect(created.display_name).toBe("Second Channel");
+    expect(res.body.accountId).toBe("acc_1");
+    // …and the first channel's rows are never PATCHed.
+    expect(
+      requests.some((r) => r.url.includes("id=eq.acc_old")),
+    ).toBe(false);
+    expect(
+      requests.some((r) => r.url.includes("id=eq.tok_old")),
+    ).toBe(false);
+    // The new token row belongs to the new account + new channel.
+    const tokenPost = requests.find(
+      (r) => r.url.includes("/rest/v1/youtube_oauth_tokens") && r.method === "POST",
+    );
+    expect(tokenPost).toBeDefined();
+    const stored = JSON.parse(tokenPost?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.social_account_id).toBe("acc_1");
+    expect(stored.channel_id).toBe("ch_2");
+    expect(stored.refresh_token).toBe("yt-refresh-1");
   });
 
   it("rejects a missing or invalid session (401)", async () => {

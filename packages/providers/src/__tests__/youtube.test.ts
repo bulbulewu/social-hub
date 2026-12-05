@@ -217,11 +217,13 @@ describe("YouTubeProvider", () => {
     expect(m.comments).toBe(1);
   });
 
-  it("requests the upload + readonly scopes in the OAuth URL", async () => {
+  it("requests the upload + readonly + analytics scopes in the OAuth URL", async () => {
     // Regression (2026-12-01): beginOAuth asked for youtube.upload
     // ONLY, so channels.list?mine=true (channel verification at
     // connect time) failed with 403 insufficientPermissions even
     // though the channel existed. The URL must carry both scopes.
+    // v0.2.7: the yt-analytics.readonly scope joins them (Growth
+    // section — watch hours + per-video subscribers gained).
     const provider = new YouTubeProvider({
       credentials: { clientId: "google-client-id" },
       demoMode: false,
@@ -233,6 +235,7 @@ describe("YouTubeProvider", () => {
     const scopes = (params.get("scope") ?? "").split(" ");
     expect(scopes).toContain("https://www.googleapis.com/auth/youtube.upload");
     expect(scopes).toContain("https://www.googleapis.com/auth/youtube.readonly");
+    expect(scopes).toContain("https://www.googleapis.com/auth/yt-analytics.readonly");
     expect(params.get("access_type")).toBe("offline");
     expect(params.get("prompt")).toBe("consent");
   });
