@@ -45,6 +45,30 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   return (
     <div className="space-y-6">
       <PausedBanner onNavigate={onNavigate} />
+      {/* Empty state — a workspace with 0 connected accounts (every new
+          workspace starts this way: all platforms in Demo mode, no
+          social_accounts rows) gets this prompt at the top of the
+          Dashboard instead of a silent "0 connected accounts" card. */}
+      {connectedCount === 0 && (
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950"
+        >
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+            {strings.dashboard.noAccountsTitle}
+          </p>
+          <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
+            {strings.dashboard.noAccountsBody}
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate("settings")}
+            className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+          >
+            {strings.nav.settings}
+          </button>
+        </div>
+      )}
       {showWsBrand && (
         <div className="flex items-center gap-3">
           {wsBrand?.logoDataUrl && (

@@ -105,6 +105,28 @@ export const bn = {
     },
     current: "বর্তমান",
     switchTo: "এই ওয়ার্কস্পেসে যান",
+    countLabel: "ওয়ার্কস্পেস: {count} / {max}",
+    limitReached: "সীমায় পৌঁছে গেছে — সর্বোচ্চ {max}টি ওয়ার্কস্পেস",
+    description: "বিবরণ (ঐচ্ছিক)",
+    descriptionPlaceholder: "যেমন: মজার ধামাকা চ্যানেলের জন্য",
+    errorEmpty: "ওয়ার্কস্পেসের নাম দিন।",
+    errorTooLong: "নাম সর্বোচ্চ ১০০ অক্ষর হতে পারে।",
+    duplicateName: "এই নামে একটি ওয়ার্কস্পেস ইতিমধ্যে আছে।",
+    renameTitle: "ওয়ার্কস্পেসের নাম বদলান",
+    rename: "নাম বদলান",
+    renamed: "ওয়ার্কস্পেসের নাম বদলে গেছে।",
+    renameFailed: "নাম বদলানো যায়নি — আবার চেষ্টা করুন।",
+    deleteTitle: "ওয়ার্কস্পেস মুছুন",
+    deleteWarning:
+      "এই ওয়ার্কস্পেসের সব ডেটা — অ্যাকাউন্ট, পোস্ট, শিডিউল — স্থায়ীভাবে মুছে যাবে।",
+    deleteTypeLabel: "নিশ্চিত করতে ওয়ার্কস্পেসের নাম হুবহু লিখুন:",
+    deleteTypePlaceholder: "ওয়ার্কস্পেসের নাম লিখুন",
+    deleteConfirm: "মুছে ফেলুন",
+    deleteFailed: "ওয়ার্কস্পেস মোছা যায়নি — আবার চেষ্টা করুন।",
+    lastWorkspace:
+      "শেষ ওয়ার্কস্পেসটি মোছা যাবে না — কমপক্ষে একটি ওয়ার্কস্পেস থাকতে হবে।",
+    deleted: "ওয়ার্কস্পেস মোছা হয়েছে।",
+    manageDelete: "মুছুন",
   },
   empty: {
     title: "এখনো কিছু নেই",
@@ -130,6 +152,9 @@ export const bn = {
     quickActions: "দ্রুত কাজ",
     recentActivity: "সাম্প্রতিক কার্যক্রম",
     noActivity: "এখনো কোনো কার্যক্রম নেই।",
+    noAccountsTitle: "এখনো কোনো অ্যাকাউন্ট যুক্ত হয়নি",
+    noAccountsBody:
+      "এই ওয়ার্কস্পেসে এখনো কোনো অ্যাকাউন্ট যুক্ত হয়নি — Settings থেকে Facebook, Instagram, YouTube ও অন্যান্য প্ল্যাটফর্ম যুক্ত করুন।",
   },
   growth: {
     title: "ইউটিউব গ্রোথ",

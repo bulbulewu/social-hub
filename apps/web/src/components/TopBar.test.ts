@@ -19,6 +19,9 @@ vi.mock("../lib/auth", () => ({
       workspaces: [{ id: "ws1", name: "Test Workspace", role: "owner" }],
       currentWorkspace: { id: "ws1", name: "Test Workspace", role: "owner" },
       switchWorkspace: vi.fn(),
+      createWorkspace: vi.fn(),
+      renameWorkspace: vi.fn(),
+      deleteWorkspace: vi.fn(),
       signOut: vi.fn(),
       mode: "live",
     }) as never,
@@ -92,5 +95,95 @@ describe("TopBar mobile layout (v0.2.5)", () => {
     const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
     const hits = src.match(/w-72 max-w-\[calc\(100vw-2rem\)\]/g) ?? [];
     expect(hits.length).toBe(2);
+  });
+});
+
+describe("TopBar workspace switcher count + limit (Phase A Workstream 2)", () => {
+  it('shows the workspace count in the switcher button ("1 / 101" with one workspace)', () => {
+    const html = renderHeader();
+    expect(html).toContain("1 / 101");
+  });
+
+  it("imports MAX_WORKSPACES instead of hardcoding 101 in the UI", () => {
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    expect(src).toContain("MAX_WORKSPACES");
+    expect(src).not.toMatch(/workspaces\.length\} \/ \{101/);
+    expect(src).toContain("atLimit = workspaces.length >= MAX_WORKSPACES");
+  });
+
+  it('disables "+ New workspace" at the limit and shows the limit text', () => {
+    // The dropdown only renders when open, so the limit wiring is
+    // pinned from source (same pattern as the viewport-width test).
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    expect(src).toContain("disabled={atLimit}");
+    expect(src).toContain("strings.workspace.limitReached");
+    expect(src).toContain('role="status"');
+  });
+
+  it("offers rename + delete actions per workspace (owner only)", () => {
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    expect(src).toContain('w.role === "owner"');
+    expect(src).toContain("setManage({ kind: \"rename\"");
+    expect(src).toContain("setManage({ kind: \"delete\"");
+    expect(src).toContain("RenameWorkspaceModal");
+    expect(src).toContain("DeleteWorkspaceModal");
+  });
+
+  it("create modal validates the name and maps duplicate/limit errors", () => {
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    expect(src).toContain("validateWorkspaceName(name)");
+    expect(src).toContain("strings.workspace.duplicateName");
+    expect(src).toContain("strings.workspace.errorEmpty");
+    expect(src).toContain("strings.workspace.errorTooLong");
+    // Description is wired through to createWorkspace.
+    expect(src).toContain("createWorkspace(validated.name, description.trim()");
+  });
+
+  it("delete modal requires the exact typed name before confirming", () => {
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    expect(src).toContain("typedConfirmMatches(typed, name)");
+    expect(src).toContain("disabled={busy || !confirmed}");
+    expect(src).toContain("strings.workspace.deleteTypeLabel");
+  });
+});
+
+describe("workspace i18n (Phase A Workstream 2)", () => {
+  it("bn and en both carry every new workspace + dashboard string", async () => {
+    const { bn } = await import("../i18n/bn");
+    const { en } = await import("../i18n/en");
+    const workspaceKeys = [
+      "countLabel",
+      "limitReached",
+      "description",
+      "descriptionPlaceholder",
+      "errorEmpty",
+      "errorTooLong",
+      "duplicateName",
+      "renameTitle",
+      "rename",
+      "renamed",
+      "renameFailed",
+      "deleteTitle",
+      "deleteWarning",
+      "deleteTypeLabel",
+      "deleteTypePlaceholder",
+      "deleteConfirm",
+      "deleteFailed",
+      "lastWorkspace",
+      "deleted",
+      "manageDelete",
+    ] as const;
+    for (const k of workspaceKeys) {
+      expect(typeof bn.workspace[k], `bn.workspace.${k}`).toBe("string");
+      expect(typeof en.workspace[k], `en.workspace.${k}`).toBe("string");
+    }
+    expect(typeof bn.dashboard.noAccountsTitle).toBe("string");
+    expect(typeof en.dashboard.noAccountsTitle).toBe("string");
+    expect(typeof bn.dashboard.noAccountsBody).toBe("string");
+    expect(typeof en.dashboard.noAccountsBody).toBe("string");
+    // Count/limit templates carry both placeholders.
+    expect(bn.workspace.countLabel).toContain("{count}");
+    expect(bn.workspace.countLabel).toContain("{max}");
+    expect(en.workspace.limitReached).toContain("{max}");
   });
 });

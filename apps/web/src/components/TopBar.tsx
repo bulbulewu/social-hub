@@ -4,7 +4,16 @@ import { useBranding } from "../lib/branding";
 import { useSettings } from "../lib/settings";
 import { useUpdates } from "../lib/updates";
 import type { PageId } from "../lib/pages";
+import { MAX_WORKSPACES, validateWorkspaceName } from "../lib/workspaces";
+import type { Strings } from "../i18n";
+import {
+  formatCountLabel,
+  typedConfirmMatches,
+} from "../lib/workspaceManage";
 import { Modal } from "./ui";
+
+/** Which workspace the manage (rename / delete) modal is open for. */
+type ManageTarget = { kind: "rename" | "delete"; id: string; name: string };
 
 export function TopBar({
   onMenu,
@@ -17,11 +26,24 @@ export function TopBar({
 }) {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
   const { effective } = useBranding();
-  const { user, workspaces, currentWorkspace, switchWorkspace, signOut, mode } = useAuth();
+  const {
+    user,
+    workspaces,
+    currentWorkspace,
+    switchWorkspace,
+    signOut,
+    mode,
+  } = useAuth();
   const { result } = useUpdates();
   const newCount = result?.updateAvailable ? result.releases.length : 0;
   const [bellOpen, setBellOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [manage, setManage] = useState<ManageTarget | null>(null);
+  // The server trigger (migration 0021) enforces the limit; the UI
+  // disables "+ New workspace" at the limit so a 102nd create can
+  // never be started from here. MAX_WORKSPACES is imported, never
+  // hardcoded — it is the single source of truth (lib/workspaces.ts).
+  const atLimit = workspaces.length >= MAX_WORKSPACES;
 
   return (
     <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
@@ -65,6 +87,10 @@ export function TopBar({
           <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
             {mode === "demo" ? strings.common.demo : strings.common.live}
           </span>
+          {/* Workspace count — always visible, on every page. */}
+          <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">
+            {workspaces.length} / {MAX_WORKSPACES}
+          </span>
           <span aria-hidden="true" className="shrink-0">▾</span>
         </button>
         {switcherOpen && (
@@ -73,34 +99,100 @@ export function TopBar({
             aria-label={strings.topbar.switchWorkspace}
             className="absolute left-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900"
           >
+            <p className="px-3 pb-1 pt-1 text-xs text-slate-500 dark:text-slate-400">
+              {formatCountLabel(
+                strings.workspace.countLabel,
+                workspaces.length,
+                MAX_WORKSPACES,
+              )}
+            </p>
             {workspaces.map((w) => (
-              <button
+              <div
                 key={w.id}
-                type="button"
-                role="option"
-                aria-selected={currentWorkspace?.id === w.id}
-                onClick={() => {
-                  switchWorkspace(w.id);
-                  setSwitcherOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex items-center gap-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
               >
-                <span className="text-slate-800 dark:text-slate-100">{w.name}</span>
-                {currentWorkspace?.id === w.id && (
-                  <span className="text-xs text-blue-600">{strings.workspace.current}</span>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={currentWorkspace?.id === w.id}
+                  onClick={() => {
+                    switchWorkspace(w.id);
+                    setSwitcherOpen(false);
+                  }}
+                  className="flex min-w-0 flex-1 items-center justify-between rounded-lg px-3 py-2 text-left text-sm"
+                >
+                  <span className="min-w-0 truncate text-slate-800 dark:text-slate-100">{w.name}</span>
+                  {currentWorkspace?.id === w.id && (
+                    <span className="shrink-0 pl-2 text-xs text-blue-600">{strings.workspace.current}</span>
+                  )}
+                </button>
+                {/* Manage actions — owner only. Renaming/deleting is an
+                    owner operation (RLS workspaces_update_owner /
+                    workspaces_delete_owner); other roles see no buttons
+                    here, so they can never start a flow the server
+                    would refuse. The buttons stop propagation so they
+                    never also switch to the workspace. */}
+                {w.role === "owner" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSwitcherOpen(false);
+                        setManage({ kind: "rename", id: w.id, name: w.name });
+                      }}
+                      aria-label={`${strings.workspace.rename}: ${w.name}`}
+                      title={strings.workspace.rename}
+                      className="shrink-0 rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSwitcherOpen(false);
+                        setManage({ kind: "delete", id: w.id, name: w.name });
+                      }}
+                      aria-label={`${strings.workspace.manageDelete}: ${w.name}`}
+                      title={strings.workspace.manageDelete}
+                      className="shrink-0 rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
+                    >
+                      🗑️
+                    </button>
+                  </>
                 )}
-              </button>
+              </div>
             ))}
             <button
               type="button"
+              disabled={atLimit}
+              title={
+                atLimit
+                  ? formatCountLabel(
+                      strings.workspace.limitReached,
+                      workspaces.length,
+                      MAX_WORKSPACES,
+                    )
+                  : undefined
+              }
               onClick={() => {
                 setSwitcherOpen(false);
                 onCreateWorkspace();
               }}
-              className="mt-1 w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="mt-1 w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               + {strings.topbar.createWorkspace}
             </button>
+            {atLimit && (
+              <p role="status" className="mt-2 px-3 text-xs text-amber-700 dark:text-amber-300">
+                {formatCountLabel(
+                  strings.workspace.limitReached,
+                  workspaces.length,
+                  MAX_WORKSPACES,
+                )}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -210,17 +302,51 @@ export function TopBar({
           </button>
         </div>
       )}
+
+      {manage?.kind === "rename" && (
+        <RenameWorkspaceModal
+          workspaceId={manage.id}
+          currentName={manage.name}
+          onClose={() => setManage(null)}
+        />
+      )}
+      {manage?.kind === "delete" && (
+        <DeleteWorkspaceModal
+          workspaceId={manage.id}
+          name={manage.name}
+          onClose={() => setManage(null)}
+        />
+      )}
     </header>
   );
 }
 
+/** Map a create/rename/delete error code to the message the UI shows. */
+function workspaceErrorMessage(strings: Strings, code: string): string {
+  if (code === "duplicate-name") return strings.workspace.duplicateName;
+  if (code === "limit-reached")
+    return formatCountLabel(
+      strings.workspace.limitReached,
+      MAX_WORKSPACES,
+      MAX_WORKSPACES,
+    );
+  if (code === "last-workspace") return strings.workspace.lastWorkspace;
+  if (code === "empty") return strings.workspace.errorEmpty;
+  if (code === "too-long") return strings.workspace.errorTooLong;
+  return strings.workspace.createFailed;
+}
+
 export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
   const { strings } = useSettings();
-  const { createWorkspace } = useAuth();
+  const { createWorkspace, workspaces } = useAuth();
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [done, setDone] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Belt-and-braces with the disabled "+ New workspace" button: the
+  // modal can never create a 102nd workspace either.
+  const atLimit = workspaces.length >= MAX_WORKSPACES;
   return (
     <Modal title={strings.workspace.createTitle} onClose={onClose}>
       {done ? (
@@ -229,15 +355,22 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!name.trim() || busy) return;
+            if (busy || atLimit) return;
+            // Client-side validation first (lib/workspaces.ts) so an
+            // empty or >100-char name never reaches the server.
+            const validated = validateWorkspaceName(name);
+            if (!validated.ok) {
+              setError(validated.error);
+              return;
+            }
             setBusy(true);
-            setError(false);
-            void createWorkspace(name.trim()).then((err) => {
+            setError(null);
+            void createWorkspace(validated.name, description.trim() || undefined).then((err) => {
               setBusy(false);
               if (err) {
                 // Live write failed — say so and stay open. Never show
                 // "created" for a workspace that was not saved.
-                setError(true);
+                setError(err);
                 return;
               }
               setDone(true);
@@ -248,9 +381,18 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
           <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
             {strings.workspace.createSubtitle}
           </p>
+          {atLimit && (
+            <p role="alert" className="mb-3 text-sm font-medium text-amber-700 dark:text-amber-300">
+              {formatCountLabel(
+                strings.workspace.limitReached,
+                workspaces.length,
+                MAX_WORKSPACES,
+              )}
+            </p>
+          )}
           {error && (
             <p role="alert" className="mb-3 text-sm font-medium text-red-700 dark:text-red-300">
-              {strings.workspace.createFailed}
+              {workspaceErrorMessage(strings, error)}
             </p>
           )}
           <label htmlFor="ws-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -262,6 +404,18 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
             onChange={(e) => setName(e.target.value)}
             placeholder={strings.workspace.namePlaceholder}
             autoFocus
+            maxLength={101}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <label htmlFor="ws-description" className="mb-1 mt-3 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.workspace.description}
+          </label>
+          <textarea
+            id="ws-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={strings.workspace.descriptionPlaceholder}
+            rows={2}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="mt-4 flex justify-end gap-2">
@@ -274,10 +428,182 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || busy}
+              disabled={busy || atLimit}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {strings.workspace.create}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export function RenameWorkspaceModal({
+  workspaceId,
+  currentName,
+  onClose,
+}: {
+  workspaceId: string;
+  currentName: string;
+  onClose: () => void;
+}) {
+  const { strings } = useSettings();
+  const { renameWorkspace } = useAuth();
+  const [name, setName] = useState(currentName);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={strings.workspace.renameTitle} onClose={onClose}>
+      {done ? (
+        <p className="text-sm text-green-700 dark:text-green-300">{strings.workspace.renamed}</p>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy) return;
+            // Same validation + duplicate handling as create.
+            const validated = validateWorkspaceName(name);
+            if (!validated.ok) {
+              setError(validated.error);
+              return;
+            }
+            setBusy(true);
+            setError(null);
+            void renameWorkspace(workspaceId, validated.name).then((err) => {
+              setBusy(false);
+              if (err) {
+                setError(err);
+                return;
+              }
+              setDone(true);
+              window.setTimeout(onClose, 900);
+            });
+          }}
+        >
+          {error && (
+            <p role="alert" className="mb-3 text-sm font-medium text-red-700 dark:text-red-300">
+              {error === "duplicate-name"
+                ? strings.workspace.duplicateName
+                : error === "empty"
+                  ? strings.workspace.errorEmpty
+                  : error === "too-long"
+                    ? strings.workspace.errorTooLong
+                    : strings.workspace.renameFailed}
+            </p>
+          )}
+          <label htmlFor="ws-rename" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.workspace.name}
+          </label>
+          <input
+            id="ws-rename"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            maxLength={101}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              {strings.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={busy || !name.trim()}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {strings.workspace.rename}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export function DeleteWorkspaceModal({
+  workspaceId,
+  name,
+  onClose,
+}: {
+  workspaceId: string;
+  name: string;
+  onClose: () => void;
+}) {
+  const { strings } = useSettings();
+  const { deleteWorkspace } = useAuth();
+  const [typed, setTyped] = useState("");
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The confirm button stays disabled until the exact name is typed —
+  // a mismatch blocks the delete before any server call is made.
+  const confirmed = typedConfirmMatches(typed, name);
+  return (
+    <Modal title={strings.workspace.deleteTitle} onClose={onClose}>
+      {done ? (
+        <p className="text-sm text-green-700 dark:text-green-300">{strings.workspace.deleted}</p>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy || !confirmed) return;
+            setBusy(true);
+            setError(null);
+            void deleteWorkspace(workspaceId).then((err) => {
+              setBusy(false);
+              if (err) {
+                setError(err);
+                return;
+              }
+              setDone(true);
+              window.setTimeout(onClose, 900);
+            });
+          }}
+        >
+          <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
+            {strings.workspace.deleteWarning}
+          </p>
+          {error && (
+            <p role="alert" className="mb-3 text-sm font-medium text-red-700 dark:text-red-300">
+              {error === "last-workspace"
+                ? strings.workspace.lastWorkspace
+                : strings.workspace.deleteFailed}
+            </p>
+          )}
+          <label htmlFor="ws-delete-confirm" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.workspace.deleteTypeLabel}
+          </label>
+          <p className="mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">{name}</p>
+          <input
+            id="ws-delete-confirm"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder={strings.workspace.deleteTypePlaceholder}
+            autoFocus
+            autoComplete="off"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              {strings.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={busy || !confirmed}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {strings.workspace.deleteConfirm}
             </button>
           </div>
         </form>

@@ -27,7 +27,22 @@ import {
   type DemoUser,
   type DemoWorkspace,
 } from "./demo";
-import { createLiveWorkspace, type WorkspaceDb } from "./workspaces";
+import {
+  createLiveWorkspace,
+  MAX_WORKSPACES,
+  validateWorkspaceName,
+  type WorkspaceDb,
+} from "./workspaces";
+import {
+  deleteLiveWorkspace,
+  isDuplicateWorkspaceName,
+  isLastWorkspace,
+  loadLastWorkspaceId,
+  renameLiveWorkspace,
+  resolveCurrentWorkspaceId,
+  saveLastWorkspaceId,
+  type WorkspaceManageDb,
+} from "./workspaceManage";
 
 export interface Workspace {
   id: string;
@@ -64,8 +79,21 @@ interface AuthState {
   // UI must show — in live mode a failed Supabase write is NEVER
   // reported as success with a local-only workspace (that bug made
   // workspaces vanish on reload, 2026-11-30).
-  createWorkspace: (name: string) => Promise<string | null>;
+  createWorkspace: (name: string, description?: string) => Promise<string | null>;
   switchWorkspace: (id: string) => void;
+  // Rename a workspace (owner only in live mode — the RLS policy
+  // workspaces_update_owner enforces it; a non-owner gets
+  // 'rename-failed'). Returns null on success, or an error code the
+  // UI must show ('empty' | 'too-long' | 'duplicate-name' |
+  // 'rename-failed').
+  renameWorkspace: (id: string, name: string) => Promise<string | null>;
+  // Delete a workspace and ALL of its data (every workspace_id FK has
+  // ON DELETE CASCADE). Refuses the last remaining workspace
+  // ('last-workspace') — the app assumes at least one workspace
+  // exists. Returns null on success, or 'last-workspace' |
+  // 'delete-failed'. After deleting the current workspace, switches
+  // to the first remaining one.
+  deleteWorkspace: (id: string) => Promise<string | null>;
   inviteMember: (email: string, role: Member["role"]) => string | null;
   // Phase 11 kill switch: pause / resume ALL scheduled publishing for
   // the current workspace. Returns null on success, or an error code
@@ -116,7 +144,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           (r.workspaces as { publishing_paused?: boolean }).publishing_paused ?? false,
       }));
     setWorkspaces(loaded);
-    setCurrentWorkspaceId((prev) => prev ?? loaded[0]?.id ?? null);
+    // Restore the last-used workspace when it is still in the list
+    // (resolveCurrentWorkspaceId keeps the already-current one first,
+    // then the stored id, then the first workspace). Switching never
+    // signs the user out — this only sets state + localStorage.
+    setCurrentWorkspaceId((prev) =>
+      resolveCurrentWorkspaceId(
+        prev,
+        loaded.map((w) => w.id),
+        loadLastWorkspaceId(userId),
+      ),
+    );
   }, []);
 
   // Initialise: live Supabase session when configured, demo session otherwise.
@@ -165,7 +203,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(demoUser);
     const demoWorkspaces = loadDemoWorkspaces().map(demoWorkspaceToWorkspace);
     setWorkspaces(demoWorkspaces);
-    setCurrentWorkspaceId(demoWorkspaces[0]?.id ?? null);
+    setCurrentWorkspaceId(
+      resolveCurrentWorkspaceId(
+        null,
+        demoWorkspaces.map((w) => w.id),
+        loadLastWorkspaceId(demoUser?.id ?? null),
+      ),
+    );
     setMembers(loadDemoMembers());
     return undefined;
   }, []);
@@ -193,6 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveDemoWorkspaces([first]);
       setWorkspaces([demoWorkspaceToWorkspace(first)]);
       setCurrentWorkspaceId(first.id);
+      saveLastWorkspaceId(demoUser.id, first.id);
       const owner: DemoMember = {
         id: newId("member"),
         email,
@@ -202,8 +247,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveDemoMembers([owner]);
       setMembers([owner]);
     } else {
-      setWorkspaces(existing.map(demoWorkspaceToWorkspace));
-      setCurrentWorkspaceId(existing[0]?.id ?? null);
+      const restored = existing.map(demoWorkspaceToWorkspace);
+      setWorkspaces(restored);
+      const currentId = resolveCurrentWorkspaceId(
+        null,
+        restored.map((w) => w.id),
+        loadLastWorkspaceId(demoUser.id),
+      );
+      setCurrentWorkspaceId(currentId);
+      saveLastWorkspaceId(demoUser.id, currentId);
       setMembers(loadDemoMembers());
     }
   }, []);
@@ -261,13 +313,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const createWorkspace = useCallback(
-    async (name: string): Promise<string | null> => {
+    async (name: string, description?: string): Promise<string | null> => {
+      // UI backstop for the 101 limit (the server trigger in migration
+      // 0021 is the enforcement that cannot be bypassed) — the TopBar
+      // disables the create button at the limit, but a stale render
+      // must never create a 102nd workspace from here either.
+      if (workspaces.length >= MAX_WORKSPACES) return "limit-reached";
       if (appMode === "demo") {
         const ws: DemoWorkspace = { id: newId("ws"), name, role: "owner" };
         const next = [...loadDemoWorkspaces(), ws];
         saveDemoWorkspaces(next);
         setWorkspaces(next.map(demoWorkspaceToWorkspace));
         setCurrentWorkspaceId(ws.id);
+        saveLastWorkspaceId(user?.id ?? null, ws.id);
         return null;
       }
       // Live mode: insert a real workspace row + the creator's owner
@@ -281,12 +339,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await createLiveWorkspace(supabase as unknown as WorkspaceDb, {
           userId,
           name,
+          description,
         });
         if (!res.ok) return res.error;
         // A freshly created workspace is never paused.
         const ws: Workspace = { ...res.workspace, publishingPaused: false };
         setWorkspaces((prev) => [...prev, ws]);
         setCurrentWorkspaceId(ws.id);
+        saveLastWorkspaceId(userId, ws.id);
         setMembers((prev) =>
           prev.some((m) => m.email === userEmail && m.role === "owner")
             ? prev
@@ -296,12 +356,85 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return "workspace-insert-failed";
     },
+    [user, workspaces.length],
+  );
+
+  const switchWorkspace = useCallback(
+    (id: string) => {
+      // Switching only changes which workspace's data the app shows
+      // (currentWorkspaceId state) and remembers the choice per user
+      // in localStorage. It never signs the user out, never reloads
+      // the page, and never touches any other workspace's data.
+      setCurrentWorkspaceId(id);
+      saveLastWorkspaceId(user?.id ?? null, id);
+    },
     [user],
   );
 
-  const switchWorkspace = useCallback((id: string) => {
-    setCurrentWorkspaceId(id);
-  }, []);
+  const renameWorkspace = useCallback(
+    async (id: string, name: string): Promise<string | null> => {
+      const validated = validateWorkspaceName(name);
+      if (!validated.ok) return validated.error;
+      const target = workspaces.find((w) => w.id === id);
+      if (!target) return "rename-failed";
+      if (isDuplicateWorkspaceName(workspaces, validated.name, id)) {
+        return "duplicate-name";
+      }
+      const nextName = validated.name;
+      if (appMode === "demo") {
+        const next = loadDemoWorkspaces().map((w) =>
+          w.id === id ? { ...w, name: nextName } : w,
+        );
+        saveDemoWorkspaces(next);
+        setWorkspaces(next.map(demoWorkspaceToWorkspace));
+        return null;
+      }
+      if (!isSupabaseConfigured || !supabase) return "rename-failed";
+      const res = await renameLiveWorkspace(
+        supabase as unknown as WorkspaceManageDb,
+        { id, name: nextName },
+      );
+      if (!res.ok) return res.error;
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, name: nextName } : w)),
+      );
+      return null;
+    },
+    [workspaces],
+  );
+
+  const deleteWorkspace = useCallback(
+    async (id: string): Promise<string | null> => {
+      // Last-workspace guard (see lib/workspaceManage.ts): the app
+      // assumes at least one workspace exists, so the final one
+      // cannot be deleted. This guard is checked BEFORE any DB call
+      // and applies in demo mode too.
+      if (isLastWorkspace(workspaces.length)) return "last-workspace";
+      if (appMode === "demo") {
+        const next = loadDemoWorkspaces().filter((w) => w.id !== id);
+        saveDemoWorkspaces(next);
+        const mapped = next.map(demoWorkspaceToWorkspace);
+        setWorkspaces(mapped);
+        const nextId = mapped[0]?.id ?? null;
+        setCurrentWorkspaceId(nextId);
+        saveLastWorkspaceId(user?.id ?? null, nextId);
+        return null;
+      }
+      if (!isSupabaseConfigured || !supabase) return "delete-failed";
+      const res = await deleteLiveWorkspace(
+        supabase as unknown as WorkspaceManageDb,
+        { id },
+      );
+      if (!res.ok) return res.error;
+      const remaining = workspaces.filter((w) => w.id !== id);
+      setWorkspaces(remaining);
+      const nextId = remaining[0]?.id ?? null;
+      setCurrentWorkspaceId(nextId);
+      saveLastWorkspaceId(user?.id ?? null, nextId);
+      return null;
+    },
+    [workspaces, user],
+  );
 
   const setPublishingPaused = useCallback(
     async (paused: boolean): Promise<string | null> => {
@@ -368,6 +501,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut,
     createWorkspace,
     switchWorkspace,
+    renameWorkspace,
+    deleteWorkspace,
     inviteMember,
     setPublishingPaused,
   };

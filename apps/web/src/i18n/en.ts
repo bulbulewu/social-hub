@@ -104,6 +104,28 @@ export const en: Strings = {
     },
     current: "Current",
     switchTo: "Switch to this workspace",
+    countLabel: "Workspaces: {count} / {max}",
+    limitReached: "Limit reached — {max} workspaces maximum",
+    description: "Description (optional)",
+    descriptionPlaceholder: "e.g. For the Mojar Dhamaka channel",
+    errorEmpty: "Enter a workspace name.",
+    errorTooLong: "Name must be 100 characters or fewer.",
+    duplicateName: "A workspace with this name already exists.",
+    renameTitle: "Rename workspace",
+    rename: "Rename",
+    renamed: "Workspace renamed.",
+    renameFailed: "Could not rename the workspace — please try again.",
+    deleteTitle: "Delete workspace",
+    deleteWarning:
+      "All data in this workspace — accounts, posts, schedules — will be permanently deleted.",
+    deleteTypeLabel: "To confirm, type the workspace name exactly:",
+    deleteTypePlaceholder: "Type the workspace name",
+    deleteConfirm: "Delete",
+    deleteFailed: "Could not delete the workspace — please try again.",
+    lastWorkspace:
+      "You cannot delete the last workspace — at least one workspace must remain.",
+    deleted: "Workspace deleted.",
+    manageDelete: "Delete",
   },
   empty: {
     title: "Nothing here yet",
@@ -129,6 +151,9 @@ export const en: Strings = {
     quickActions: "Quick actions",
     recentActivity: "Recent activity",
     noActivity: "No activity yet.",
+    noAccountsTitle: "No accounts connected yet",
+    noAccountsBody:
+      "No accounts connected yet in this workspace — connect Facebook, Instagram, YouTube and the others from Settings.",
   },
   growth: {
     title: "YouTube Growth",
