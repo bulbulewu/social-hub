@@ -57,7 +57,7 @@ export function PrivacyPage() {
         </p>
 
         <h2 className="mt-8 text-lg font-semibold">Google user data</h2>
-        <p className="mt-2">
+        <p className="mt-2 break-all">
           When you connect YouTube, Social Hub requests two Google OAuth
           scopes: https://www.googleapis.com/auth/youtube.upload and
           https://www.googleapis.com/auth/youtube.readonly. We use
@@ -121,7 +121,7 @@ export function PrivacyPage() {
           আর আপনার অনুমোদন ছাড়া কিছু প্রকাশ করি না।
         </p>
         <h2 className="mt-8 text-lg font-semibold">Google ব্যবহারকারীর তথ্য</h2>
-        <p className="mt-2">
+        <p className="mt-2 break-all">
           আপনি YouTube যুক্ত করলে, Social Hub দুটি Google OAuth স্কোপ
           চায়: https://www.googleapis.com/auth/youtube.upload এবং
           https://www.googleapis.com/auth/youtube.readonly। আমরা
