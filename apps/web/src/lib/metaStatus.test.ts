@@ -182,7 +182,16 @@ describe("sendMetaTestPost", () => {
     }
   });
 
-  it("rejects a success body without the post id and link", async () => {
+  it("succeeds without a link when the platform returned no permalink (Instagram best-effort)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async () => jsonResponse(200, { ok: true, externalId: "18000000000000001" }),
+    );
+    const res = await sendMetaTestPost("ws_1", "instagram", "jwt");
+    expect(res).toEqual({ ok: true, externalId: "18000000000000001", url: undefined });
+  });
+
+  it("rejects a success body without a post id", async () => {
     vi.stubGlobal("fetch", async () => jsonResponse(200, { ok: true }));
     const res = await sendMetaTestPost("ws_1", "facebook", "jwt");
     expect(res).toEqual({ ok: false, error: "bad-response" });

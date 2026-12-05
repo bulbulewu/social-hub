@@ -69,7 +69,7 @@ export type MetaResult<T extends object = object> =
 
 export type MetaStatusResult = MetaResult<{ status: MetaStatus }>;
 export type MetaConnectResult = MetaResult<{ displayName?: string }>;
-export type MetaTestPostResult = MetaResult<{ externalId: string; url: string }>;
+export type MetaTestPostResult = MetaResult<{ externalId: string; url?: string }>;
 export type MetaLiveResult = MetaResult<{ liveEnabled: boolean }>;
 
 /** All-false status: what the UI shows when the Worker has no Meta
@@ -188,10 +188,13 @@ export async function connectMeta(
 }
 
 /** Publish one real test post through the Worker (Settings only).
- *  On success the real post id + link come back; on failure the exact
- *  Worker error. The Worker enforces setup-incomplete itself — the
- *  UI pre-checks `ready` first so the user sees which items are
- *  missing without a round trip. */
+ *  On success the real post id comes back, plus the public link when
+ *  the platform returned one — the Worker's `url` is optional
+ *  (Instagram's permalink is best-effort and may be absent), so a
+ *  missing link must NOT turn a published test post into a failure.
+ *  On failure the exact Worker error comes back. The Worker enforces
+ *  setup-incomplete itself — the UI pre-checks `ready` first so the
+ *  user sees which items are missing without a round trip. */
 export async function sendMetaTestPost(
   workspaceId: string,
   platform: MetaPlatform,
@@ -204,10 +207,14 @@ export async function sendMetaTestPost(
     { platform },
   );
   if (!res.ok) return res;
-  if (typeof res.externalId !== "string" || typeof res.url !== "string") {
+  if (typeof res.externalId !== "string") {
     return { ok: false, error: "bad-response" };
   }
-  return { ok: true, externalId: res.externalId, url: res.url };
+  return {
+    ok: true,
+    externalId: res.externalId,
+    url: typeof res.url === "string" ? res.url : undefined,
+  };
 }
 
 /** Flip a platform's live switch. Turning live ON requires a
