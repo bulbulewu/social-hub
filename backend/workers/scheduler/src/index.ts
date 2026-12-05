@@ -14,6 +14,10 @@
 //     OAuth client (YouTube publishing): the callback endpoint exchanges
 //     the authorization code, and runOnce registers a real
 //     YouTubeProvider per connected channel (see youtubeOAuth.ts).
+//   YOUTUBE_API_KEY — the user's own Google Cloud key for the
+//     YouTube Data API: POST /growth/youtube/preview resolves a
+//     handle / channel URL / channel id to public stats (see
+//     growthPreview.ts, v0.2.7 Growth section).
 //   10-platform connect (platformOAuth.ts): TUMBLR_CLIENT_ID /
 //     TUMBLR_CLIENT_SECRET, PINTEREST_CLIENT_SECRET (+ optional
 //     PINTEREST_CLIENT_ID), VK_CLIENT_SECRET (+ optional VK_CLIENT_ID),
@@ -37,6 +41,7 @@ import {
   handleYouTubeOAuthCallback,
   loadYouTubeTokens,
 } from "./youtubeOAuth";
+import { handleYouTubeGrowthPreview } from "./growthPreview";
 import {
   CONNECT_PLATFORMS,
   connectPlatformProvider,
@@ -56,6 +61,7 @@ export interface Env {
   DRY_RUN?: string;
   YOUTUBE_CLIENT_ID?: string;
   YOUTUBE_CLIENT_SECRET?: string;
+  YOUTUBE_API_KEY?: string;
   // 10-platform connect (platformOAuth.ts). Client ids are public
   // (VITE_ vars in the web app); the Worker takes them as secrets
   // when set, and otherwise the callback body may carry `clientId`.
@@ -307,6 +313,37 @@ export default {
       const result = await handleYouTubeOAuthCallback(env, {
         code,
         workspaceId,
+        authHeader: request.headers.get("Authorization"),
+      });
+      return json(result.body, result.status, cors);
+    }
+    // YouTube Growth preview (v0.2.7, growthPreview.ts). POST
+    // /growth/youtube/preview — {workspaceId, input} + the user's
+    // Supabase JWT -> public channel stats, or {error}. Same auth
+    // pattern as the OAuth callback above (JWT -> /auth/v1/user ->
+    // workspace membership).
+    if (request.method === "POST" && url.pathname === "/growth/youtube/preview") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const { workspaceId, input } = (body ?? {}) as {
+        workspaceId?: unknown;
+        input?: unknown;
+      };
+      if (
+        typeof workspaceId !== "string" ||
+        !workspaceId ||
+        typeof input !== "string" ||
+        !input
+      ) {
+        return json({ error: "workspaceId and input are required" }, 400, cors);
+      }
+      const result = await handleYouTubeGrowthPreview(env, {
+        workspaceId,
+        input,
         authHeader: request.headers.get("Authorization"),
       });
       return json(result.body, result.status, cors);

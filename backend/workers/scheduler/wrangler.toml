@@ -24,6 +24,10 @@ crons = ["* * * * *"]
 #     The client ID is also needed in the web app as
 #     VITE_YOUTUBE_CLIENT_ID (it is public — it appears in the Google
 #     authorize URL); the secret stays here only.
+#   YOUTUBE_API_KEY — the user's own Google Cloud key for the
+#     YouTube Data API: POST /growth/youtube/preview (v0.2.7,
+#     growthPreview.ts) resolves a handle / channel URL / channel id
+#     to public stats.
 #   10-platform connect (platformOAuth.ts, migration 0009):
 #     TUMBLR_CLIENT_ID / TUMBLR_CLIENT_SECRET, PINTEREST_CLIENT_SECRET
 #     (+ optional PINTEREST_CLIENT_ID), VK_CLIENT_SECRET (+ optional

@@ -20,7 +20,17 @@ crons = ["0 2 * * *"]
 #                               POST /run-reports (live runs only)
 #   YOUTUBE_API_KEY             optional: user's own Google Cloud key for
 #                               keyword listening; without it no mention
-#                               is fetched
+#                               is fetched. The same key drives the
+#                               YouTube Growth job (growth.ts, v0.2.7):
+#                               without it the growth job is skipped,
+#                               never failed.
+#   YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET — the user's own Google
+#                               OAuth client: the Growth job refreshes a
+#                               tracked channel's owner token through
+#                               YouTubeProvider to read the Analytics
+#                               API (watch hours + per-video 28d stats).
+#                               A failed refresh degrades that channel
+#                               to public stats only.
 #   RESEND_API_KEY              optional: user's own Resend key for
 #                               emailed reports. WITHOUT it, email
 #                               schedules are archived only and recorded
