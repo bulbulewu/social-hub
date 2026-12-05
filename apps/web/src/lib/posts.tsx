@@ -52,6 +52,44 @@ const APPROVAL_KEY = "sh_approval_required_v1";
 const TIMEZONE_KEY = "sh_timezone_v1";
 const BULK_OPS_KEY = "sh_bulk_operations_v1";
 
+/** Labels stamped on every post created after the Meta workstream
+ *  (migration 0022: posts.labels text[] NOT NULL DEFAULT '{}').
+ *  New posts are labelled "Voice of Deen Dastaan"; existing rows are
+ *  never retagged. */
+export const NEW_POST_LABELS: readonly string[] = ["Voice of Deen Dastaan"];
+
+/** The `posts` row inserted for a new post. Pure, so the labels-on-
+ *  create behaviour is unit-testable (the provider itself needs a
+ *  React render + Supabase and cannot run in the node vitest env). */
+export function buildPostInsertRow(input: {
+  id: string;
+  workspaceId: string;
+  body: string;
+  media: PostMediaItem[];
+  status: PostStatus;
+  scheduledAt: string | null;
+  youtubePrivacy: YouTubePrivacy | null;
+  isEvergreen: boolean;
+  recycleIntervalDays: number | null;
+  evergreenPaused: boolean;
+  createdBy: string;
+}): Record<string, unknown> {
+  return {
+    id: input.id,
+    workspace_id: input.workspaceId,
+    body: input.body,
+    media: input.media,
+    status: input.status,
+    scheduled_at: input.scheduledAt,
+    youtube_privacy: input.youtubePrivacy ?? null,
+    is_evergreen: input.isEvergreen ?? false,
+    recycle_interval_days: input.recycleIntervalDays ?? 30,
+    evergreen_paused: input.evergreenPaused ?? false,
+    created_by: input.createdBy,
+    labels: [...NEW_POST_LABELS],
+  };
+}
+
 /** Phase 11: demo-mode bulk-operation storage (live mode uses the bulk_operations table). */
 function loadDemoBulkOperations(wsId: string): BulkOperation[] {
   try {
@@ -174,6 +212,10 @@ interface SupabaseTargetRow {
   published_at: string | null;
   /** Scheduler-stored platform id, e.g. the YouTube video id (migration 0002). */
   external_id: string | null;
+  /** Scheduler-stored public link, e.g. the Instagram permalink
+   *  (migration 0022). Only Instagram needs this: its media id has
+   *  no derivable permalink. */
+  external_url: string | null;
   /** Scheduler claim (migration 0002); set while publishing. */
   locked_at: string | null;
   social_accounts?: { provider: string } | null;
@@ -256,6 +298,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           error: t.error,
           publishedAt: t.published_at,
           externalId: t.external_id ?? null,
+          externalUrl: t.external_url ?? null,
           lockedAt: t.locked_at,
         })),
     }));
@@ -384,19 +427,21 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         targets,
       };
       if (appMode === "live" && supabase) {
-        const { error } = await supabase.from("posts").insert({
-          id,
-          workspace_id: workspaceId,
-          body: input.body,
-          media: input.media,
-          status,
-          scheduled_at: input.scheduledAt,
-          youtube_privacy: input.youtubePrivacy ?? null,
-          is_evergreen: input.isEvergreen ?? false,
-          recycle_interval_days: input.recycleIntervalDays ?? 30,
-          evergreen_paused: input.evergreenPaused ?? false,
-          created_by: user.id,
-        });
+        const { error } = await supabase.from("posts").insert(
+          buildPostInsertRow({
+            id,
+            workspaceId,
+            body: input.body,
+            media: input.media,
+            status,
+            scheduledAt: input.scheduledAt,
+            youtubePrivacy: input.youtubePrivacy ?? null,
+            isEvergreen: input.isEvergreen ?? false,
+            recycleIntervalDays: input.recycleIntervalDays ?? null,
+            evergreenPaused: input.evergreenPaused ?? false,
+            createdBy: user.id,
+          }),
+        );
         if (error) return null;
         // Targets need a connected social account per platform (Phase 3
         // connects real accounts). Until one exists the post is stored
