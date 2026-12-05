@@ -184,6 +184,11 @@ export interface CreatePostInput {
 
 export interface PostsState {
   posts: Post[];
+  /** True while the first load for the current workspace is in
+   *  flight (live mode only). Starts true in live mode so the
+   *  Dashboard never flashes all-zero counts on first paint before
+   *  the query has run (live bug 2026-12-05). */
+  loading: boolean;
   approvalRequired: boolean;
   setApprovalRequired: (on: boolean) => void;
   timezone: string;
@@ -256,6 +261,10 @@ interface SupabaseTargetRow {
 export function PostsProvider({ children }: { children: ReactNode }) {
   const { user, currentWorkspace } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
+  // Starts true in live mode (see the PostsState.loading doc): the
+  // first refresh runs in an effect after first paint, so without
+  // this the Dashboard would flash zeros + the empty state first.
+  const [loading, setLoading] = useState(appMode === "live");
   const [bulkOperations, setBulkOperations] = useState<BulkOperation[]>([]);
   const [approvalRequired, setApprovalRequiredState] = useState<boolean>(loadApprovalRequired);
   const [timezone, setTimezoneState] = useState<string>(loadTimezone);
@@ -388,6 +397,11 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
+    // `loading` covers the first load per workspace (and any later
+    // reload): the Dashboard shows a loading state instead of zeros
+    // + the empty state while this is in flight.
+    setLoading(true);
+    try {
     if (!workspaceId) {
       setPosts([]);
       setBulkOperations([]);
@@ -420,6 +434,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     const ops = pruneExpiredOperations(loadDemoBulkOperations(workspaceId));
     setBulkOperations(ops);
     persistDemoBulkOperations(workspaceId, ops);
+    } finally {
+      setLoading(false);
+    }
   }, [workspaceId, loadLivePosts, loadLiveBulkOperations]);
 
   // Latest operation whose 1-hour undo is still open.
@@ -859,6 +876,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PostsState>(
     () => ({
       posts,
+      loading,
       bulkOperations,
       activeBulkOperation,
       approvalRequired,
@@ -886,6 +904,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     }),
     [
       posts,
+      loading,
       bulkOperations,
       activeBulkOperation,
       approvalRequired,

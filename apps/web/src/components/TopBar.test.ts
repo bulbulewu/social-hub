@@ -135,8 +135,10 @@ describe("TopBar workspace switcher count + limit (Phase A Workstream 2)", () =>
     expect(src).toContain("strings.workspace.duplicateName");
     expect(src).toContain("strings.workspace.errorEmpty");
     expect(src).toContain("strings.workspace.errorTooLong");
-    // Description is wired through to createWorkspace.
-    expect(src).toContain("createWorkspace(validated.name, description.trim()");
+    // Description is wired through to createWorkspace (awaited in a
+    // try/finally since the 2026-12-05 hang fix — see the pin below).
+    expect(src).toContain("await createWorkspace(");
+    expect(src).toContain("description.trim() || undefined");
   });
 
   it("delete modal requires the exact typed name before confirming", () => {
@@ -185,5 +187,20 @@ describe("workspace i18n (Phase A Workstream 2)", () => {
     expect(bn.workspace.countLabel).toContain("{count}");
     expect(bn.workspace.countLabel).toContain("{max}");
     expect(en.workspace.limitReached).toContain("{max}");
+  });
+});
+
+describe("workspace modals never hang on a rejected call (live bug 2026-12-05)", () => {
+  it("create/rename/delete submit handlers clear `busy` in a finally, never a bare `.then()`", () => {
+    // Pinned from source: the v0.2.8 live hang was a rejected rename/
+    // delete promise whose bare `.then((err) => ...)` never ran
+    // setBusy(false), leaving the dialog open with the button disabled
+    // forever. All three modals must reset busy in a finally so even
+    // an unexpected rejection re-enables the button and shows an error.
+    const src = readFileSync(new URL("./TopBar.tsx", import.meta.url), "utf-8");
+    const finallyResets = (src.match(/\} finally \{\s*setBusy\(false\);/g) ?? []).length;
+    expect(finallyResets).toBe(3);
+    // No modal submit may use the old bare-`.then((err) => ...)` shape.
+    expect(src).not.toContain(".then((err) => {");
   });
 });

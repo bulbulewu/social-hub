@@ -222,6 +222,109 @@ describe("deleteLiveWorkspace", () => {  it("deletes the row by id (workspace-ow
   });
 });
 
+describe("rename/delete against a realistic Supabase-shaped client", () => {
+  // REGRESSION (live bug 2026-12-05, v0.2.8): Rename and Delete both
+  // HUNG in the live app — the dialog stayed open with the button
+  // disabled forever, no error, no success — while Create worked.
+  //
+  // ROOT CAUSE: renameLiveWorkspace / deleteLiveWorkspace extracted
+  // the query-builder methods UNBOUND:
+  //   const update = db.from("workspaces").update;
+  //   await update({ name }).eq("id", id);
+  // The real @supabase/postgrest-js PostgrestQueryBuilder.update()
+  // and .delete() read `this` (they call this.cloneRequestState()),
+  // so an unbound call throws
+  //   TypeError: Cannot read properties of undefined (reading 'cloneRequestState')
+  // inside the async function — the promise REJECTED. auth.tsx awaited
+  // it, and the TopBar modals only had `.then((err) => ...)` with no
+  // rejection handler, so setBusy(false) never ran: the button stayed
+  // disabled forever. Create worked because createLiveWorkspace calls
+  // `.insert(...)` as a METHOD on the builder (bound `this`).
+  //
+  // WHY THE OLD TESTS MISSED IT: FakeManageDb's update/delete are
+  // arrow-function closures with no `this` dependence, so unbound
+  // extraction worked fine against the fake. This fake mimics the
+  // real client: update()/delete() are class methods that read `this`
+  // and throw TypeError when called unbound — exactly like
+  // postgrest-js 2.119.2 (verified against the installed package).
+  class RealisticQueryBuilder {
+    readonly updates: { row: Record<string, unknown>; column: string; value: unknown }[] =
+      [];
+    readonly deletes: { column: string; value: unknown }[] = [];
+    updateError: { message: string; code?: string } | null = null;
+    deleteError: { message: string; code?: string } | null = null;
+
+    cloneRequestState() {
+      return { url: "https://example.supabase.co/rest/v1/workspaces", headers: {} };
+    }
+
+    update(row: Record<string, unknown>) {
+      // Throws TypeError when called unbound (this === undefined),
+      // exactly like the real PostgrestQueryBuilder.update().
+      const { url } = this.cloneRequestState();
+      void url;
+      return {
+        eq: async (column: string, value: unknown) => {
+          this.updates.push({ row, column, value });
+          return { error: this.updateError };
+        },
+      };
+    }
+
+    delete() {
+      const { url } = this.cloneRequestState();
+      void url;
+      return {
+        eq: async (column: string, value: unknown) => {
+          this.deletes.push({ column, value });
+          return { error: this.deleteError };
+        },
+      };
+    }
+  }
+
+  class RealisticManageDb implements WorkspaceManageDb {
+    readonly query = new RealisticQueryBuilder();
+    from(_table: string) {
+      return this.query;
+    }
+  }
+
+  it("rename resolves (does not hang/reject) against the realistic client", async () => {
+    const db = new RealisticManageDb();
+    const res = await renameLiveWorkspace(db, { id: "ws_1", name: "New Name" });
+    expect(res).toEqual({ ok: true });
+    expect(db.query.updates).toEqual([
+      { row: { name: "New Name" }, column: "id", value: "ws_1" },
+    ]);
+  });
+
+  it("delete resolves (does not hang/reject) against the realistic client", async () => {
+    const db = new RealisticManageDb();
+    const res = await deleteLiveWorkspace(db, { id: "ws_1" });
+    expect(res).toEqual({ ok: true });
+    expect(db.query.deletes).toEqual([{ column: "id", value: "ws_1" }]);
+  });
+
+  it("rename never rejects when the query itself throws — it returns 'rename-failed'", async () => {
+    const db = new RealisticManageDb();
+    db.query.update = () => {
+      throw new Error("network down");
+    };
+    const res = await renameLiveWorkspace(db, { id: "ws_1", name: "X" });
+    expect(res).toEqual({ ok: false, error: "rename-failed" });
+  });
+
+  it("delete never rejects when the query itself throws — it returns 'delete-failed'", async () => {
+    const db = new RealisticManageDb();
+    db.query.delete = () => {
+      throw new Error("network down");
+    };
+    const res = await deleteLiveWorkspace(db, { id: "ws_1" });
+    expect(res).toEqual({ ok: false, error: "delete-failed" });
+  });
+});
+
 describe("switching workspaces does not sign out (auth.tsx wiring)", () => {
   it("switchWorkspace only sets state + remembers the choice — no signOut, no reload", () => {
     // Pinned from source: the switch path is state-only, and the

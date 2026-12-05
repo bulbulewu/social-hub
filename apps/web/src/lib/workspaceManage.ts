@@ -129,7 +129,18 @@ export function isDuplicateWorkspaceName(
   );
 }
 
-/** Minimal shape of the Supabase client surface rename/delete use. */
+/** Minimal shape of the Supabase client surface rename/delete use.
+ *
+ * WARNING — call update()/delete() as METHODS on the object from()
+ * returns (query.update(...), query.delete()), NEVER extract them
+ * unbound (const update = query.update; update(...)). The real
+ * @supabase/postgrest-js PostgrestQueryBuilder methods read `this`
+ * (this.cloneRequestState()) and throw a TypeError when called
+ * unbound — live bug 2026-12-05: both Rename and Delete hung with
+ * the button disabled forever, because the throw rejected the
+ * promise and the modal's bare `.then()` never cleared `busy`.
+ * See the regression tests in workspaceManage.test.ts, which use a
+ * `this`-sensitive fake client that reproduces the live failure. */
 export interface WorkspaceManageDb {
   from(table: string): {
     update?(row: Record<string, unknown>): {
@@ -155,17 +166,28 @@ export type RenameLiveWorkspaceResult =
  * Rename a workspace row in Supabase. Maps the 0021 unique-index
  * violation (23505) to 'duplicate-name'; any other failure (including
  * RLS for a non-owner) to 'rename-failed'.
+ *
+ * Never rejects: a throw from the client (network, or a
+ * `this`-dependent builder method called wrongly — the live hang of
+ * 2026-12-05) is caught and reported as 'rename-failed', so callers
+ * can always show an error instead of hanging with a disabled button.
  */
 export async function renameLiveWorkspace(
   db: WorkspaceManageDb,
   input: { id: string; name: string },
 ): Promise<RenameLiveWorkspaceResult> {
-  const update = db.from("workspaces").update;
-  if (!update) return { ok: false, error: "rename-failed" };
-  const { error } = await update({ name: input.name }).eq("id", input.id);
-  if (!error) return { ok: true };
-  if (error.code === "23505") return { ok: false, error: "duplicate-name" };
-  return { ok: false, error: "rename-failed" };
+  try {
+    const query = db.from("workspaces");
+    if (!query.update) return { ok: false, error: "rename-failed" };
+    // Call update() as a METHOD on the query builder — never extract
+    // it unbound (see the interface warning above).
+    const { error } = await query.update({ name: input.name }).eq("id", input.id);
+    if (!error) return { ok: true };
+    if (error.code === "23505") return { ok: false, error: "duplicate-name" };
+    return { ok: false, error: "rename-failed" };
+  } catch {
+    return { ok: false, error: "rename-failed" };
+  }
 }
 
 export type DeleteLiveWorkspaceResult =
@@ -176,14 +198,24 @@ export type DeleteLiveWorkspaceResult =
  * Delete a workspace row in Supabase. All workspace-owned rows
  * cascade (see the module header). Any failure (RLS, network) is
  * reported — the UI must never pretend the workspace is gone.
+ *
+ * Never rejects: see renameLiveWorkspace (same 2026-12-05 live hang
+ * — the unbound `.delete` extraction threw inside the async function
+ * and the modal's bare `.then()` never cleared `busy`).
  */
 export async function deleteLiveWorkspace(
   db: WorkspaceManageDb,
   input: { id: string },
 ): Promise<DeleteLiveWorkspaceResult> {
-  const del = db.from("workspaces").delete;
-  if (!del) return { ok: false, error: "delete-failed" };
-  const { error } = await del().eq("id", input.id);
-  if (!error) return { ok: true };
-  return { ok: false, error: "delete-failed" };
+  try {
+    const query = db.from("workspaces");
+    if (!query.delete) return { ok: false, error: "delete-failed" };
+    // Call delete() as a METHOD on the query builder — never extract
+    // it unbound (see the interface warning above).
+    const { error } = await query.delete().eq("id", input.id);
+    if (!error) return { ok: true };
+    return { ok: false, error: "delete-failed" };
+  } catch {
+    return { ok: false, error: "delete-failed" };
+  }
 }

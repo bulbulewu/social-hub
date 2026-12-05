@@ -365,17 +365,30 @@ export function CreateWorkspaceModal({ onClose }: { onClose: () => void }) {
             }
             setBusy(true);
             setError(null);
-            void createWorkspace(validated.name, description.trim() || undefined).then((err) => {
-              setBusy(false);
-              if (err) {
-                // Live write failed — say so and stay open. Never show
-                // "created" for a workspace that was not saved.
-                setError(err);
-                return;
+            // try/finally (not a bare `.then()`): if the call ever
+            // rejects, the button must re-enable and show the error —
+            // the 2026-12-05 rename/delete hang was exactly a
+            // rejection that skipped setBusy(false) forever.
+            void (async () => {
+              try {
+                const err = await createWorkspace(
+                  validated.name,
+                  description.trim() || undefined,
+                );
+                if (err) {
+                  // Live write failed — say so and stay open. Never show
+                  // "created" for a workspace that was not saved.
+                  setError(err);
+                  return;
+                }
+                setDone(true);
+                window.setTimeout(onClose, 900);
+              } catch {
+                setError("workspace-insert-failed");
+              } finally {
+                setBusy(false);
               }
-              setDone(true);
-              window.setTimeout(onClose, 900);
-            });
+            })();
           }}
         >
           <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
@@ -472,15 +485,25 @@ export function RenameWorkspaceModal({
             }
             setBusy(true);
             setError(null);
-            void renameWorkspace(workspaceId, validated.name).then((err) => {
-              setBusy(false);
-              if (err) {
-                setError(err);
-                return;
+            // try/finally (not a bare `.then()`): a rejection must
+            // re-enable the button and show the error — the 2026-12-05
+            // live hang was a rejected rename promise that skipped
+            // setBusy(false) forever.
+            void (async () => {
+              try {
+                const err = await renameWorkspace(workspaceId, validated.name);
+                if (err) {
+                  setError(err);
+                  return;
+                }
+                setDone(true);
+                window.setTimeout(onClose, 900);
+              } catch {
+                setError("rename-failed");
+              } finally {
+                setBusy(false);
               }
-              setDone(true);
-              window.setTimeout(onClose, 900);
-            });
+            })();
           }}
         >
           {error && (
@@ -556,15 +579,25 @@ export function DeleteWorkspaceModal({
             if (busy || !confirmed) return;
             setBusy(true);
             setError(null);
-            void deleteWorkspace(workspaceId).then((err) => {
-              setBusy(false);
-              if (err) {
-                setError(err);
-                return;
+            // try/finally (not a bare `.then()`): a rejection must
+            // re-enable the button and show the error — the 2026-12-05
+            // live hang was a rejected delete promise that skipped
+            // setBusy(false) forever.
+            void (async () => {
+              try {
+                const err = await deleteWorkspace(workspaceId);
+                if (err) {
+                  setError(err);
+                  return;
+                }
+                setDone(true);
+                window.setTimeout(onClose, 900);
+              } catch {
+                setError("delete-failed");
+              } finally {
+                setBusy(false);
               }
-              setDone(true);
-              window.setTimeout(onClose, 900);
-            });
+            })();
           }}
         >
           <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">

@@ -56,22 +56,41 @@ export async function loadConnectedAccountNames(
  *  (no Supabase keys) this is always empty — the Dashboard then
  *  honestly shows 0 with its "Demo data" label. `markConnected`
  *  lets a just-finished connect flow add its platform immediately,
- *  without waiting for a reload (Settings' TokenConnectForm). */
+ *  without waiting for a reload (Settings' TokenConnectForm).
+ *
+ * `loading` is true until the first load for the current workspace
+ * settles (live mode only). It starts true when Supabase is
+ * configured so the Dashboard never flashes all-zero counts and the
+ * "No accounts connected yet" banner on first paint, before the
+ * query has even run (live bug 2026-12-05). */
 export function useConnectedAccounts() {
   const { currentWorkspace } = useAuth();
   const [connectedNames, setConnectedNames] = useState<ConnectedAccountNames>({});
+  const [loading, setLoading] = useState(isSupabaseConfigured);
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
       setConnectedNames({});
+      setLoading(false);
       return;
     }
     let cancelled = false;
+    setLoading(true);
     void loadConnectedAccountNames(
       supabase as unknown as ConnectedAccountsDb,
       currentWorkspace.id,
-    ).then((names) => {
-      if (!cancelled) setConnectedNames(names);
-    });
+    )
+      .then((names) => {
+        if (!cancelled) {
+          setConnectedNames(names);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        // A failed load leaves the previous (empty) names; the
+        // Dashboard then shows the empty state honestly instead of
+        // spinning forever — but `loading` must clear either way.
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -79,5 +98,5 @@ export function useConnectedAccounts() {
   const markConnected = useCallback((platform: string, displayName: string) => {
     setConnectedNames((prev) => ({ ...prev, [platform]: displayName }));
   }, []);
-  return { connectedNames, markConnected };
+  return { connectedNames, markConnected, loading };
 }

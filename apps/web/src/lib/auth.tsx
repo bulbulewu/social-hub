@@ -345,11 +345,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isSupabaseConfigured && supabase && user) {
         const userId = user.id;
         const userEmail = user.email;
-        const res = await createLiveWorkspace(supabase as unknown as WorkspaceDb, {
-          userId,
-          name,
-          description,
-        });
+        let res;
+        try {
+          res = await createLiveWorkspace(supabase as unknown as WorkspaceDb, {
+            userId,
+            name,
+            description,
+          });
+        } catch {
+          // A throw from the client (network, builder misuse) must
+          // surface as an error string, never as a rejection — the
+          // TopBar create modal only has a `.then()` handler, and a
+          // rejection there left the button disabled forever (the
+          // 2026-12-05 rename/delete hang; same latent risk here).
+          return "workspace-insert-failed";
+        }
         if (!res.ok) return res.error;
         // A freshly created workspace is never paused.
         const ws: Workspace = { ...res.workspace, publishingPaused: false };
@@ -399,10 +409,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return null;
       }
       if (!isSupabaseConfigured || !supabase) return "rename-failed";
-      const res = await renameLiveWorkspace(
-        supabase as unknown as WorkspaceManageDb,
-        { id, name: nextName },
-      );
+      let res;
+      try {
+        res = await renameLiveWorkspace(
+          supabase as unknown as WorkspaceManageDb,
+          { id, name: nextName },
+        );
+      } catch {
+        // Never reject: a rejection here left the Rename modal hung
+        // with its button disabled forever (live bug 2026-12-05).
+        return "rename-failed";
+      }
       if (!res.ok) return res.error;
       setWorkspaces((prev) =>
         prev.map((w) => (w.id === id ? { ...w, name: nextName } : w)),
@@ -430,10 +447,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return null;
       }
       if (!isSupabaseConfigured || !supabase) return "delete-failed";
-      const res = await deleteLiveWorkspace(
-        supabase as unknown as WorkspaceManageDb,
-        { id },
-      );
+      let res;
+      try {
+        res = await deleteLiveWorkspace(
+          supabase as unknown as WorkspaceManageDb,
+          { id },
+        );
+      } catch {
+        // Never reject: a rejection here left the Delete modal hung
+        // with its button disabled forever (live bug 2026-12-05).
+        return "delete-failed";
+      }
       if (!res.ok) return res.error;
       const remaining = workspaces.filter((w) => w.id !== id);
       setWorkspaces(remaining);

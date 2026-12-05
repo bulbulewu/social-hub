@@ -14,7 +14,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   const { strings } = useSettings();
   const { mode, currentWorkspace } = useAuth();
   const { workspaceVersion } = useBranding();
-  const { posts } = usePosts();
+  const { posts, loading: postsLoading } = usePosts();
   // Per-workspace client branding: the dashboard shows this
   // workspace's own display name + logo when set, else nothing
   // extra (the workspace switcher already shows the workspace name).
@@ -37,8 +37,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   // same source Settings reads), not a hardcoded 0. In demo mode
   // there is no Supabase, so the hook returns {} and the count is
   // honestly 0 with the "Demo data" label; live it shows "Live".
-  const { connectedNames } = useConnectedAccounts();
+  const { connectedNames, loading: accountsLoading } = useConnectedAccounts();
   const connectedCount = Object.keys(connectedNames).length;
+  // First-load loading state (live bug 2026-12-05): before the posts
+  // + connected-accounts queries settle, the Dashboard must NOT
+  // render all-zero counts and the "No accounts connected yet" banner
+  // — both are wrong until the data has actually arrived. While
+  // loading, show a loading state and "…" in the count cards instead.
+  const loading = accountsLoading || postsLoading;
   const recent = [...posts]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
@@ -48,26 +54,39 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
       {/* Empty state — a workspace with 0 connected accounts (every new
           workspace starts this way: all platforms in Demo mode, no
           social_accounts rows) gets this prompt at the top of the
-          Dashboard instead of a silent "0 connected accounts" card. */}
-      {connectedCount === 0 && (
+          Dashboard instead of a silent "0 connected accounts" card.
+          It only shows once loading has finished (see `loading`
+          above) — before that, the loading state renders instead. */}
+      {loading ? (
         <div
           role="status"
-          className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950"
+          className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900"
         >
-          <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-            {strings.dashboard.noAccountsTitle}
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {strings.common.loading}
           </p>
-          <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
-            {strings.dashboard.noAccountsBody}
-          </p>
-          <button
-            type="button"
-            onClick={() => onNavigate("settings")}
-            className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
-          >
-            {strings.nav.settings}
-          </button>
         </div>
+      ) : (
+        connectedCount === 0 && (
+          <div
+            role="status"
+            className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950"
+          >
+            <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+              {strings.dashboard.noAccountsTitle}
+            </p>
+            <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
+              {strings.dashboard.noAccountsBody}
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate("settings")}
+              className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"
+            >
+              {strings.nav.settings}
+            </button>
+          </div>
+        )
       )}
       {showWsBrand && (
         <div className="flex items-center gap-3">
@@ -84,10 +103,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
         <p className="text-sm text-slate-500 dark:text-slate-400">{strings.dashboard.subtitle}</p>
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Card title={strings.dashboard.scheduledPosts} value={String(scheduled)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.pendingApproval} value={String(pending)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.published} value={String(published)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.connectedAccounts} value={String(connectedCount)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
+        <Card title={strings.dashboard.scheduledPosts} value={loading ? "…" : String(scheduled)} subtitle={strings.demoDataLabel} />
+        <Card title={strings.dashboard.pendingApproval} value={loading ? "…" : String(pending)} subtitle={strings.demoDataLabel} />
+        <Card title={strings.dashboard.published} value={loading ? "…" : String(published)} subtitle={strings.demoDataLabel} />
+        <Card title={strings.dashboard.connectedAccounts} value={loading ? "…" : String(connectedCount)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
       </div>
       <Card title={strings.dashboard.quickActions}>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -109,7 +128,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
       </Card>
       <YouTubeGrowth onNavigate={onNavigate} />
       <Card title={strings.dashboard.recentActivity}>
-        {recent.length === 0 ? (
+        {loading ? (
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            {strings.common.loading}
+          </p>
+        ) : recent.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             {strings.dashboard.noActivity}
             {mode === "demo" ? ` (${strings.demoDataLabel})` : ""}
@@ -127,7 +150,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
           </ul>
         )}
       </Card>
-      {posts.length === 0 && (
+      {!loading && posts.length === 0 && (
         <EmptyState
           title={strings.empty.title}
           description={strings.empty.dashboard}
