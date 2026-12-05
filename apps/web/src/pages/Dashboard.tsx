@@ -3,6 +3,7 @@ import { effectiveWorkspaceName, type WorkspaceBranding } from "@social-hub/medi
 import { useSettings } from "../lib/settings";
 import { useAuth } from "../lib/auth";
 import { loadWorkspaceBranding, useBranding } from "../lib/branding";
+import { useConnectedAccounts } from "../lib/connectedAccounts";
 import { usePosts } from "../lib/posts";
 import { PausedBanner } from "../components/PausedBanner";
 import { Card, EmptyState } from "../components/ui";
@@ -31,6 +32,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   const scheduled = posts.filter((p) => p.status === "scheduled").length;
   const pending = posts.filter((p) => p.status === "pending_approval").length;
   const published = posts.filter((p) => p.status === "published").length;
+  // Connected accounts: the REAL count from social_accounts (the
+  // same source Settings reads), not a hardcoded 0. In demo mode
+  // there is no Supabase, so the hook returns {} and the count is
+  // honestly 0 with the "Demo data" label; live it shows "Live".
+  const { connectedNames } = useConnectedAccounts();
+  const connectedCount = Object.keys(connectedNames).length;
   const recent = [...posts]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
@@ -55,7 +62,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
         <Card title={strings.dashboard.scheduledPosts} value={String(scheduled)} subtitle={strings.demoDataLabel} />
         <Card title={strings.dashboard.pendingApproval} value={String(pending)} subtitle={strings.demoDataLabel} />
         <Card title={strings.dashboard.published} value={String(published)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.connectedAccounts} value="0" subtitle={strings.demoDataLabel} />
+        <Card title={strings.dashboard.connectedAccounts} value={String(connectedCount)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
       </div>
       <Card title={strings.dashboard.quickActions}>
         <div className="mt-3 flex flex-wrap gap-2">

@@ -16,6 +16,7 @@ import {
   YouTubeQuotaTracker,
 } from "@social-hub/providers";
 import { useAuth } from "../lib/auth";
+import { useConnectedAccounts } from "../lib/connectedAccounts";
 import { useSettings } from "../lib/settings";
 import { appMode, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
@@ -184,34 +185,12 @@ export function SettingsPage() {
   // Live, this reads the project's real YouTube quota use (Phase 3.2).
   const [youtubeQuota] = useState(() => new YouTubeQuotaTracker());
 
-  // Connected-account display names (live mode only): from
-  // social_accounts, if this workspace connected the platform. The
-  // tokens themselves are never readable here (migration 0006).
-  const [connectedNames, setConnectedNames] = useState<Record<string, string>>({});
+  // Connected-account display names (live mode only): shared with
+  // the Dashboard via lib/connectedAccounts — one source of truth
+  // (social_accounts), so both pages always agree. The tokens
+  // themselves are never readable here (migration 0006).
+  const { connectedNames, markConnected } = useConnectedAccounts();
   const ytChannel = connectedNames["youtube"] ?? null;
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
-      setConnectedNames({});
-      return;
-    }
-    let cancelled = false;
-    void supabase
-      .from("social_accounts")
-      .select("provider, display_name")
-      .eq("workspace_id", currentWorkspace.id)
-      .eq("status", "active")
-      .then(({ data }) => {
-        if (cancelled) return;
-        const names: Record<string, string> = {};
-        for (const row of data ?? []) {
-          if (row.provider && row.display_name) names[row.provider] = row.display_name;
-        }
-        setConnectedNames(names);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentWorkspace]);
 
   const connectYouTube = () => {
     if (!currentWorkspace) return;
@@ -231,7 +210,7 @@ export function SettingsPage() {
   };
 
   const onTokenConnected = (platform: TokenPlatformId, displayName: string) => {
-    setConnectedNames((prev) => ({ ...prev, [platform]: displayName }));
+    markConnected(platform, displayName);
   };
 
   const accessLabel = (level: string) =>
