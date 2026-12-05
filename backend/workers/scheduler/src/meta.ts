@@ -33,9 +33,16 @@ import {
   FacebookProvider,
   InstagramProvider,
   GRAPH_HOST,
+  GRAPH_VERSION,
   type BaseProvider,
   type BaseProviderOptions,
 } from "@social-hub/providers";
+
+/** Instagram Graph host — mirrors INSTAGRAM_GRAPH_HOST in
+ *  packages/providers/src/instagram.ts (Workstream A; not re-exported
+ *  from the providers index). IG account lookups and the container
+ *  flow live here, not on graph.facebook.com. */
+const INSTAGRAM_GRAPH_HOST = `https://graph.instagram.com/${GRAPH_VERSION}`;
 
 export type MetaPlatform = "facebook" | "instagram";
 
@@ -546,7 +553,7 @@ export async function getMetaStatus(
       env.META_IG_USER_ID && env.META_IG_ACCESS_TOKEN
         ? await checkTokenValid(
             d.fetchImpl,
-            `${GRAPH_HOST}/${encodeURIComponent(env.META_IG_USER_ID)}?fields=id`,
+            `${INSTAGRAM_GRAPH_HOST}/${encodeURIComponent(env.META_IG_USER_ID)}?fields=id`,
             env.META_IG_ACCESS_TOKEN,
           )
         : false;
@@ -619,8 +626,10 @@ async function fetchIgAccount(
   igUserId: string,
   igToken: string,
 ): Promise<{ id: string; username: string; accountType: string }> {
+  // Same endpoint the InstagramProvider's server-token connect uses
+  // (verifyInstagramAccount): the Instagram Graph host, not Facebook.
   const res = await fetchImpl(
-    `${GRAPH_HOST}/${encodeURIComponent(igUserId)}?fields=id,username,account_type`,
+    `${INSTAGRAM_GRAPH_HOST}/${encodeURIComponent(igUserId)}?fields=id,username,account_type`,
     { headers: { Authorization: `Bearer ${igToken}` } },
   );
   if (!res.ok) {
@@ -790,9 +799,10 @@ export async function handleMetaTestPost(
         `${input.platform} did not return a post id — the test post may not have published`,
       );
     }
-    // The provider returns no public URL today (PublishResult has no
-    // url field) — pass one through only if a future provider does.
-    const url = (result as { url?: string }).url ?? undefined;
+    // PublishResult.url is the public permalink when the provider
+    // returns one (Facebook: https://www.facebook.com/{post-id};
+    // Instagram: the media permalink, best-effort — may be absent).
+    const url = result.url ?? undefined;
     // Ensure the account row exists so the target row has a
     // social_account_id (connect normally creates it first).
     let displayName: string;
@@ -906,17 +916,11 @@ export async function handleMetaLive(
 // platform's targets pending (never failed for our own token
 // problem), exactly like the YouTube / CONNECT_PLATFORMS paths.
 //
-// KNOWN LIMIT (provider workstream owns the fix — reported, not made
-// here): FacebookProvider.connect() / InstagramProvider.connect()
-// call GET /me/accounts, which needs a USER token; with only a Page
-// token in env that call fails, so registerMetaPlatform returns null
-// until the providers package adds a server-token connect path
-// (use the configured accountId + a cheap GET /{id}?fields=id
-// instead of /me/accounts). The status / connect / test-post
-// handlers above do NOT depend on connect() — they call Graph
-// directly (test-post goes through the provider's publish, which
-// needs a connected provider, so it hits the same limit until the
-// provider fix lands).
+// Server-token connect works because Workstream A taught the
+// providers to verify a Page / IG token directly (Facebook:
+// GET /{page-id}?fields=id,name; Instagram: GET /{ig-user-id} on the
+// Instagram Graph host + the Page-link check) instead of calling
+// GET /me/accounts, which needs a user token.
 
 export async function registerMetaPlatform(
   env: MetaEnv,
