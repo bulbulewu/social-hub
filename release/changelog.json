@@ -1,6 +1,32 @@
 {
-  "latest": "0.2.7",
+  "latest": "0.2.8",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/Social.Hub_0.2.8_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/Social.Hub_0.2.8_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/Social.Hub_0.2.8_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/Social.Hub_0.2.8_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.8/social-hub-extension-v0.2.8.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.8 — ১০০টি নতুন ওয়ার্কস্পেস যোগ করা যাবে (মোট ১০১টি)",
+      "title_en": "Social Hub v0.2.8 — Up to 100 more workspaces (101 total)",
+      "type": "app",
+      "version": "0.2.8",
+      "what_changed_bn": "এখন এক অ্যাকাউন্টে মোট ১০১টি ওয়ার্কস্পেস রাখা যাবে — আগের ১টির সঙ্গে আরও ১০০টি নতুন ওয়ার্কস্পেস বানানো যাবে। প্রতিটি ওয়ার্কস্পেস সম্পূর্ণ আলাদা: নিজের যুক্ত অ্যাকাউন্ট, নিজের পোস্ট, নিজের সময়সূচি আর নিজের সেটিংস — একটার কিছু আরেকটায় মিশবে না। ওয়ার্কস্পেস বদলানো, নাম বদলানো আর মুছে ফেলা যাবে; নতুন ওয়ার্কস্পেস খালি অবস্থায় শুরু হয়। ১০১টি হয়ে গেলে আর নতুন বানানো যাবে না — এই সীমা সার্ভারেও বসানো হয়েছে।",
+      "what_changed_en": "One account can now hold 101 workspaces in total — the existing one plus 100 more you can create. Every workspace is fully separate: its own connected accounts, posts, schedules and settings — nothing from one leaks into another. You can switch, rename and delete workspaces; a new workspace starts empty. Once you reach 101, no more can be created — the limit is enforced on the server too.",
+      "what_to_do_bn": [
+        "ওয়ার্কস্পেস বদলাতে উপরের ড্রপডাউন ব্যবহার করুন — নতুন ওয়ার্কস্পেস বানাতে '+ New workspace' চাপুন।",
+        "নতুন ওয়ার্কস্পেসে Settings থেকে নিজের অ্যাকাউন্ট আলাদা করে যুক্ত করুন — পুরোনো ওয়ার্কস্পেসের কিছু বদলাবে না।"
+      ],
+      "what_to_do_en": [
+        "Switch workspaces from the dropdown at the top — tap '+ New workspace' to create one.",
+        "In a new workspace, connect its own accounts from Settings — nothing in the old workspace changes."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {

@@ -154,11 +154,11 @@ describe("evaluateUpdates", () => {
     expect(evaluateUpdates("0.1.0", {}).allReleases).toEqual([]);
   });
   it("real release/version.json: latest release carries its download map when up to date", () => {
-    const r = evaluateUpdates("0.2.7", realVersionJson);
+    const r = evaluateUpdates("0.2.8", realVersionJson);
     expect(r.updateAvailable).toBe(false);
     expect(r.releases).toEqual([]);
-    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.7", "0.2.6", "0.2.5", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"]);
-    expect(r.allReleases[0]?.download?.windows).toContain("v0.2.7");
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.8", "0.2.7", "0.2.6", "0.2.5", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"]);
+    expect(r.allReleases[0]?.download?.windows).toContain("v0.2.8");
     expect(r.allReleases[0]?.download?.android).toContain("app-release.apk");
   });
   it("blocks below minSupported", () => {
