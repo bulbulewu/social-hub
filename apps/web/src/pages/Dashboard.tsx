@@ -6,6 +6,7 @@ import { loadWorkspaceBranding, useBranding } from "../lib/branding";
 import { useConnectedAccounts } from "../lib/connectedAccounts";
 import { usePosts } from "../lib/posts";
 import { PausedBanner } from "../components/PausedBanner";
+import { YouTubeGrowth } from "../components/YouTubeGrowth";
 import { Card, EmptyState } from "../components/ui";
 import type { PageId } from "../lib/pages";
 
@@ -82,6 +83,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
           </button>
         </div>
       </Card>
+      <YouTubeGrowth onNavigate={onNavigate} />
       <Card title={strings.dashboard.recentActivity}>
         {recent.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">

@@ -58,15 +58,19 @@ export function PrivacyPage() {
 
         <h2 className="mt-8 text-lg font-semibold">Google user data</h2>
         <p className="mt-2 break-all">
-          When you connect YouTube, Social Hub requests two Google OAuth
-          scopes: https://www.googleapis.com/auth/youtube.upload and
-          https://www.googleapis.com/auth/youtube.readonly. We use
+          When you connect YouTube, Social Hub requests three Google OAuth
+          scopes: https://www.googleapis.com/auth/youtube.upload,
+          https://www.googleapis.com/auth/youtube.readonly and
+          https://www.googleapis.com/auth/yt-analytics.readonly. We use
           youtube.upload only to upload videos you wrote or scheduled to
           your own YouTube channel, with the title, description, privacy
           setting and publish time you chose, and only after your
           approval. We use youtube.readonly only to verify your channel
           when you connect it (channels.list) and to read back the details
-          of videos the app uploaded for you. We do not read your
+          of videos the app uploaded for you. We use yt-analytics.readonly
+          only to view watch-time and subscriber analytics for your own
+          channels, to show monetisation progress (1,000 subscribers /
+          4,000 watch hours). We do not read your
           comments, subscriptions, watch history or any other Google data.
         </p>
         <p className="mt-2">
@@ -122,15 +126,20 @@ export function PrivacyPage() {
         </p>
         <h2 className="mt-8 text-lg font-semibold">Google ব্যবহারকারীর তথ্য</h2>
         <p className="mt-2 break-all">
-          আপনি YouTube যুক্ত করলে, Social Hub দুটি Google OAuth স্কোপ
-          চায়: https://www.googleapis.com/auth/youtube.upload এবং
-          https://www.googleapis.com/auth/youtube.readonly। আমরা
+          আপনি YouTube যুক্ত করলে, Social Hub তিনটি Google OAuth স্কোপ
+          চায়: https://www.googleapis.com/auth/youtube.upload,
+          https://www.googleapis.com/auth/youtube.readonly এবং
+          https://www.googleapis.com/auth/yt-analytics.readonly। আমরা
           youtube.upload শুধু আপনার নিজের YouTube চ্যানেলে আপনার লেখা বা
           নির্ধারিত ভিডিও আপলোড করতে ব্যবহার করি — আপনার বেছে নেওয়া
           শিরোনাম, বিবরণ, গোপনীয়তা সেটিং ও প্রকাশের সময়সহ, এবং শুধু
           আপনার অনুমোদনের পর। আমরা youtube.readonly শুধু যুক্ত করার সময়
           আপনার চ্যানেল যাচাই করতে (channels.list) এবং অ্যাপটি আপনার জন্য
-          আপলোড করা ভিডিওগুলোর বিবরণ পড়তে ব্যবহার করি। আমরা আপনার
+          আপলোড করা ভিডিওগুলোর বিবরণ পড়তে ব্যবহার করি। আমরা
+          yt-analytics.readonly শুধু আপনার নিজের চ্যানেলের ওয়াচ-টাইম ও
+          সাবস্ক্রাইবার অ্যানালিটিকস দেখতে ব্যবহার করি, যাতে মনিটাইজেশন
+          অগ্রগতি (১,০০০ সাবস্ক্রাইবার / ৪,০০০ ওয়াচ আওয়ার) দেখানো যায়।
+          আমরা আপনার
           মন্তব্য, সাবস্ক্রিপশন, দেখার ইতিহাস বা অন্য কোনো Google তথ্য
           পড়ি না।
         </p>

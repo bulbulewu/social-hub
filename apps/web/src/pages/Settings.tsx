@@ -1189,6 +1189,9 @@ export function SettingsPage() {
                         {strings.providers.connect} — {strings.providers.needsKey}
                       </p>
                     )}
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {strings.providers.youtubeAnalyticsHint}
+                    </p>
                   </div>
                 ) : isOAuth || isToken ? (
                   <div className="mt-2 space-y-2">
