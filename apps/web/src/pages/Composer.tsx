@@ -15,6 +15,7 @@ import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWa
 import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { buildScheduleConfirmSummary, resolveScheduleAction } from "../lib/scheduleConfirm";
+import { publishedUrlForTarget } from "../lib/publishedUrl";
 import { EmptyState, Modal } from "../components/ui";
 import { BulkBar } from "../components/BulkBar";
 import { PausedBanner } from "../components/PausedBanner";
@@ -815,6 +816,28 @@ function PostRow({
           {post.targets
             .map((t) => `${DEMO_PLATFORM_LABELS[t.platform]}: ${strings.targetStatus[t.status]}`)
             .join(" · ")}
+        </p>
+      )}
+      {post.targets.some(
+        (t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId),
+      ) && (
+        <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {post.targets
+            .filter((t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId))
+            .map((t) => {
+              const url = publishedUrlForTarget(t.platform, t.externalId) as string;
+              return (
+                <a
+                  key={t.id}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  🔗 {DEMO_PLATFORM_LABELS[t.platform]}: {strings.composer.viewLive}
+                </a>
+              );
+            })}
         </p>
       )}
       {post.isEvergreen && (

@@ -58,6 +58,12 @@ export interface BulkTargetLike {
   status: "pending" | "published" | "failed";
   error?: string | null;
   publishedAt?: string | null;
+  /**
+   * Scheduler-stored platform id, e.g. the YouTube video id
+   * (post_targets.external_id). A bulk undo restores it so a published
+   * post keeps its live URL.
+   */
+  externalId?: string | null;
   /** Scheduler claim (post_targets.locked_at); null/absent = not locked. */
   lockedAt?: string | null;
 }

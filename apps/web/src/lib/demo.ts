@@ -75,6 +75,12 @@ export interface PostTarget {
   error?: string | null;
   publishedAt?: string | null;
   /**
+   * Scheduler-stored platform id of the published item, e.g. the
+   * YouTube video id (post_targets.external_id, migration 0002).
+   * The UI builds the live URL from it (see ./publishedUrl).
+   */
+  externalId?: string | null;
+  /**
    * Scheduler claim (post_targets.locked_at, migration 0002): set
    * while the Worker is publishing this target. Phase 11 bulk ops
    * refuse to touch a post with a fresh lock. Null = not locked.

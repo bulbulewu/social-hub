@@ -182,6 +182,7 @@ export const en: Strings = {
     approvalToggle: "Require approval before publishing",
     scheduledAt: "Scheduled",
     status: "Status",
+    viewLive: "View live",
   },
   postStatus: {
     draft: "Draft",

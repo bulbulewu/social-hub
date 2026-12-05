@@ -182,6 +182,7 @@ export const bn = {
     approvalToggle: "প্রকাশের আগে অ্যাপ্রুভাল লাগবে",
     scheduledAt: "শিডিউল",
     status: "অবস্থা",
+    viewLive: "লাইভ দেখুন",
   },
   postStatus: {
     draft: "খসড়া",

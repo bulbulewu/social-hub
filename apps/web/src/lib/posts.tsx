@@ -34,6 +34,7 @@ import {
   type PostTarget,
 } from "./demo";
 import { DEFAULT_TIMEZONE } from "./timezone";
+import { planTargetRebuild } from "./targetRebuild";
 import type { YouTubePrivacy } from "@social-hub/providers";
 import {
   applyBulkDelete,
@@ -171,6 +172,8 @@ interface SupabaseTargetRow {
   status: "pending" | "published" | "failed";
   error: string | null;
   published_at: string | null;
+  /** Scheduler-stored platform id, e.g. the YouTube video id (migration 0002). */
+  external_id: string | null;
   /** Scheduler claim (migration 0002); set while publishing. */
   locked_at: string | null;
   social_accounts?: { provider: string } | null;
@@ -252,6 +255,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           status: t.status,
           error: t.error,
           publishedAt: t.published_at,
+          externalId: t.external_id ?? null,
           lockedAt: t.locked_at,
         })),
     }));
@@ -436,18 +440,46 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         if (patch.evergreenPaused !== undefined) row.evergreen_paused = patch.evergreenPaused;
         await supabase.from("posts").update(row).eq("id", id);
         if (platforms !== undefined) {
-          // Rebuild targets for the new platform set (only where a
-          // connected account exists; see createPost).
-          await supabase.from("post_targets").delete().eq("post_id", id);
+          // Rebuild targets for the new platform set — but KEEP rows
+          // for platforms that are still selected, so an edit after a
+          // publish does not wipe the scheduler's evidence (published
+          // status, published_at, external_id). Only removed platforms
+          // (or rows whose account changed) are deleted, and only newly
+          // added platforms get a fresh "pending" row. See
+          // ./targetRebuild (2026-12-05: editing a published post
+          // deleted its published target, so a live YouTube video
+          // showed "Pending" with no URL).
+          const { data: existingTargets } = await supabase
+            .from("post_targets")
+            .select("id, social_account_id, social_accounts(provider)")
+            .eq("post_id", id);
           const { data: accounts } = await supabase
             .from("social_accounts")
             .select("id, provider")
             .eq("workspace_id", workspaceId ?? "")
             .eq("status", "active");
-          const rows = ((accounts ?? []) as { id: string; provider: string }[])
-            .filter((a) => platforms.includes(a.provider as DemoPlatform))
-            .map((a) => ({ post_id: id, social_account_id: a.id, status: "pending" }));
-          if (rows.length > 0) await supabase.from("post_targets").insert(rows);
+          const plan = planTargetRebuild(
+            id,
+            (((existingTargets ?? []) as unknown as {
+              id: string;
+              social_account_id: string;
+              social_accounts?: { provider: string } | { provider: string }[] | null;
+            }[]) ?? []).map((t) => ({
+              id: t.id,
+              social_account_id: t.social_account_id,
+              provider: Array.isArray(t.social_accounts)
+                ? (t.social_accounts[0]?.provider ?? null)
+                : (t.social_accounts?.provider ?? null),
+            })),
+            ((accounts ?? []) as { id: string; provider: string }[]) ?? [],
+            platforms,
+          );
+          if (plan.deleteIds.length > 0) {
+            await supabase.from("post_targets").delete().in("id", plan.deleteIds);
+          }
+          if (plan.insertRows.length > 0) {
+            await supabase.from("post_targets").insert(plan.insertRows);
+          }
         }
         await refresh();
         return;
@@ -692,6 +724,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
               status: t.status,
               error: t.error ?? null,
               published_at: t.publishedAt ?? null,
+              external_id: t.externalId ?? null,
             }));
           if (rows.length > 0) await supabase.from("post_targets").insert(rows);
         }
