@@ -37,6 +37,7 @@ type TargetRow = {
   attemptId: string | null;
   error: string | null;
   externalId: string | null;
+  externalUrl: string | null;
 };
 
 type PostRow = {
@@ -91,6 +92,7 @@ class InMemoryStore implements PostStore {
         attemptId: null,
         error: null,
         externalId: null,
+        externalUrl: null,
       });
     }
   }
@@ -126,13 +128,14 @@ class InMemoryStore implements PostStore {
     return true;
   }
 
-  async markPublished(targetId: string, externalId: string, publishedAt: string): Promise<void> {
+  async markPublished(targetId: string, externalId: string, publishedAt: string, url?: string): Promise<void> {
     const t = this.targets.get(targetId);
     if (!t) return;
     t.status = "published";
     t.lockedAt = null;
     t.attemptId = null;
     t.externalId = externalId;
+    t.externalUrl = url ?? null;
     void publishedAt;
   }
 
@@ -256,13 +259,16 @@ describe("scheduler exactly-once harness", () => {
     expect(mock.attemptsFor("target_ws_active_0")).toBe(3);
   });
 
+  // Non-Meta platforms keep the old retry behaviour. (A Meta target
+  // no longer retries a rate limit in-run — see the Meta-only
+  // rate-limit test below; it skips after one attempt instead.)
   it("retries a rate limit, honouring retryAfterMs, then publishes once", async () => {
     const now = new Date("2026-11-28T10:00:00Z");
     const store = new InMemoryStore(now);
-    store.seedDue(1, ["instagram"]);
+    store.seedDue(1, ["x"]);
     const registry = createDefaultRegistry();
     registry.register(
-      new MockProvider("instagram", {
+      new MockProvider("x", {
         latencyMs: 0,
         behavior: { mode: "rate-limited", failTimes: 1, retryAfterMs: 250 },
       }),
@@ -277,7 +283,57 @@ describe("scheduler exactly-once harness", () => {
     });
     expect(report.published).toBe(1);
     expect(slept).toContain(250);
-    expect((registry.get("instagram") as MockProvider).publishedCount).toBe(1);
+    expect((registry.get("x") as MockProvider).publishedCount).toBe(1);
+  });
+
+  // Meta-only rate-limit rule (Workstream B): a rate-limited
+  // Facebook/Instagram target is NOT retried in this run and is NOT
+  // failed — it stays pending and is reported skipped after ONE
+  // attempt, so a later run retries it. A non-Meta target with the
+  // same error keeps the existing retry behaviour (3 attempts, then
+  // failed).
+  it("a rate-limited Meta target stays pending and is reported skipped after one attempt", async () => {
+    const now = new Date("2026-11-28T10:00:00Z");
+    const store = new InMemoryStore(now);
+    store.seedDue(1, ["facebook"], "ws_meta");
+    store.seedDue(1, ["x"], "ws_x");
+    const registry = createDefaultRegistry();
+    registry.register(
+      new MockProvider("facebook", {
+        latencyMs: 0,
+        behavior: { mode: "rate-limited", failTimes: 99, retryAfterMs: 250 },
+      }),
+    );
+    registry.register(
+      new MockProvider("x", {
+        latencyMs: 0,
+        behavior: { mode: "rate-limited", failTimes: 99, retryAfterMs: 250 },
+      }),
+    );
+    await connectAll(registry);
+    const slept: number[] = [];
+    const report = await runScheduler(store, registry, {
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+      now: () => now,
+    });
+    const fb = report.targets.find((t) => t.platform === "facebook")!;
+    expect(fb.outcome).toBe("skipped");
+    expect(fb.attempts).toBe(1);
+    expect(fb.error).toContain("rate_limited");
+    expect(store.targets.get("target_ws_meta_0")?.status).toBe("pending");
+    expect((registry.get("facebook") as MockProvider).attemptsFor("target_ws_meta_0")).toBe(1);
+    const x = report.targets.find((t) => t.platform === "x")!;
+    expect(x.outcome).toBe("failed");
+    expect(x.attempts).toBe(3);
+    expect(store.targets.get("target_ws_x_0")?.status).toBe("failed");
+    expect(report.skipped).toBe(1);
+    expect(report.failed).toBe(1);
+    expect(report.published).toBe(0);
+    // Only the X retries slept (250ms after attempts 1 and 2); the
+    // Meta target broke out before any sleep.
+    expect(slept).toEqual([250, 250]);
   });
 
   it("dry-run publishes nothing and changes nothing", async () => {
@@ -615,6 +671,7 @@ describe("scheduler outbound webhooks (Phase 11)", () => {
       attemptId: null,
       error: null,
       externalId: null,
+      externalUrl: null,
     });
     const registry = createDefaultRegistry();
     await connectAll(registry);
