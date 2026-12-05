@@ -12,12 +12,13 @@ import { appMode } from "../lib/supabase";
 export function AuthPage() {
   const { strings } = useSettings();
   const { effective } = useBranding();
-  const { signInDemo, signUp, signIn, signInWithGoogle } = useAuth();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const { signInDemo, signUp, signIn, signInWithGoogle, requestPasswordReset } = useAuth();
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
+  const [resetSent, setResetSent] = useState(false);
   const [busy, setBusy] = useState(false);
   // Native app only: a Google sign-in is in flight (Custom Tab open).
   // The flag is set when the tab opens and cleared when the deep-link
@@ -41,6 +42,27 @@ export function AuthPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setResetSent(false);
+    if (mode === "forgot") {
+      // Password reset (v0.2.6): Supabase emails a recovery link to
+      // <web origin>/reset-password. The Gmail password is Google's
+      // own password — it never works here — so this is how an
+      // email+password sign-in gets (or regains) a password.
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setError(strings.auth.errorInvalidEmail);
+        return;
+      }
+      if (appMode === "demo") {
+        setError(strings.auth.resetNeedsLive);
+        return;
+      }
+      setBusy(true);
+      const err = await requestPasswordReset(email.trim());
+      setBusy(false);
+      if (err && err !== "demo") setError(err);
+      else setResetSent(true);
+      return;
+    }
     if (!email.trim() || !password) {
       setError(strings.auth.errorFillAll);
       return;
@@ -96,6 +118,11 @@ export function AuthPage() {
         )}
 
         <form onSubmit={submit} className="space-y-3">
+          {mode === "forgot" && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {strings.auth.forgotIntro}
+            </p>
+          )}
           {mode === "signup" && (
             <div>
               <label htmlFor="auth-name" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -122,30 +149,54 @@ export function AuthPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
-          <div>
-            <label htmlFor="auth-password" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
-              {strings.auth.password}
-            </label>
-            <input
-              id="auth-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === "signup" ? "new-password" : "current-password"}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-            />
-          </div>
+          {mode !== "forgot" && (
+            <div>
+              <label htmlFor="auth-password" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                {strings.auth.password}
+              </label>
+              <input
+                id="auth-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          )}
+          {resetSent && (
+            <p role="status" className="text-sm text-green-700 dark:text-green-400">
+              {strings.auth.resetLinkSent}
+            </p>
           )}
           <button
             type="submit"
             disabled={busy}
             className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            {mode === "signup" ? strings.auth.signUp : strings.auth.signIn}
+            {mode === "signup"
+              ? strings.auth.signUp
+              : mode === "forgot"
+                ? strings.auth.sendResetLink
+                : strings.auth.signIn}
           </button>
         </form>
+
+        {mode === "signin" && appMode !== "demo" && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode("forgot");
+              setError("");
+            }}
+            className="mt-3 w-full text-center text-sm text-blue-600 hover:underline dark:text-blue-400"
+          >
+            {strings.auth.forgotPassword}
+          </button>
+        )}
 
         <button
           type="button"
@@ -198,10 +249,16 @@ export function AuthPage() {
 
         <button
           type="button"
-          onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+          onClick={() =>
+            setMode(mode === "signin" ? "signup" : "signin")
+          }
           className="mt-4 w-full text-center text-sm text-blue-600 hover:underline dark:text-blue-400"
         >
-          {mode === "signin" ? strings.auth.noAccount : strings.auth.haveAccount}
+          {mode === "forgot"
+            ? strings.auth.backToSignIn
+            : mode === "signin"
+              ? strings.auth.noAccount
+              : strings.auth.haveAccount}
         </button>
       </div>
     </div>

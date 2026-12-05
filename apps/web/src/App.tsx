@@ -30,6 +30,8 @@ import { parseSharePath } from "./lib/shareLinks";
 import { ShareDashboardPage } from "./pages/ShareDashboard";
 import { PrivacyPage } from "./pages/Privacy";
 import { TermsPage } from "./pages/Terms";
+import { ResetPasswordPage } from "./pages/ResetPassword";
+import { RESET_PASSWORD_PATH } from "./lib/passwordReset";
 import { LandingPage } from "./pages/Landing";
 
 // Creative Studio (Konva) is heavy — lazy-load it so the main bundle
@@ -71,6 +73,7 @@ function Shell() {
       path === "/login" ||
       path === "/privacy" ||
       path === "/terms" ||
+      path === RESET_PASSWORD_PATH ||
       OAUTH_PLATFORMS.some((p) => path === platformCallbackPath(p)) ||
       parseSharePath(path) !== null;
     if (!onSpecialPath) {
@@ -143,6 +146,18 @@ function Shell() {
     window.location.pathname === "/terms"
   ) {
     return <TermsPage />;
+  }
+
+  // Password reset (v0.2.6): /reset-password renders with NO login and
+  // NO app chrome — the user arrives here from the Supabase recovery
+  // email while signed out, so this check must come before the auth
+  // gate below. The page handles its own signed-out state (it verifies
+  // the recovery session from the URL hash).
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === RESET_PASSWORD_PATH
+  ) {
+    return <ResetPasswordPage />;
   }
 
   // Public landing page: / renders the marketing page with NO login

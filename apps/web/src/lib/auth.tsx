@@ -14,6 +14,7 @@ import {
   registerNativeAuthListener,
   startNativeGoogleOAuth,
 } from "./nativeAuth";
+import { requestPasswordReset as requestPasswordResetEmail } from "./passwordReset";
 import {
   loadDemoMembers,
   loadDemoSession,
@@ -53,6 +54,11 @@ interface AuthState {
   signUp: (email: string, password: string, displayName: string) => Promise<string | null>;
   signIn: (email: string, password: string) => Promise<string | null>;
   signInWithGoogle: () => Promise<string | null>;
+  // Password reset (v0.2.6): emails a Supabase recovery link to
+  // <web origin>/reset-password. Returns null when the mail was queued
+  // (Supabase answers success even for an unknown email), an error
+  // string otherwise. "demo" when Supabase is not configured.
+  requestPasswordReset: (email: string) => Promise<string | null>;
   signOut: () => Promise<void>;
   // Creates a workspace. Returns null on success, or an error code the
   // UI must show — in live mode a failed Supabase write is NEVER
@@ -238,6 +244,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return error ? error.message : null;
   }, []);
 
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<string | null> => {
+      if (!isSupabaseConfigured || !supabase) return "demo";
+      return requestPasswordResetEmail(supabase, email);
+    },
+    [],
+  );
+
   const signOut = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
@@ -350,6 +364,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signUp,
     signIn,
     signInWithGoogle,
+    requestPasswordReset,
     signOut,
     createWorkspace,
     switchWorkspace,
