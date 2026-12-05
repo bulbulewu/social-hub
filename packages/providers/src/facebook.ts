@@ -1,4 +1,5 @@
-// FacebookProvider — Meta Graph API (Phase 3, Prompt 3.1).
+// FacebookProvider — Meta Graph API (Phase 3, Prompt 3.1; Meta
+// workstream A: server-token connect + exact error mapping).
 //
 // Official docs consulted 2026-11-28 (see docs/API_NOTES.md for the
 // full list): Graph API v26.0, host graph.facebook.com; videos on
@@ -16,6 +17,16 @@
 // Worker route /api/publish. Token expiry -> `needsReconnect` and a
 // "reconnect needed" auth error, never a silent failure.
 //
+// Server-token mode (Worker secrets): when constructed with
+// credentials {accessToken, accountId}, the access token IS the Page
+// token, so connect() verifies it directly with
+// GET /{page-id}?fields=id,name — a Page token cannot call
+// /me/accounts (that needs a user token). An expired/invalid Page
+// token (Graph OAuthException code 190) maps to kind "auth" with the
+// exact message "Page token expired — generate a new long-lived token".
+// Rate limits (HTTP 429, or error.code 4/17/32) map to kind
+// "rate_limited" with retryAfterMs from the response when present.
+//
 // Endpoints used:
 //   POST /{page-id}/feed        text/link (published=false +
 //                                scheduled_publish_time for scheduling)
@@ -26,12 +37,18 @@
 // Demo mode (no credentials): every call is answered by the recorded
 // fixtures in src/fixtures.ts and labelled "ডেমো মোড" in the UI.
 
-import { BaseProvider, type BaseProviderOptions } from "./base";
+import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
+import {
+  errorMessageFromBody,
+  type HttpClient,
+  type HttpResponse,
+} from "./http";
 import type {
   ConnectResult,
   DirectMessageInput,
   DirectMessageResult,
   PostInput,
+  ProviderError,
   ProviderMetrics,
   PublishResult,
 } from "./types";
@@ -40,6 +57,116 @@ export const GRAPH_VERSION = "v26.0";
 export const GRAPH_HOST = `https://graph.facebook.com/${GRAPH_VERSION}`;
 export const GRAPH_VIDEO_HOST = `https://graph-video.facebook.com/${GRAPH_VERSION}`;
 
+/** Exact message for an expired/invalid Page token (Graph code 190). */
+export const PAGE_TOKEN_EXPIRED_MESSAGE =
+  "Page token expired — generate a new long-lived token";
+
+/**
+ * An HTTP failure from a Meta Graph call, carrying the Graph error
+ * code (body.error.code) when the platform sent one — e.g. 190
+ * (OAuthException: token expired/invalid) or 4/17/32 (rate limits).
+ * The shared base HttpFailure drops the code, so Meta adapters throw
+ * this instead (see metaRequestJson) and map it in toProviderError.
+ */
+export class MetaHttpFailure extends HttpFailure {
+  readonly metaCode?: number;
+  constructor(
+    status: number,
+    message: string,
+    retryAfterMs?: number,
+    metaCode?: number,
+  ) {
+    super(status, message, retryAfterMs);
+    this.metaCode = metaCode;
+  }
+}
+
+/** Read body.error.code from a Graph error envelope, when present. */
+export function metaCodeFromBody(body: unknown): number | undefined {
+  if (typeof body === "object" && body !== null) {
+    const err = (body as Record<string, unknown>).error;
+    if (err && typeof err === "object" && typeof (err as Record<string, unknown>).code === "number") {
+      return (err as Record<string, unknown>).code as number;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Same contract as BaseProvider.requestJson, but failures are thrown
+ * as MetaHttpFailure with the Graph error code attached, so
+ * mapMetaError can map them exactly. Meta adapters override
+ * requestJson to delegate here.
+ */
+export async function metaRequestJson(
+  http: HttpClient,
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; body?: unknown },
+): Promise<{ status: number; body: unknown; headers: HttpResponse["headers"] }> {
+  const res = await http(url, {
+    method: init.method ?? "GET",
+    headers: {
+      ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(init.headers ?? {}),
+    },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = text ? (JSON.parse(text) as unknown) : {};
+  } catch {
+    body = { message: text };
+  }
+  if (!res.ok) {
+    const retryAfter = res.headers.get("retry-after");
+    throw new MetaHttpFailure(
+      res.status,
+      errorMessageFromBody(body, `HTTP ${res.status}`),
+      retryAfter ? Number(retryAfter) * 1000 : undefined,
+      metaCodeFromBody(body),
+    );
+  }
+  return { status: res.status, body, headers: res.headers };
+}
+
+/**
+ * Exact Meta error mapping shared by the Facebook and Instagram
+ * adapters. Returns null when the error is not a Meta-mapped one and
+ * the caller should fall back to the base mapping.
+ *  - Graph OAuthException code 190 (expired/invalid token) -> kind
+ *    "auth" with the exact PAGE_TOKEN_EXPIRED_MESSAGE.
+ *  - HTTP 429, or Graph error code 4/17/32 (rate limits) -> kind
+ *    "rate_limited", retryAfterMs from the response when present.
+ */
+export function mapMetaError(err: unknown, providerId: string): ProviderError | null {
+  if (err instanceof MetaHttpFailure) {
+    if (err.metaCode === 190) {
+      return {
+        kind: "auth",
+        message: PAGE_TOKEN_EXPIRED_MESSAGE,
+        permanent: true,
+      };
+    }
+    if (
+      err.status === 429 ||
+      err.metaCode === 4 ||
+      err.metaCode === 17 ||
+      err.metaCode === 32
+    ) {
+      return {
+        kind: "rate_limited",
+        message:
+          `${providerId}: Meta rate limit` +
+          (err.metaCode !== undefined ? ` (error code ${err.metaCode})` : "") +
+          " — retry later",
+        retryAfterMs: err.retryAfterMs,
+      };
+    }
+  }
+  return null;
+}
+
 export class FacebookProvider extends BaseProvider {
   constructor(options: BaseProviderOptions = {}) {
     super(
@@ -47,6 +174,18 @@ export class FacebookProvider extends BaseProvider {
       { text: true, image: true, video: true, carousel: true, schedulingNative: true },
       options,
     );
+  }
+
+  /** Meta Graph calls carry the error code — map it exactly. */
+  protected override async requestJson(
+    url: string,
+    init: { method?: string; headers?: Record<string, string>; body?: unknown },
+  ): Promise<{ status: number; body: unknown; headers: HttpResponse["headers"] }> {
+    return metaRequestJson(this.http, url, init);
+  }
+
+  protected override toProviderError(err: unknown): ProviderError {
+    return mapMetaError(err, this.id) ?? super.toProviderError(err);
   }
 
   /** Meta OAuth authorize URL (Facebook Login, Pages permissions). */
@@ -64,6 +203,24 @@ export class FacebookProvider extends BaseProvider {
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {
+    const pageId = this.credentials.accountId;
+    if (pageId) {
+      // Server-token mode (Worker secrets): the stored token IS the
+      // Page token, so verify it directly against the Page. A Page
+      // token cannot call /me/accounts — that needs a user token.
+      // An expired token fails here with Graph code 190 (mapped to
+      // the exact "Page token expired" auth error by toProviderError).
+      const { body } = await this.requestJson(
+        `${GRAPH_HOST}/${pageId}?fields=id,name`,
+        { headers: this.authHeaders() },
+      );
+      const page = body as { id?: string; name?: string };
+      if (!page.id) {
+        throw new Error("Facebook Page lookup did not return a Page id");
+      }
+      return { accountId: page.id, displayName: page.name ?? page.id };
+    }
+    // OAuth mode: user token -> list the Pages it manages.
     const { body } = await this.requestJson(`${GRAPH_HOST}/me/accounts`, {
       headers: this.authHeaders(),
     });
@@ -176,7 +333,12 @@ export class FacebookProvider extends BaseProvider {
   private okResult(body: unknown): PublishResult {
     const id = (body as { id?: string; post_id?: string }).post_id
       ?? (body as { id?: string }).id;
-    return { ok: true, externalId: id, publishedAt: new Date().toISOString() };
+    return {
+      ok: true,
+      externalId: id,
+      publishedAt: new Date().toISOString(),
+      url: id ? `https://www.facebook.com/${id}` : undefined,
+    };
   }
 
   protected async doGetMetrics(externalId: string): Promise<ProviderMetrics> {

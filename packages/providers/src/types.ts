@@ -174,6 +174,11 @@ export interface PublishResult {
   /** Platform-side post id, when published. */
   externalId?: string;
   publishedAt?: string;
+  /** Public URL of the published post, when the platform returns one
+   *  (Facebook: https://www.facebook.com/{post-id}; Instagram: the
+   *  media permalink, best-effort — a failed permalink lookup never
+   *  fails the publish). */
+  url?: string;
   /** True when the content was handed to the platform as a DRAFT the
    *  creator finishes in the platform's own app (TikTok inbox mode). */
   draft?: boolean;

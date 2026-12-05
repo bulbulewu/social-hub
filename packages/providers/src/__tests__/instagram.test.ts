@@ -1,10 +1,11 @@
-// InstagramProvider tests (Phase 3, Prompt 3.1).
+// InstagramProvider tests (Phase 3, Prompt 3.1; Meta workstream A:
+// Instagram Login path, server-token connect + exact error mapping).
 // Mocked HTTP only: the container -> poll -> publish flow is asserted
 // request by request. No real Meta API is called.
 import { describe, expect, it } from "vitest";
 import { cannedResponse, createRecordingClient } from "../http";
-import { InstagramProvider } from "../instagram";
-import { GRAPH_HOST } from "../facebook";
+import { InstagramProvider, INSTAGRAM_GRAPH_HOST } from "../instagram";
+import { GRAPH_HOST, PAGE_TOKEN_EXPIRED_MESSAGE } from "../facebook";
 import type { PostInput } from "../types";
 
 function postInput(id: string, overrides: Partial<PostInput> = {}): PostInput {
@@ -22,11 +23,11 @@ function liveProvider() {
     if (req.url.includes("fields=status_code")) {
       return cannedResponse(200, { id: "container_9", status_code: "FINISHED" });
     }
-    if (req.url.includes("/me/accounts")) {
-      return cannedResponse(200, { data: [{ id: "page_1", name: "Test Page" }] });
+    if (req.url.includes("fields=permalink")) {
+      return cannedResponse(200, { id: "ig_media_9", permalink: "https://www.instagram.com/p/ig_media_9/" });
     }
-    if (req.url.includes("instagram_business_account")) {
-      return cannedResponse(200, { instagram_business_account: { id: "ig_123" } });
+    if (req.url.includes("/me?fields=id,username,account_type")) {
+      return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
     }
     return cannedResponse(404, { error: { message: "not mocked" } });
   });
@@ -47,13 +48,14 @@ describe("InstagramProvider", () => {
     );
     expect(res.ok).toBe(true);
     expect(res.externalId).toBe("ig_media_9");
-    const container = requests.find((r) => r.url === `${GRAPH_HOST}/ig_123/media`);
+    const container = requests.find((r) => r.url === `${INSTAGRAM_GRAPH_HOST}/ig_123/media`);
     expect(container?.method).toBe("POST");
     const containerBody = JSON.parse((container?.body as string) ?? "{}") as Record<string, unknown>;
     expect(containerBody.media_type).toBe("REELS");
     expect(containerBody.video_url).toBe("https://example.invalid/reel.mp4");
     const poll = requests.find((r) => r.url.includes("fields=status_code"));
     expect(poll).toBeDefined();
+    expect(poll?.url.startsWith(INSTAGRAM_GRAPH_HOST)).toBe(true);
     const publish = requests.find((r) => r.url.includes("/media_publish"));
     expect(JSON.parse((publish?.body as string) ?? "{}").creation_id).toBe("container_9");
   });
@@ -65,7 +67,7 @@ describe("InstagramProvider", () => {
       postInput("t2", { media: [{ url: "https://example.invalid/pic.jpg", kind: "image" }] }),
     );
     expect(res.ok).toBe(true);
-    const container = requests.find((r) => r.url === `${GRAPH_HOST}/ig_123/media`);
+    const container = requests.find((r) => r.url === `${INSTAGRAM_GRAPH_HOST}/ig_123/media`);
     const body = JSON.parse((container?.body as string) ?? "{}") as Record<string, unknown>;
     expect(body.image_url).toBe("https://example.invalid/pic.jpg");
     expect(body.media_type).toBeUndefined();
@@ -83,7 +85,7 @@ describe("InstagramProvider", () => {
       }),
     );
     expect(res.ok).toBe(true);
-    const containers = requests.filter((r) => r.url === `${GRAPH_HOST}/ig_123/media`);
+    const containers = requests.filter((r) => r.url === `${INSTAGRAM_GRAPH_HOST}/ig_123/media`);
     expect(containers.length).toBe(3);
     const parent = JSON.parse((containers[2]?.body as string) ?? "{}") as Record<string, unknown>;
     expect(parent.media_type).toBe("CAROUSEL");
@@ -103,11 +105,11 @@ describe("InstagramProvider", () => {
       if (req.url.includes("/media_publish")) return cannedResponse(200, { id: "x" });
       if (req.url.includes("/media")) return cannedResponse(200, { id: "c1" });
       if (req.url.includes("fields=status_code")) return cannedResponse(200, { status_code: "ERROR" });
-      if (req.url.includes("/me/accounts")) {
-        return cannedResponse(200, { data: [{ id: "page_1", name: "Test Page" }] });
+      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
       }
-      if (req.url.includes("instagram_business_account")) {
-        return cannedResponse(200, { instagram_business_account: { id: "ig_123" } });
+      if (req.url.includes("/me?fields=id,username,account_type")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
       }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });
@@ -133,17 +135,211 @@ describe("InstagramProvider", () => {
     );
     expect(res.ok).toBe(true);
     expect(res.externalId?.startsWith("demo_instagram_")).toBe(true);
+    expect(res.url).toBe("https://www.instagram.com/p/demo_instagram_media_1/");
+  });
+
+  it("beginOAuth requests EXACTLY the Instagram Login scopes", async () => {
+    const provider = new InstagramProvider({
+      credentials: { accessToken: "user-token", clientId: "app-id" },
+      sleep: async () => {},
+    });
+    const url = provider.beginOAuth("https://example.invalid/auth/instagram/callback", "state_1");
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(parsed.host).toBe("www.instagram.com");
+    expect(parsed.pathname).toBe("/oauth/authorize");
+    expect(parsed.searchParams.get("scope")).toBe(
+      "instagram_business_basic,instagram_business_content_publish,pages_show_list,pages_read_engagement",
+    );
+    expect(parsed.searchParams.get("client_id")).toBe("app-id");
+  });
+
+  it("publish result carries the media permalink as url", async () => {
+    const { provider } = liveProvider();
+    await provider.connect();
+    const res = await provider.publish(
+      postInput("u1", { media: [{ url: "https://example.invalid/reel.mp4", kind: "video" }] }),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.externalId).toBe("ig_media_9");
+    expect(res.url).toBe("https://www.instagram.com/p/ig_media_9/");
+  });
+
+  it("publish still succeeds when the permalink lookup fails (no url)", async () => {
+    const { client } = createRecordingClient((req) => {
+      if (req.url.includes("/media_publish")) return cannedResponse(200, { id: "ig_media_9" });
+      if (req.url.includes("/media") && req.method === "POST") {
+        return cannedResponse(200, { id: "container_9" });
+      }
+      if (req.url.includes("fields=status_code")) {
+        return cannedResponse(200, { id: "container_9", status_code: "FINISHED" });
+      }
+      if (req.url.includes("fields=permalink")) {
+        return cannedResponse(404, { error: { message: "not found", code: 100 } });
+      }
+      if (req.url.includes("/me?fields=id,username,account_type")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: { accessToken: "tok", clientId: "app-id" },
+      sleep: async () => {},
+    });
+    await provider.connect();
+    const res = await provider.publish(
+      postInput("u2", { media: [{ url: "https://example.invalid/reel.mp4", kind: "video" }] }),
+    );
+    expect(res.ok).toBe(true);
+    expect(res.externalId).toBe("ig_media_9");
+    expect(res.url).toBeUndefined();
+  });
+});
+
+describe("InstagramProvider server-token connect (Workstream A)", () => {
+  function serverTokenProvider(overrides: {
+    accountType?: string;
+    pageId?: string;
+    linkedIgId?: string | null;
+  } = {}) {
+    const accountType = overrides.accountType ?? "BUSINESS";
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: accountType });
+      }
+      if (req.url.includes("/page_1?fields=instagram_business_account")) {
+        const linked = overrides.linkedIgId;
+        return linked === null
+          ? cannedResponse(200, {})
+          : cannedResponse(200, { instagram_business_account: { id: linked ?? "ig_123" } });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: {
+        accessToken: "ig-token",
+        accountId: "ig_123",
+        ...(overrides.pageId ? { pageId: overrides.pageId } : {}),
+      },
+      sleep: async () => {},
+    });
+    return { provider, requests };
+  }
+
+  it("verifies a BUSINESS account via GET /{ig-user-id}?fields=id,username,account_type", async () => {
+    const { provider, requests } = serverTokenProvider();
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
+    expect(res.accountId).toBe("ig_123");
+    expect(res.displayName).toBe("test_ig");
+    expect(requests.some((r) => r.url.includes("/me/accounts"))).toBe(false);
+    expect(requests.some((r) => r.url.startsWith(INSTAGRAM_GRAPH_HOST))).toBe(true);
+  });
+
+  it("accepts a CREATOR account", async () => {
+    const { provider } = serverTokenProvider({ accountType: "CREATOR" });
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
+    expect(res.accountId).toBe("ig_123");
+  });
+
+  it("rejects a PERSONAL account with a clear Business/Creator error", async () => {
+    const { provider } = serverTokenProvider({ accountType: "PERSONAL" });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain("Business or Creator");
+    expect(res.error?.message).toContain("personal accounts cannot publish");
+  });
+
+  it("verifies the Page link when pageId is supplied (linked page passes)", async () => {
+    const { provider, requests } = serverTokenProvider({ pageId: "page_1", linkedIgId: "ig_123" });
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
+    const pageCheck = requests.find((r) => r.url.includes("/page_1?fields=instagram_business_account"));
+    expect(pageCheck?.url.startsWith(GRAPH_HOST)).toBe(true);
+  });
+
+  it("rejects when the Page links a different IG account", async () => {
+    const { provider } = serverTokenProvider({ pageId: "page_1", linkedIgId: "ig_999" });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain("not linked to this Facebook Page");
+  });
+
+  it("rejects when the Page has no IG account linked at all", async () => {
+    const { provider } = serverTokenProvider({ pageId: "page_1", linkedIgId: null });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain("not linked to this Facebook Page");
+  });
+
+  it("maps an expired token (Graph code 190) to auth with the exact message", async () => {
+    const { client } = createRecordingClient((req) => {
+      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
+        return cannedResponse(400, {
+          error: {
+            message: "Error validating access token: Session has expired.",
+            type: "OAuthException",
+            code: 190,
+          },
+        });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: { accessToken: "expired-token", accountId: "ig_123" },
+      sleep: async () => {},
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("auth");
+    expect(res.error?.message).toBe(PAGE_TOKEN_EXPIRED_MESSAGE);
+  });
+
+  it("maps HTTP 429 to rate_limited with retryAfterMs from Retry-After", async () => {
+    const { client } = createRecordingClient(() =>
+      cannedResponse(
+        429,
+        { error: { message: "Application request limit reached", type: "OAuthException", code: 4 } },
+        { "retry-after": "60" },
+      ),
+    );
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: { accessToken: "ig-token", accountId: "ig_123" },
+      sleep: async () => {},
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("rate_limited");
+    expect(res.error?.retryAfterMs).toBe(60_000);
+  });
+
+  it("maps Graph error code 4 on a non-429 status to rate_limited", async () => {
+    const { client } = createRecordingClient(() =>
+      cannedResponse(400, {
+        error: { message: "Application request limit reached", type: "OAuthException", code: 4 },
+      }),
+    );
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: { accessToken: "ig-token", accountId: "ig_123" },
+      sleep: async () => {},
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(false);
+    expect(res.error?.kind).toBe("rate_limited");
   });
 });
 
 describe("InstagramProvider sendDirectMessage (Phase 8)", () => {
   it("sends a DM to POST /{ig-user-id}/messages", async () => {
     const { client, requests } = createRecordingClient((req) => {
-      if (req.url.includes("/me/accounts")) {
-        return cannedResponse(200, { data: [{ id: "page_1", name: "Test Page" }] });
-      }
-      if (req.url.includes("instagram_business_account")) {
-        return cannedResponse(200, { instagram_business_account: { id: "ig_123" } });
+      if (req.url.includes("/me?fields=id,username,account_type")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
       }
       if (req.url.includes("/messages")) {
         return cannedResponse(200, { recipient_id: "psid_1", message_id: "mid_ig_9" });
