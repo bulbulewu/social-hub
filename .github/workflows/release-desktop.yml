@@ -62,6 +62,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build web app first (Tauri loads apps/web/dist)
+        # VITE_* env vars are baked into the web bundle at build time;
+        # without them the desktop app runs in demo mode (same bug as
+        # the v0.2.2 Android APK). They must also be on the tauri-action
+        # step below, because it re-runs beforeBuildCommand itself.
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_YOUTUBE_CLIENT_ID: ${{ secrets.VITE_YOUTUBE_CLIENT_ID }}
+          VITE_TUMBLR_CLIENT_ID: ${{ secrets.VITE_TUMBLR_CLIENT_ID }}
+          VITE_X_CLIENT_ID: ${{ secrets.VITE_X_CLIENT_ID }}
+          VITE_TIKTOK_CLIENT_KEY: ${{ secrets.VITE_TIKTOK_CLIENT_KEY }}
+          VITE_GITHUB_REPO: ${{ secrets.VITE_GITHUB_REPO }}
         run: pnpm --filter @social-hub/web build
 
       - name: Build desktop app + signed updater artifacts
@@ -70,6 +82,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_YOUTUBE_CLIENT_ID: ${{ secrets.VITE_YOUTUBE_CLIENT_ID }}
+          VITE_TUMBLR_CLIENT_ID: ${{ secrets.VITE_TUMBLR_CLIENT_ID }}
+          VITE_X_CLIENT_ID: ${{ secrets.VITE_X_CLIENT_ID }}
+          VITE_TIKTOK_CLIENT_KEY: ${{ secrets.VITE_TIKTOK_CLIENT_KEY }}
+          VITE_GITHUB_REPO: ${{ secrets.VITE_GITHUB_REPO }}
         with:
           # On a tag push the release tag is the tag itself. On
           # workflow_dispatch github.ref_name is the branch ("main") and

@@ -42,6 +42,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build the web app and sync into the native project
+        # VITE_* env vars are baked into the web bundle at build time;
+        # without them the debug APK runs in demo mode (same bug as the
+        # v0.2.2 release APK).
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_YOUTUBE_CLIENT_ID: ${{ secrets.VITE_YOUTUBE_CLIENT_ID }}
+          VITE_TUMBLR_CLIENT_ID: ${{ secrets.VITE_TUMBLR_CLIENT_ID }}
+          VITE_X_CLIENT_ID: ${{ secrets.VITE_X_CLIENT_ID }}
+          VITE_TIKTOK_CLIENT_KEY: ${{ secrets.VITE_TIKTOK_CLIENT_KEY }}
+          VITE_GITHUB_REPO: ${{ secrets.VITE_GITHUB_REPO }}
         run: pnpm --filter @social-hub/android build
         working-directory: apps/android
 

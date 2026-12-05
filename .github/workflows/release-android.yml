@@ -16,6 +16,16 @@
 # Optional: GOOGLE_SERVICES_JSON_BASE64 — google-services.json for FCM
 # push (from your own Firebase project); without it the build still
 # works but push notifications are disabled (see docs/PROGRESS.md).
+# REQUIRED for the app to run in LIVE mode (not demo mode): the web
+# bundle reads these at BUILD time (Vite bakes import.meta.env into the
+# bundle), so they must be set as repo secrets and passed as env on the
+# web-build step below. Without them the APK ships with no Supabase URL
+# and the phone app shows the demo-mode login screen (v0.2.2 bug).
+#   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY — Supabase project URL +
+#     anon key (public client-side values, same as the Vercel env vars).
+#   VITE_YOUTUBE_CLIENT_ID, VITE_TUMBLR_CLIENT_ID, VITE_X_CLIENT_ID,
+#   VITE_TIKTOK_CLIENT_KEY, VITE_GITHUB_REPO — public client IDs / repo
+#     slug used by the web bundle's platform connect flows.
 name: Release Android
 
 permissions:
@@ -67,6 +77,16 @@ jobs:
           echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > apps/android/android/app/google-services.json
 
       - name: Build the web app and sync into the native project
+        # VITE_* env vars are baked into the web bundle at build time;
+        # without them the APK runs in demo mode (see header comment).
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_YOUTUBE_CLIENT_ID: ${{ secrets.VITE_YOUTUBE_CLIENT_ID }}
+          VITE_TUMBLR_CLIENT_ID: ${{ secrets.VITE_TUMBLR_CLIENT_ID }}
+          VITE_X_CLIENT_ID: ${{ secrets.VITE_X_CLIENT_ID }}
+          VITE_TIKTOK_CLIENT_KEY: ${{ secrets.VITE_TIKTOK_CLIENT_KEY }}
+          VITE_GITHUB_REPO: ${{ secrets.VITE_GITHUB_REPO }}
         run: pnpm --filter @social-hub/android build
         working-directory: apps/android
 

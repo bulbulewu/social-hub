@@ -1,6 +1,30 @@
 {
-  "latest": "0.2.2",
+  "latest": "0.2.3",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/Social.Hub_0.2.3_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/Social.Hub_0.2.3_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/Social.Hub_0.2.3_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/Social.Hub_0.2.3_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.3/social-hub-extension-v0.2.3.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.3 — Android ও ডেস্কটপ অ্যাপে লাইভ মোড ঠিক করা হয়েছে",
+      "title_en": "Social Hub v0.2.3 — Android and desktop apps now run in live mode",
+      "type": "app",
+      "version": "0.2.3",
+      "what_changed_bn": "Android ও ডেস্কটপ অ্যাপ ডেমো মোডে চলছিল — Supabase কী বিল্ডে ছিল না, তাই সাইন-ইন করা যাচ্ছিল না। এখন বিল্ডেই কী দেওয়া হয়, তাই ফোন ও PC অ্যাপ সরাসরি লাইভ মোডে চলে।",
+      "what_changed_en": "The Android and desktop apps were stuck in demo mode — the Supabase keys were missing from the build, so sign-in was impossible. The keys are now baked into the build, so the phone and PC apps run in live mode directly.",
+      "what_to_do_bn": [
+        "Android অ্যাপটি নতুন সংস্করণে আপডেট করুন — পুরোনো অ্যাপ মুছে ফেলতে হবে না।"
+      ],
+      "what_to_do_en": [
+        "Update the Android app to the new version — no need to uninstall the old one."
+      ]
+    },
     {
       "date": "2026-12-04",
       "download": {
