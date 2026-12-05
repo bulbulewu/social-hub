@@ -1,6 +1,30 @@
 {
-  "latest": "0.2.4",
+  "latest": "0.2.5",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/Social.Hub_0.2.5_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/Social.Hub_0.2.5_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/Social.Hub_0.2.5_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/Social.Hub_0.2.5_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.5/social-hub-extension-v0.2.5.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.5 — সেটিংস হেডার ফোনে ঠিক হয়েছে, Google সাইন-ইন অ্যাপে ফেরে",
+      "title_en": "Social Hub v0.2.5 — Settings header fixed on phones, Google sign-in returns to the app",
+      "type": "app",
+      "version": "0.2.5",
+      "what_changed_bn": "ফোনে সেটিংস পাতার উপরের বার চওড়া হয়ে পুরো পাতাটা ডানদিকে সরে যেত, কার্ডের বাম দিক কাটা যেত — এখন হেডার ফোনের পর্দায় আঁটে। Google সাইন-ইন এখন অ্যাপের ভেতরেই শেষ হয়: লগইন শেষে অ্যাপে ফিরে আসে, আর না ফিরলে আবার চেষ্টা করার বোতাম দেখায়। সেটিংসের শেষ কার্ডের নিচে ফাঁকা জায়গাও কমানো হয়েছে।",
+      "what_changed_en": "On phones the Settings header was wider than the screen, shifting the whole page right and clipping every card on the left — the header now fits the phone screen. Google sign-in now finishes inside the app: it returns to the app after login, and if it ever doesn't, a retry button appears. The blank area below the last Settings card is reduced.",
+      "what_to_do_bn": [
+        "Android অ্যাপটি নতুন সংস্করণে আপডেট করুন — পুরোনো অ্যাপ মুছে ফেলতে হবে না। তারপর অ্যাপের ভেতরে Google সাইন-ইন চেষ্টা করুন।"
+      ],
+      "what_to_do_en": [
+        "Update the Android app to the new version — no need to uninstall the old one. Then try Google sign-in inside the app."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {
