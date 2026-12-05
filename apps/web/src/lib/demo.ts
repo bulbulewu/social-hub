@@ -220,12 +220,30 @@ export function saveDemoWorkspaces(list: DemoWorkspace[]): void {
   write(WORKSPACES_KEY, list);
 }
 
-export function loadDemoMembers(): DemoMember[] {
-  return read<DemoMember[]>(MEMBERS_KEY, []);
+// Demo members are stored PER WORKSPACE: Record<workspaceId, DemoMember[]>.
+// A legacy flat DemoMember[] (pre-multi-workspace shape) is claimed once
+// by the first workspace that loads it — the same one-time-claim pattern
+// as demo posts / bio pages — and then re-saved in the scoped shape.
+export function loadDemoMembers(workspaceId: string): DemoMember[] {
+  if (!workspaceId) return [];
+  const raw = read<DemoMember[] | Record<string, DemoMember[]>>(MEMBERS_KEY, []);
+  if (Array.isArray(raw)) {
+    if (raw.length > 0) write(MEMBERS_KEY, { [workspaceId]: raw });
+    return raw;
+  }
+  return raw?.[workspaceId] ?? [];
 }
 
-export function saveDemoMembers(list: DemoMember[]): void {
-  write(MEMBERS_KEY, list);
+export function saveDemoMembers(list: DemoMember[], workspaceId: string): void {
+  if (!workspaceId) return;
+  const raw = read<DemoMember[] | Record<string, DemoMember[]>>(MEMBERS_KEY, []);
+  // A legacy flat list is dropped here only if it was never claimed by a
+  // load first; in practice demo init loads members for the current
+  // (first) workspace before any save can happen, so the claim has
+  // already run. A save is authoritative for its own workspace.
+  const store: Record<string, DemoMember[]> = Array.isArray(raw) ? {} : (raw ?? {});
+  store[workspaceId] = list;
+  write(MEMBERS_KEY, store);
 }
 
 export function loadDemoPosts(): Post[] {

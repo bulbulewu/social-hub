@@ -24,7 +24,8 @@ import {
   loadApprovalRequiredFor,
   loadTimezoneFor,
 } from "./posts";
-import type { Post } from "./demo";
+import type { DemoMember, Post } from "./demo";
+import { loadDemoMembers, saveDemoMembers } from "./demo";
 import { loadBioPage, saveBioPage } from "./bio";
 import {
   inboxDemoKey,
@@ -530,5 +531,57 @@ describe("demo storage + bio helpers", () => {
 
   it("createBioPage stamps the workspace id", () => {
     expect(createBioPage(WS_A, "").workspaceId).toBe(WS_A);
+  });
+});
+
+describe("demo members isolation", () => {
+  const member = (id: string, email: string): DemoMember => ({
+    id,
+    email,
+    role: "editor",
+    status: "active",
+  });
+
+  beforeEach(() => {
+    installLocalStorage();
+  });
+
+  it("members saved for one workspace are invisible in another", () => {
+    saveDemoMembers([member("m1", "a@example.com")], WS_A);
+    saveDemoMembers([member("m2", "b@example.com")], WS_B);
+    expect(loadDemoMembers(WS_A)).toEqual([member("m1", "a@example.com")]);
+    expect(loadDemoMembers(WS_B)).toEqual([member("m2", "b@example.com")]);
+    // Saving B leaves A's stored bytes identical.
+    saveDemoMembers([member("m2", "b@example.com"), member("m3", "c@example.com")], WS_B);
+    expect(loadDemoMembers(WS_A)).toEqual([member("m1", "a@example.com")]);
+  });
+
+  it("a legacy flat member list is claimed once by the first workspace that loads it", () => {
+    const mem = installLocalStorage();
+    mem.set(
+      "sh_demo_members_v1",
+      JSON.stringify([member("m1", "legacy@example.com")]),
+    );
+    expect(loadDemoMembers(WS_A)).toEqual([member("m1", "legacy@example.com")]);
+    // The claim is persisted in the scoped shape; the other workspace sees nothing.
+    expect(loadDemoMembers(WS_B)).toEqual([]);
+    expect(JSON.parse(mem.get("sh_demo_members_v1") ?? "")).toEqual({
+      [WS_A]: [member("m1", "legacy@example.com")],
+    });
+  });
+
+  it("saving replaces only that workspace's list", () => {
+    saveDemoMembers([member("m1", "a@example.com")], WS_A);
+    saveDemoMembers([member("m2", "b@example.com")], WS_B);
+    saveDemoMembers([], WS_A);
+    expect(loadDemoMembers(WS_A)).toEqual([]);
+    expect(loadDemoMembers(WS_B)).toEqual([member("m2", "b@example.com")]);
+  });
+
+  it("an empty workspace id loads nothing and saves nothing", () => {
+    saveDemoMembers([member("m1", "a@example.com")], WS_A);
+    expect(loadDemoMembers("")).toEqual([]);
+    saveDemoMembers([member("m9", "x@example.com")], "");
+    expect(loadDemoMembers(WS_A)).toEqual([member("m1", "a@example.com")]);
   });
 });

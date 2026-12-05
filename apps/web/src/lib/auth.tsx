@@ -203,14 +203,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(demoUser);
     const demoWorkspaces = loadDemoWorkspaces().map(demoWorkspaceToWorkspace);
     setWorkspaces(demoWorkspaces);
-    setCurrentWorkspaceId(
-      resolveCurrentWorkspaceId(
-        null,
-        demoWorkspaces.map((w) => w.id),
-        loadLastWorkspaceId(demoUser?.id ?? null),
-      ),
+    const resolvedId = resolveCurrentWorkspaceId(
+      null,
+      demoWorkspaces.map((w) => w.id),
+      loadLastWorkspaceId(demoUser?.id ?? null),
     );
-    setMembers(loadDemoMembers());
+    setCurrentWorkspaceId(resolvedId);
+    setMembers(resolvedId ? loadDemoMembers(resolvedId) : []);
     return undefined;
   }, []);
 
@@ -218,6 +217,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => workspaces.find((w) => w.id === currentWorkspaceId) ?? null,
     [workspaces, currentWorkspaceId],
   );
+
+  // Demo mode: members are stored per workspace — reload them when the
+  // current workspace changes, or a switch would keep showing the
+  // previous workspace's member list. Live mode keeps its own member
+  // state (workspace_members via RLS) and is untouched here. This also
+  // fires on mount with the same value the init effect already set.
+  useEffect(() => {
+    if (appMode !== "demo" || !currentWorkspaceId) return;
+    setMembers(loadDemoMembers(currentWorkspaceId));
+  }, [appMode, currentWorkspaceId]);
 
   const signInDemo = useCallback((email: string) => {
     const demoUser: DemoUser = {
@@ -244,7 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: "owner",
         status: "active",
       };
-      saveDemoMembers([owner]);
+      saveDemoMembers([owner], first.id);
       setMembers([owner]);
     } else {
       const restored = existing.map(demoWorkspaceToWorkspace);
@@ -256,7 +265,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       setCurrentWorkspaceId(currentId);
       saveLastWorkspaceId(demoUser.id, currentId);
-      setMembers(loadDemoMembers());
+      setMembers(currentId ? loadDemoMembers(currentId) : []);
     }
   }, []);
 
@@ -467,14 +476,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (email: string, role: Member["role"]): string | null => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "invalid-email";
       if (appMode === "demo") {
+        if (!currentWorkspaceId) return "no-workspace";
         const member: DemoMember = {
           id: newId("member"),
           email,
           role,
           status: "invited",
         };
-        const next = [...loadDemoMembers(), member];
-        saveDemoMembers(next);
+        const next = [...loadDemoMembers(currentWorkspaceId), member];
+        saveDemoMembers(next, currentWorkspaceId);
         setMembers(next);
         return null;
       }
@@ -484,7 +494,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMembers((prev) => [...prev, { id: newId("member"), email, role, status: "invited" }]);
       return null;
     },
-    [],
+    [appMode, currentWorkspaceId],
   );
 
   const value: AuthState = {
