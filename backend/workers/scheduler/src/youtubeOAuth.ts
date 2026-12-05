@@ -361,7 +361,94 @@ async function runCallback(
     body: JSON.stringify({ encrypted_token_ref: `youtube_oauth_tokens:${tokenRowId}` }),
   });
 
+  // 6. Best-effort: link the Growth tracked channel row for this
+  //    channel (migration 0020). The metrics worker only loads the
+  //    owner refresh token (for watch hours) when the tracked row
+  //    HAS a social_account_id, so a connect that leaves the row
+  //    unlinked would silently get public stats only. This step
+  //    must NEVER fail the connect: if the growth tables do not
+  //    exist yet (migration 0020 not applied) or the upsert fails
+  //    for any reason, log and continue — the token is stored and
+  //    the callback still returns 200.
+  try {
+    await linkTrackedYouTubeChannel(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      workspaceId,
+      channelId,
+      channelTitle,
+      accountId,
+    );
+  } catch (err) {
+    console.error(
+      "youtube oauth: could not link tracked YouTube channel (growth stats will use public data only):",
+      err instanceof Error ? err.message : err,
+    );
+  }
+
   return { ok: true, channelId, channelTitle, accountId };
+}
+
+/** Best-effort upsert of the tracked_youtube_channels row for
+ *  (workspaceId, channelId): existing row => PATCH social_account_id
+ *  + source + title; no row => POST a fresh "connected" row.
+ *
+ *  CRITICAL — owner_account_email is NEVER written here. The JWT
+ *  email is the Social Hub sign-in email, NOT the channel owner's
+ *  Google account, and Google does not return the owner's email
+ *  with YouTube-only scopes, so there is no reliable value in the
+ *  callback. PATCH preserves the existing value (handle,
+ *  thumbnail_url and owner_account_email are left untouched) and
+ *  insert leaves it NULL — exactly like the UI's addTrackedChannel.
+ *  The seeds in migration 0020 are the only correct values.
+ *
+ *  Generic: no channel id, handle or email is hardcoded — this
+ *  works for ANY channel, including re-consent of one that is
+ *  already tracked. */
+async function linkTrackedYouTubeChannel(
+  supabaseUrl: string,
+  serviceKey: string,
+  fetchImpl: FetchFn,
+  workspaceId: string,
+  channelId: string,
+  channelTitle: string,
+  accountId: string,
+): Promise<void> {
+  const rows = await sbRest<{ id: string; owner_account_email: string | null }[]>(
+    supabaseUrl,
+    serviceKey,
+    fetchImpl,
+    `tracked_youtube_channels?select=id,owner_account_email&workspace_id=eq.${encodeURIComponent(workspaceId)}&channel_id=eq.${encodeURIComponent(channelId)}`,
+  );
+  if (rows.length > 0) {
+    const existing = rows[0]!;
+    await sbRest(
+      supabaseUrl,
+      serviceKey,
+      fetchImpl,
+      `tracked_youtube_channels?id=eq.${existing.id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          social_account_id: accountId,
+          source: "connected",
+          title: channelTitle,
+        }),
+      },
+    );
+  } else {
+    await sbRest(supabaseUrl, serviceKey, fetchImpl, "tracked_youtube_channels", {
+      method: "POST",
+      body: JSON.stringify({
+        workspace_id: workspaceId,
+        channel_id: channelId,
+        title: channelTitle,
+        social_account_id: accountId,
+        source: "connected",
+      }),
+    });
+  }
 }
 
 /** Load every connected YouTube refresh token (service role only).

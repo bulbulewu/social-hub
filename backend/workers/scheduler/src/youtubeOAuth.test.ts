@@ -58,6 +58,12 @@ interface StubOptions {
   /** Existing youtube_oauth_tokens rows keyed by channel_id — what
    *  the callback's channel lookup returns. */
   tokenRowsByChannel?: Record<string, { id: string; social_account_id: string }[]>;
+  /** Existing tracked_youtube_channels rows for the callback's
+   *  (workspace_id, channel_id) lookup. */
+  trackedChannels?: { id: string; owner_account_email: string | null }[];
+  /** Non-200 status for the tracked_youtube_channels GET (e.g. 404
+   *  when migration 0020 has not been applied yet). */
+  trackedChannelsStatus?: number;
 }
 
 function stubFetch(options: StubOptions = {}) {
@@ -126,6 +132,15 @@ function stubFetch(options: StubOptions = {}) {
     if (input.includes("/rest/v1/youtube_oauth_tokens")) {
       return jsonResponse(200, [{ id: "tok_1" }]);
     }
+    if (input.includes("/rest/v1/tracked_youtube_channels?")) {
+      if (options.trackedChannelsStatus) {
+        return jsonResponse(options.trackedChannelsStatus, { error: "not found" });
+      }
+      return jsonResponse(200, options.trackedChannels ?? []);
+    }
+    if (input.includes("/rest/v1/tracked_youtube_channels")) {
+      return jsonResponse(200, [{ id: "tracked_1" }]);
+    }
     return jsonResponse(404, { error: "not mocked" });
   };
   return { fetchImpl, requests };
@@ -180,6 +195,94 @@ describe("handleYouTubeOAuthCallback", () => {
         (r.body ?? "").includes("youtube_oauth_tokens:"),
     );
     expect(refPatch).toBeDefined();
+  });
+
+  it("links a NEW channel to Growth: POSTs a tracked row as 'connected'", async () => {
+    // FIX 1 (2026-12-05): connecting VoiceofDeenDastaan via OAuth
+    // created the token row but left tracked_youtube_channels with
+    // social_account_id NULL, so the metrics worker could not load
+    // the owner refresh token (no watch hours). The callback now
+    // upserts the tracked row itself.
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    const trackedPost = requests.find(
+      (r) => r.url.includes("/rest/v1/tracked_youtube_channels") && r.method === "POST",
+    );
+    expect(trackedPost).toBeDefined();
+    const row = JSON.parse(trackedPost?.body ?? "{}") as Record<string, unknown>;
+    expect(row.workspace_id).toBe("ws_1");
+    expect(row.channel_id).toBe("ch_1");
+    expect(row.title).toBe("Test Channel");
+    expect(row.social_account_id).toBe("acc_1");
+    expect(row.source).toBe("connected");
+    // owner_account_email is NEVER set from the callback — the JWT
+    // email is the Social Hub sign-in email, not the channel
+    // owner's Google account (and Google returns no owner email
+    // with YouTube-only scopes). Insert leaves it NULL.
+    expect("owner_account_email" in row).toBe(false);
+  });
+
+  it("re-consent PATCHes the tracked row and preserves owner_account_email", async () => {
+    // Same channel (ch_1) re-consenting while already tracked: the
+    // existing row is linked in place; its owner_account_email
+    // (seeded by migration 0020) must survive untouched.
+    const { fetchImpl, requests } = stubFetch({
+      tokenRowsByChannel: { ch_1: [{ id: "tok_9", social_account_id: "acc_9" }] },
+      trackedChannels: [{ id: "tracked_9", owner_account_email: "owner@example.com" }],
+    });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.accountId).toBe("acc_9");
+    expect(
+      requests.some(
+        (r) => r.url.includes("/rest/v1/tracked_youtube_channels") && r.method === "POST",
+      ),
+    ).toBe(false);
+    const trackedPatch = requests.find(
+      (r) =>
+        r.url.includes("/rest/v1/tracked_youtube_channels?id=eq.tracked_9") &&
+        r.method === "PATCH",
+    );
+    expect(trackedPatch).toBeDefined();
+    const patch = JSON.parse(trackedPatch?.body ?? "{}") as Record<string, unknown>;
+    expect(patch.social_account_id).toBe("acc_9");
+    expect(patch.source).toBe("connected");
+    expect(patch.title).toBe("Test Channel");
+    expect("owner_account_email" in patch).toBe(false);
+  });
+
+  it("still returns 200 with the token stored when the growth tables do not exist (404)", async () => {
+    // Best-effort: migration 0020 not applied yet => the tracked
+    // lookup 404s. The link step must log and continue, never fail
+    // the YouTube connect.
+    const { fetchImpl, requests } = stubFetch({ trackedChannelsStatus: 404 });
+    const res = await handleYouTubeOAuthCallback(
+      ENV,
+      { code: "good-code", workspaceId: "ws_1", authHeader: "Bearer good-jwt" },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      ok: true,
+      channelId: "ch_1",
+      channelTitle: "Test Channel",
+      accountId: "acc_1",
+    });
+    // The token was still stored despite the failed link step.
+    const tokenPost = requests.find(
+      (r) => r.url.includes("/rest/v1/youtube_oauth_tokens") && r.method === "POST",
+    );
+    expect(tokenPost).toBeDefined();
+    expect(JSON.parse(tokenPost?.body ?? "{}").refresh_token).toBe("yt-refresh-1");
   });
 
   it("updates the existing account and token rows instead of duplicating", async () => {
