@@ -2970,3 +2970,63 @@ test B1–B9) found 2 fails. Both fixed, verified live in production
   so future APKs land directly on the published release instead of a
   separate draft that has to be moved by hand (the v0.2.1/v0.2.2 dance).
   YAML validated; pushed to main.
+
+### Token-expiry investigation: Bluesky / Tumblr / X "Connected" with expired access tokens (2026-12-05)
+
+- Question: Settings shows Bluesky, Tumblr and X as "Connected" even
+  though their access tokens expired overnight (2026-12-04/05), with
+  no error or reconnect prompt. Is the display wrong?
+- Verdict: (a) — the display is CORRECT. No code change. An expired
+  access token is the NORMAL state for all three platforms, and every
+  one refreshes automatically on next use:
+  - Bluesky access JWT lasts only "a few minutes" (official docs);
+    the stored `expires_at` is 2 min after connect
+    (`BLUESKY_ACCESS_JWT_MAX_AGE_MS`, packages/providers/src/bluesky.ts).
+  - Tumblr access tokens last ~42 min (`expires_in` 2520s, docs example).
+  - X access tokens last 2h (`expires_in` 7200s fallback).
+- Refresh-on-use evidence (read-only; no post/publish/connect was
+  performed, no token value printed or copied):
+  - `BaseProvider.publish()` (packages/providers/src/base.ts)
+    refreshes whenever `tokenExpired` before publishing; on refresh
+    failure it sets in-memory `needsReconnect` and refuses to publish
+    (never a silent demo success). Bluesky `connect()` also refreshes
+    a stale session first and retries once on 401; Tumblr
+    `doRefreshToken()` uses the `refresh_token` grant (form-encoded,
+    client_id + client_secret); X `doRefreshToken()` uses the
+    `refresh_token` grant with HTTP Basic auth and rotates both tokens.
+  - Scheduler `connectPlatformProvider()`
+    (backend/workers/scheduler/src/platformOAuth.ts): Bluesky ALWAYS
+    refreshes before connect; Tumblr/X refresh when expired or within
+    5 min; rotated tokens are persisted by `persistRefreshedTokens()`
+    (a stale stored refresh token would otherwise break the NEXT run).
+    On refresh/connect failure it returns null and targets stay
+    pending — never failed for our own token problem.
+  - Settings (apps/web/src/pages/Settings.tsx) shows "Connected" from
+    `social_accounts.status = 'active'` + `display_name` only; it
+    never reads `platform_oauth_tokens.expires_at` and never verifies.
+    That is the right signal: the ACCOUNT is connected; the short-lived
+    access token is refreshed server-side on next use. Adding an
+    "expired" warning for a merely-expired access token would be a
+    FALSE warning.
+  - Tests (mocked HTTP, run 2026-12-05): providers bluesky 18/18,
+    tumblr 16/16, x-linkedin-tiktok 24/24 (58 passed); scheduler
+    platformOAuth 49/49 — including "bluesky: refreshes the short-lived
+    JWT before connect, and persists the rotated tokens", "bluesky: a
+    failed refresh stays pending (null)", "tumblr: refreshes an expired
+    token with the refresh_token grant before connect", "tumblr: does
+    not refresh a token that is still valid", "x: refreshes an expired
+    token with Basic auth, rotates both tokens, and connects".
+- Known gap (NOT fixed here — separate feature, one prompt = one
+  feature): if a refresh itself FAILS (revoked/expired refresh token),
+  `needsReconnect` lives only in provider memory — it is never
+  persisted to the DB and nothing surfaces it, so Settings keeps
+  showing "Connected" while scheduled targets silently stay pending.
+  Fixing that means persisting a failure state (e.g. flip
+  `social_accounts.status` or add a token-health field in
+  `connectPlatformProvider()` on refresh failure) and showing a
+  reconnect prompt in Settings — a new prompt, with tests, not this one.
+- Still owed: a live-browser check that Settings shows "Connected" as
+  before (no new status was added, so nothing visually changed), and a
+  live publish after an overnight expiry would be the end-to-end proof
+  that refresh works against the real platforms (mocked tests only
+  prove the code path).
