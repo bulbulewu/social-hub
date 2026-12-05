@@ -96,6 +96,17 @@ export class SupabaseRssStore implements RssStore {
     );
     const workspaceId = feeds[0]?.workspace_id;
     if (!workspaceId) throw new Error(`RSS feed ${feed.id} has no workspace`);
+    // posts.created_by is NOT NULL — use the workspace owner
+    // (workspaces.created_by), same as the metrics growth job.
+    const workspaces = await this.rest<{ created_by: string | null }[]>(
+      `workspaces?select=created_by&id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+    );
+    const createdBy = workspaces[0]?.created_by ?? null;
+    if (!createdBy) {
+      throw new Error(
+        `RSS feed ${feed.id} has no workspace owner: workspace ${workspaceId} has no created_by, so no post can be created for it`,
+      );
+    }
     const status = draft.scheduledAt ? "scheduled" : "draft";
     await this.rest("posts", {
       method: "POST",
@@ -106,6 +117,7 @@ export class SupabaseRssStore implements RssStore {
         media: [],
         status,
         scheduled_at: draft.scheduledAt,
+        created_by: createdBy,
       }),
     });
     const accounts = await this.rest<AccountRow[]>(
