@@ -9,10 +9,18 @@ body,
 }
 
 body {
+  /* Theme-matching page background: the app's dark background lives on
+     the inner App div, so without this the area below short pages (e.g.
+     Settings in dark mode) showed the browser's default white. */
+  background-color: #f8fafc;
   font-family:
     system-ui,
     -apple-system,
     "Segoe UI",
     "Noto Sans Bengali",
     sans-serif;
+}
+
+.dark body {
+  background-color: #020617;
 }

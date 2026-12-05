@@ -13,11 +13,11 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-        <p className="text-lg font-bold">{strings.appName}</p>
-        <div className="flex items-center gap-2">
+      <header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-4">
+        <p className="shrink-0 text-lg font-bold">{strings.appName}</p>
+        <div className="flex shrink-0 items-center gap-2">
           <div
-            className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"
+            className="flex shrink-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700"
             role="group"
             aria-label={strings.language.label}
           >
@@ -27,8 +27,8 @@ export function LandingPage() {
               aria-pressed={lang === "bn"}
               className={
                 lang === "bn"
-                  ? "bg-slate-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-slate-900"
-                  : "bg-white px-3 py-1.5 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-300"
+                  ? "whitespace-nowrap bg-slate-900 px-2.5 py-1.5 text-sm font-medium text-white sm:px-3 dark:bg-white dark:text-slate-900"
+                  : "whitespace-nowrap bg-white px-2.5 py-1.5 text-sm text-slate-600 sm:px-3 dark:bg-slate-900 dark:text-slate-300"
               }
             >
               {strings.language.bangla}
@@ -39,8 +39,8 @@ export function LandingPage() {
               aria-pressed={lang === "en"}
               className={
                 lang === "en"
-                  ? "bg-slate-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-slate-900"
-                  : "bg-white px-3 py-1.5 text-sm text-slate-600 dark:bg-slate-900 dark:text-slate-300"
+                  ? "whitespace-nowrap bg-slate-900 px-2.5 py-1.5 text-sm font-medium text-white sm:px-3 dark:bg-white dark:text-slate-900"
+                  : "whitespace-nowrap bg-white px-2.5 py-1.5 text-sm text-slate-600 sm:px-3 dark:bg-slate-900 dark:text-slate-300"
               }
             >
               {strings.language.english}
@@ -48,7 +48,7 @@ export function LandingPage() {
           </div>
           <a
             href="/login"
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-slate-900"
+            className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white sm:px-4 dark:bg-white dark:text-slate-900"
           >
             {t.signIn}
           </a>
