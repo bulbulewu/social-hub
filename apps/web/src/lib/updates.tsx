@@ -4,12 +4,12 @@
 // every 6 hours, exposes the result to the TopBar bell, the Updates page
 // and the blocking Update screen (below minSupported).
 //
-// SOURCE: local/dev by default — /release/version.json served by this web
-// app (a copy of the repo-root release/*.json). There is NO GitHub repo
-// yet, so the GitHub source is not live; set VITE_GITHUB_REPO to
-// "owner/social-hub" once a real repo exists and the client switches to
-// the raw-GitHub URL. The changelog (release/changelog.json) is merged in
-// as a second source for platform-change entries.
+// SOURCE: GitHub by default when VITE_GITHUB_REPO is set to
+// "bulbulewu/social-hub" (the live repo) — the client reads the
+// raw-GitHub URL; otherwise the local/dev source /release/version.json
+// served by this web app (a copy of the repo-root release/*.json).
+// The changelog (release/changelog.json) is merged in as a second source
+// for platform-change entries.
 import {
   createContext,
   useCallback,

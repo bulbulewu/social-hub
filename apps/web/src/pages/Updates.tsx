@@ -30,9 +30,26 @@ function downloadLink(entry: ReleaseEntry): string | undefined {
   return d.web ?? d.windows ?? d.macos ?? d.linux ?? d.android ?? d.extension ?? Object.values(d)[0];
 }
 
+/** One download button per platform asset in entry.download, in a
+ *  fixed platform order. Empty when the release has no download map.
+ *  Exported for tests. */
+export function downloadButtons(entry: ReleaseEntry, strings: { updates: Record<string, string> }): { label: string; href: string }[] {
+  const d = entry.download;
+  if (!d) return [];
+  const buttons: { label: string; href: string }[] = [];
+  if (d.windows) buttons.push({ label: strings.updates.downloadWindows, href: d.windows });
+  if (d.macos) buttons.push({ label: strings.updates.downloadMacos, href: d.macos });
+  if (d.linux) buttons.push({ label: strings.updates.downloadLinux, href: d.linux });
+  if (d.appImage) buttons.push({ label: strings.updates.downloadLinuxAppImage, href: d.appImage });
+  if (d.android) buttons.push({ label: strings.updates.downloadAndroid, href: d.android });
+  if (d.extension) buttons.push({ label: strings.updates.downloadExtension, href: d.extension });
+  if (d.web) buttons.push({ label: strings.updates.downloadWeb, href: d.web });
+  return buttons;
+}
+
 function ReleaseCard({ entry }: { entry: ReleaseEntry }) {
   const { strings, lang } = useSettings();
-  const link = downloadLink(entry);
+  const buttons = downloadButtons(entry, strings);
   const affects = entry.affects && entry.affects.length > 0 ? entry.affects : null;
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -80,13 +97,18 @@ function ReleaseCard({ entry }: { entry: ReleaseEntry }) {
         </>
       )}
       <div className="mt-4">
-        {link ? (
-          <a
-            href={link}
-            className="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            {strings.updates.download}
-          </a>
+        {buttons.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {buttons.map((b) => (
+              <a
+                key={b.label}
+                href={b.href}
+                className="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                {b.label}
+              </a>
+            ))}
+          </div>
         ) : (
           <>
             <button
@@ -164,9 +186,9 @@ export function UpdatesPage() {
         </button>
       </Card>
 
-      {result && result.releases.length > 0 ? (
+      {result && result.allReleases.length > 0 ? (
         <div className="space-y-4">
-          {result.releases.map((entry) => (
+          {result.allReleases.map((entry) => (
             <ReleaseCard key={entry.version} entry={entry} />
           ))}
         </div>
@@ -184,7 +206,7 @@ export function UpdatesPage() {
 export function UpdateScreen() {
   const { strings } = useSettings();
   const { result } = useUpdates();
-  const latest = result?.releases[0];
+  const latest = result?.allReleases[0] ?? result?.releases[0];
   const link = latest ? downloadLink(latest) : undefined;
   return (
     <div className="flex min-h-full items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">

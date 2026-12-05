@@ -1118,14 +1118,14 @@ export const en: Strings = {
     currentVersion: "Current version",
     upToDate: "The app is up to date.",
     checkNote:
-      "Update checks come from release/version.json — currently the local/dev source (/release/version.json), because there is no GitHub repo yet.",
+      "Update checks come from release/version.json in the GitHub repo (bulbulewu/social-hub). In local/dev, /release/version.json is checked instead.",
     checkNow: "Check now",
     checking: "Checking…",
     lastChecked: "Last checked",
     sourceLocal: "Local/dev source",
     sourceGithub: "GitHub source",
     sourceNotLive:
-      "No GitHub repo exists yet — GitHub updates are not live.",
+      "Using the local/dev source — downloads are on GitHub Releases.",
     offline: "Offline — showing the last saved information.",
     offlineCached: "Offline — showing cached information.",
     checkError: "Could not check for updates. Try again later.",
@@ -1139,8 +1139,15 @@ export const en: Strings = {
     whatChanged: "What changed",
     whatToDo: "What you need to do",
     download: "Download / Update",
+    downloadWindows: "Download for Windows (.msi)",
+    downloadMacos: "Download for macOS (.dmg)",
+    downloadLinux: "Download for Linux (.deb)",
+    downloadLinuxAppImage: "Download for Linux (AppImage)",
+    downloadAndroid: "Download for Android (.apk)",
+    downloadExtension: "Download extension (.zip)",
+    downloadWeb: "Open web version",
     downloadNotAvailable:
-      "No download link yet — it will appear here once GitHub Releases is set up.",
+      "No download link for this version — downloads are on GitHub Releases.",
     blockedTitle: "The app cannot run without an update",
     blockedBody:
       "Your version is no longer supported (older than the minimum version). Update to the new version to continue.",

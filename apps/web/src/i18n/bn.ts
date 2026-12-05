@@ -1115,14 +1115,14 @@ export const bn = {
     currentVersion: "বর্তমান ভার্সন",
     upToDate: "অ্যাপ আপ-টু-ডেট আছে।",
     checkNote:
-      "আপডেট চেক release/version.json থেকে আসে — এখন লোকাল/ডেভ উৎস (/release/version.json) থেকে, কারণ এখনো কোনো GitHub রিপো নেই।",
+      "আপডেট চেক GitHub রিপো (bulbulewu/social-hub)-র release/version.json থেকে আসে। লোকাল/ডেভ পরিবেশে /release/version.json থেকে চেক করা হয়।",
     checkNow: "এখনই চেক করুন",
     checking: "চেক করা হচ্ছে…",
     lastChecked: "শেষ চেক",
     sourceLocal: "লোকাল/ডেভ উৎস",
     sourceGithub: "GitHub উৎস",
     sourceNotLive:
-      "GitHub রিপো এখনো নেই — GitHub থেকে আপডেট লাইভ নয়।",
+      "লোকাল/ডেভ উৎস ব্যবহার হচ্ছে — ডাউনলোড GitHub Releases-এ আছে।",
     offline: "অফলাইন — শেষ সংরক্ষিত তথ্য দেখানো হচ্ছে।",
     offlineCached: "অফলাইন — ক্যাশ থেকে দেখানো হচ্ছে।",
     checkError: "আপডেট চেক করা যায়নি। পরে আবার চেষ্টা করুন।",
@@ -1136,8 +1136,15 @@ export const bn = {
     whatChanged: "কী বদলেছে",
     whatToDo: "আপনাকে যা করতে হবে",
     download: "ডাউনলোড / আপডেট",
+    downloadWindows: "Windows ডাউনলোড (.msi)",
+    downloadMacos: "macOS ডাউনলোড (.dmg)",
+    downloadLinux: "Linux ডাউনলোড (.deb)",
+    downloadLinuxAppImage: "Linux ডাউনলোড (AppImage)",
+    downloadAndroid: "Android ডাউনলোড (.apk)",
+    downloadExtension: "এক্সটেনশন ডাউনলোড (.zip)",
+    downloadWeb: "ওয়েব সংস্করণ খুলুন",
     downloadNotAvailable:
-      "ডাউনলোড লিংক এখনো নেই — GitHub Releases চালু হলে এখানে আসবে।",
+      "এই ভার্সনের জন্য ডাউনলোড লিংক নেই — ডাউনলোড GitHub Releases-এ পাবেন।",
     blockedTitle: "আপডেট না করলে অ্যাপ চলবে না",
     blockedBody:
       "আপনার ভার্সনটি আর সাপোর্টেড নয় (ন্যূনতম ভার্সনের চেয়ে পুরনো)। চালিয়ে যেতে নতুন ভার্সনে আপডেট করুন।",

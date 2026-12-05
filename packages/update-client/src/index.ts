@@ -2,13 +2,14 @@
 //
 // Fetches release/version.json (GitHub raw URL with ETag caching, or a
 // local/dev source), compares semver with the installed version, and
-// returns { updateAvailable, severity, releases[] since current }.
+// returns { updateAvailable, severity, releases[] since current,
+// allReleases[] (every release, newest first) }.
 //
-// HONESTY: no GitHub repo exists yet, so the GitHub source is NOT live.
-// The client takes its source explicitly: pass { kind: "local" } to read
-// /release/version.json served by the web app (demonstrable now), or
-// { kind: "github", repo: "owner/social-hub" } once a real repo exists.
-// Never invent a repo URL — the default source is "local".
+// SOURCE: the GitHub repo bulbulewu/social-hub exists and is live —
+// pass { kind: "github", repo: "bulbulewu/social-hub" } (or set
+// VITE_GITHUB_REPO in the web app) to read the raw-GitHub URL; pass
+// { kind: "local" } to read /release/version.json served by the web app
+// in local/dev. Never invent a repo URL — the default source is "local".
 
 export type ReleaseType = "app" | "platform-change";
 export type ReleaseSeverity = "optional" | "required";
@@ -17,6 +18,8 @@ export interface ReleaseDownload {
   windows?: string;
   macos?: string;
   linux?: string;
+  /** Linux AppImage asset (key used in release/*.json). */
+  appImage?: string;
   android?: string;
   extension?: string;
   web?: string;
@@ -194,6 +197,12 @@ export interface UpdateCheckResult {
   severity: ReleaseSeverity | null;
   /** Newer releases, newest first. */
   releases: ReleaseEntry[];
+  /** ALL valid releases, newest first — including the installed version
+   *  and older ones. The Updates page renders cards from this list so
+   *  the latest release always shows its download buttons even when
+   *  the app is up to date (releases is empty then). Bell/badge logic
+   *  must keep using `releases` (newer-only). */
+  allReleases: ReleaseEntry[];
   /** True when the installed version is below minSupported: the app must
    *  show the Update screen instead of normal use. */
   blocked: boolean;
@@ -209,6 +218,7 @@ export function evaluateUpdates(currentVersion: string, payload: unknown): Updat
     updateAvailable: false,
     severity: null,
     releases: [],
+    allReleases: [],
     blocked: false,
     invalidPayload: false,
   };
@@ -221,6 +231,7 @@ export function evaluateUpdates(currentVersion: string, payload: unknown): Updat
     (r): r is ReleaseEntry =>
       !!r && typeof r === "object" && typeof (r as ReleaseEntry).version === "string",
   );
+  const allReleases = [...valid].sort((a, b) => compareSemver(b.version, a.version));
   const newer = valid
     .filter((r) => isNewerVersion(r.version, currentVersion))
     .sort((a, b) => compareSemver(b.version, a.version));
@@ -241,6 +252,7 @@ export function evaluateUpdates(currentVersion: string, payload: unknown): Updat
     updateAvailable: newer.length > 0,
     severity,
     releases: newer,
+    allReleases,
     blocked,
     invalidPayload: latest === null && valid.length === 0,
   };

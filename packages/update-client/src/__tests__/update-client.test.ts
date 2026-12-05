@@ -1,6 +1,7 @@
 // Update client tests — Phase 4, Prompt 4.1 DONE WHEN:
 // semver edge cases + offline behaviour.
 import { describe, expect, it, vi } from "vitest";
+import realVersionJson from "../../../../release/version.json";
 import {
   compareSemver,
   evaluateUpdates,
@@ -112,6 +113,7 @@ describe("evaluateUpdates", () => {
     expect(r.updateAvailable).toBe(true);
     expect(r.severity).toBe("required");
     expect(r.releases.map((x) => x.version)).toEqual(["0.2.0", "0.1.1"]);
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.0", "0.1.1"]);
     expect(r.blocked).toBe(false);
     expect(r.latest).toBe("0.2.0");
   });
@@ -120,6 +122,44 @@ describe("evaluateUpdates", () => {
     expect(r.updateAvailable).toBe(false);
     expect(r.severity).toBeNull();
     expect(r.releases).toEqual([]);
+  });
+  it("allReleases lists every valid release, newest first, even when up to date", () => {
+    const r = evaluateUpdates("0.2.0", payload);
+    // releases stays newer-only (empty here — the bell/badge depends on it),
+    // but allReleases still carries the installed + older releases so the
+    // Updates page can always show the latest release's download buttons.
+    expect(r.releases).toEqual([]);
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.0", "0.1.1"]);
+    const older = evaluateUpdates("0.1.1", payload);
+    expect(older.releases.map((x) => x.version)).toEqual(["0.2.0"]);
+    expect(older.allReleases.map((x) => x.version)).toEqual(["0.2.0", "0.1.1"]);
+  });
+  it("allReleases sorts newest first even when the payload is unordered and drops invalid entries", () => {
+    const r = evaluateUpdates("0.1.0", {
+      latest: "0.2.0",
+      minSupported: "0.1.0",
+      releases: [
+        { version: "0.1.1" },
+        { version: "0.2.0" },
+        { notAVersion: true },
+        null,
+        { version: "0.1.5" },
+      ],
+    });
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.0", "0.1.5", "0.1.1"]);
+    expect(r.releases.map((x) => x.version)).toEqual(["0.2.0", "0.1.5", "0.1.1"]);
+  });
+  it("allReleases is empty for an invalid payload", () => {
+    expect(evaluateUpdates("0.1.0", null).allReleases).toEqual([]);
+    expect(evaluateUpdates("0.1.0", {}).allReleases).toEqual([]);
+  });
+  it("real release/version.json: latest release carries its download map when up to date", () => {
+    const r = evaluateUpdates("0.2.2", realVersionJson);
+    expect(r.updateAvailable).toBe(false);
+    expect(r.releases).toEqual([]);
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.2.2", "0.2.1", "0.2.0"]);
+    expect(r.allReleases[0]?.download?.windows).toContain("v0.2.2");
+    expect(r.allReleases[0]?.download?.android).toContain("app-release.apk");
   });
   it("blocks below minSupported", () => {
     const r = evaluateUpdates("0.0.5", { ...payload, minSupported: "0.1.0" });
