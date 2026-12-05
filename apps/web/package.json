@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
     "@social-hub/ai": "workspace:*",
     "@social-hub/core": "workspace:*",
     "@social-hub/media": "workspace:*",

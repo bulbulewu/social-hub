@@ -49,6 +49,17 @@
                 <data android:scheme="socialhub" android:host="auth" />
             </intent-filter>
 
+            <!-- Deep link for Google OAuth back into the native app:
+                 com.socialhub.app://auth/callback — this exact URL is
+                 whitelisted as a Redirect URL in the Supabase dashboard.
+                 (The older socialhub://auth filter above is kept.) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.socialhub.app" android:host="auth" android:path="/callback" />
+            </intent-filter>
+
             <!-- App Links for OAuth callbacks (HTTPS).
                  PLACEHOLDER host: replace auth.socialhub.example with the
                  real domain once one exists, and host

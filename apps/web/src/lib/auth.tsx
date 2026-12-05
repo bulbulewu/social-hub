@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { appMode, isSupabaseConfigured, supabase } from "./supabase";
+import { googleOAuthRedirectTo, registerNativeAuthListener } from "./nativeAuth";
 import {
   loadDemoMembers,
   loadDemoSession,
@@ -140,7 +141,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
         if (sUser) void loadLiveWorkspaces(sUser.id);
       });
-      return () => listener.subscription.unsubscribe();
+      // Native app only: listen for the OAuth deep link back from the
+      // system browser (com.socialhub.app://auth/callback). No-op on web.
+      const cleanupNativeAuth = registerNativeAuthListener(supabase);
+      return () => {
+        listener.subscription.unsubscribe();
+        cleanupNativeAuth();
+      };
     }
     // Demo mode: restore the local session + workspaces from localStorage.
     const demoUser = loadDemoSession();
@@ -214,9 +221,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     if (!isSupabaseConfigured || !supabase) return "demo";
+    // Native app: redirect back into the app via the custom scheme
+    // (whitelisted in the Supabase dashboard); web: the web origin.
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: googleOAuthRedirectTo() },
     });
     return error ? error.message : null;
   }, []);
