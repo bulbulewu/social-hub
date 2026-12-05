@@ -14,7 +14,8 @@ import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Po
 import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
 import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
-import { EmptyState } from "../components/ui";
+import { buildScheduleConfirmSummary, resolveScheduleAction } from "../lib/scheduleConfirm";
+import { EmptyState, Modal } from "../components/ui";
 import { BulkBar } from "../components/BulkBar";
 import { PausedBanner } from "../components/PausedBanner";
 import { AiStudioSection } from "../components/AiStudio";
@@ -104,6 +105,9 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [notice, setNotice] = useState("");
+  // B5: final confirmation step — Schedule/Submit only opens the dialog;
+  // nothing is created or updated until Confirm is clicked.
+  const [confirmOpen, setConfirmOpen] = useState(false);
   // Phase 11 bulk operations: selected post ids for the BulkBar.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectedPosts = useMemo(
@@ -180,6 +184,22 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     }
   }, [date, time, timezone]);
 
+  // B5: what the confirmation dialog shows — post text (truncated),
+  // platforms, and the scheduled time in the chosen timezone (or the
+  // no-schedule text when no date/time is set — then it saves as draft).
+  const confirmSummary = useMemo(
+    () =>
+      buildScheduleConfirmSummary({
+        body,
+        platformLabels: selected.map((p) => DEMO_PLATFORM_LABELS[p]),
+        scheduledText: scheduledAt
+          ? `${formatInZone(scheduledAt, timezone, lang)} (${timezone})`
+          : null,
+        noScheduleText: strings.composer.noScheduleTime,
+      }),
+    [body, selected, scheduledAt, timezone, lang, strings],
+  );
+
   const totalMediaBytes = media.reduce((sum, m) => sum + m.size, 0);
 
   const onFiles = async (files: FileList | null) => {
@@ -241,10 +261,22 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setNotice(strings.composer.draftSaved);
   };
 
-  const schedule = async () => {
+  // B5: Schedule/Submit only OPENS the confirmation dialog — it creates
+  // nothing. Only Confirm (confirmSchedule) runs the save logic.
+  const requestSchedule = () => {
     const err = valid();
     if (err) return setNotice(err);
-    if (editingPost) {
+    setConfirmOpen(true);
+  };
+
+  const confirmSchedule = async () => {
+    setConfirmOpen(false);
+    const err = valid();
+    if (err) return setNotice(err);
+    // Cancel never reaches here; Confirm creates exactly one post, or
+    // updates the post being edited — never a duplicate.
+    const action = resolveScheduleAction(editingPost?.id ?? null, true);
+    if (action === "update" && editingPost) {
       await updatePost(
         editingPost.id,
         { body: body.trim(), media, scheduledAt, youtubePrivacy, isEvergreen, recycleIntervalDays },
@@ -601,7 +633,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           </button>
           <button
             type="button"
-            onClick={() => void schedule()}
+            onClick={requestSchedule}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             {scheduleLabel}
@@ -616,6 +648,56 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           </p>
         )}
       </section>
+
+      {/* B5: final confirmation step. Cancel (or backdrop / ✕) closes the
+          dialog, creates nothing, and leaves the form exactly as it was. */}
+      {confirmOpen && (
+        <Modal title={strings.composer.confirmTitle} onClose={() => setConfirmOpen(false)}>
+          <dl className="space-y-3 text-sm">
+            <div>
+              <dt className="font-medium text-slate-700 dark:text-slate-200">
+                {strings.composer.confirmPost}
+              </dt>
+              <dd className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-slate-600 dark:text-slate-300">
+                {confirmSummary.bodyPreview}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-700 dark:text-slate-200">
+                {strings.composer.confirmPlatforms}
+              </dt>
+              <dd className="mt-1 text-slate-600 dark:text-slate-300">{confirmSummary.platformsText}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-700 dark:text-slate-200">
+                {strings.composer.scheduleWhen}
+              </dt>
+              <dd className="mt-1 text-slate-600 dark:text-slate-300">{confirmSummary.scheduleText}</dd>
+            </div>
+          </dl>
+          {editingPost && (
+            <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+              {strings.composer.confirmUpdateNote}
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {strings.composer.confirmCancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmSchedule()}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              {strings.composer.confirmConfirm}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <AiStudioSection
         body={body}
