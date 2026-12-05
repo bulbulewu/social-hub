@@ -173,8 +173,13 @@ function Shell() {
   // Below minSupported: the Update screen replaces normal use (Phase 4.1).
   if (result?.blocked) return <UpdateScreen />;
 
+  // h-dvh (not h-full): the app always spans the phone's visible viewport,
+  // even when the WebView's initial containing block resolves shorter than
+  // the screen — a short h-full chain left a blank band below the last card
+  // on the installed app. overflow-x-clip: no descendant can ever make the
+  // document horizontally scrollable (the old TopBar did exactly that).
   return (
-    <div className="flex h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex h-dvh overflow-x-clip bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <Sidebar page={page} onNavigate={navigate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onMenu={() => setSidebarOpen(true)} onCreateWorkspace={() => setWsModalOpen(true)} onNavigate={navigate} />

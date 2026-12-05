@@ -54,6 +54,10 @@ export const bn = {
     errorFillAll: "ইমেইল ও পাসওয়ার্ড দিন।",
     errorPasswordShort: "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।",
     signedInAs: "সাইন ইন করেছেন:",
+    nativeOAuthPending:
+      "Google সাইন-ইন চলছে — ব্রাউজারে লগইন শেষ করে অ্যাপে ফিরে আসুন। শেষ না হলে আবার চেষ্টা করুন।",
+    nativeOAuthRetry: "আবার চেষ্টা করুন",
+    nativeOAuthCancel: "বাতিল করুন",
   },
   workspace: {
     createTitle: "নতুন ওয়ার্কস্পেস",

@@ -54,6 +54,10 @@ export const en: Strings = {
     errorFillAll: "Enter your email and password.",
     errorPasswordShort: "Password must be at least 6 characters.",
     signedInAs: "Signed in as:",
+    nativeOAuthPending:
+      "Google sign-in is in progress — finish logging in in the browser, then come back to the app. If it never finishes, try again.",
+    nativeOAuthRetry: "Try again",
+    nativeOAuthCancel: "Cancel",
   },
   workspace: {
     createTitle: "New workspace",

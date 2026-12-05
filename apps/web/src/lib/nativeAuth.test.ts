@@ -4,11 +4,18 @@
 // listened for a deep link. The fix: native redirectTo
 // com.socialhub.app://auth/callback + an appUrlOpen listener that exchanges
 // the returned ?code= (PKCE) or sets the session from #access_token.
+//
+// v0.2.5: the authorize URL is opened in a Chrome Custom Tab via
+// @capacitor/browser (skipBrowserRedirect), with a pending-OAuth flag so
+// the Auth page can show a retry hint when the callback never arrives.
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockAddListener = vi.fn();
 const mockGetLaunchUrl = vi.fn();
 const mockIsNativePlatform = vi.fn();
+const mockBrowserOpen = vi.fn();
+const mockBrowserClose = vi.fn();
 
 vi.mock("@capacitor/app", () => ({
   App: {
@@ -16,17 +23,28 @@ vi.mock("@capacitor/app", () => ({
     getLaunchUrl: (...args: unknown[]) => mockGetLaunchUrl(...args),
   },
 }));
+vi.mock("@capacitor/browser", () => ({
+  Browser: {
+    open: (...args: unknown[]) => mockBrowserOpen(...args),
+    close: (...args: unknown[]) => mockBrowserClose(...args),
+  },
+}));
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: (...args: unknown[]) => mockIsNativePlatform(...args) },
 }));
 
 import {
+  NATIVE_OAUTH_PENDING_KEY,
   NATIVE_OAUTH_REDIRECT_URL,
+  clearNativeOAuthPending,
   completeNativeOAuthCallback,
   googleOAuthRedirectTo,
   isNativeApp,
+  isNativeOAuthPending,
+  markNativeOAuthPending,
   parseAuthCallbackUrl,
   registerNativeAuthListener,
+  startNativeGoogleOAuth,
 } from "./nativeAuth";
 
 const CALLBACK = NATIVE_OAUTH_REDIRECT_URL;
@@ -36,6 +54,10 @@ function fakeSupabase() {
     auth: {
       exchangeCodeForSession: vi.fn().mockResolvedValue({ error: null }),
       setSession: vi.fn().mockResolvedValue({ error: null }),
+      signInWithOAuth: vi.fn().mockResolvedValue({
+        data: { url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=x" },
+        error: null,
+      }),
     },
   };
 }
@@ -155,6 +177,133 @@ describe("registerNativeAuthListener", () => {
     const cleanup = registerNativeAuthListener(sb as never);
     await new Promise((r) => setTimeout(r, 0));
     expect(sb.auth.exchangeCodeForSession).toHaveBeenCalledWith("cold-start");
+    cleanup();
+  });
+});
+
+describe("pending-OAuth flag", () => {
+  beforeEach(() => {
+    clearNativeOAuthPending();
+  });
+
+  it("is set by mark, read by isPending, cleared by clear", () => {
+    expect(isNativeOAuthPending()).toBe(false);
+    markNativeOAuthPending();
+    expect(localStorage.getItem(NATIVE_OAUTH_PENDING_KEY)).toContain('"at"');
+    expect(isNativeOAuthPending()).toBe(true);
+    clearNativeOAuthPending();
+    expect(isNativeOAuthPending()).toBe(false);
+  });
+
+  it("treats a stale flag as not pending", () => {
+    localStorage.setItem(
+      NATIVE_OAUTH_PENDING_KEY,
+      JSON.stringify({ at: Date.now() - 60 * 60 * 1000 }),
+    );
+    expect(isNativeOAuthPending()).toBe(false);
+    expect(localStorage.getItem(NATIVE_OAUTH_PENDING_KEY)).toBeNull();
+  });
+});
+
+describe("startNativeGoogleOAuth (v0.2.5 Custom Tab flow)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearNativeOAuthPending();
+    mockBrowserOpen.mockResolvedValue(undefined);
+    mockBrowserClose.mockResolvedValue(undefined);
+  });
+
+  it("asks Supabase for the URL WITHOUT navigating, then opens it in the browser tab", async () => {
+    const sb = fakeSupabase();
+    expect(await startNativeGoogleOAuth(sb as never)).toBeNull();
+    expect(sb.auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: {
+        redirectTo: "com.socialhub.app://auth/callback",
+        skipBrowserRedirect: true,
+      },
+    });
+    expect(mockBrowserOpen).toHaveBeenCalledWith({
+      url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+    });
+    expect(isNativeOAuthPending()).toBe(true);
+  });
+
+  it("surfaces the Supabase error and never opens a tab", async () => {
+    const sb = fakeSupabase();
+    sb.auth.signInWithOAuth.mockResolvedValueOnce({
+      data: { url: null },
+      error: { message: "oauth failed" },
+    });
+    expect(await startNativeGoogleOAuth(sb as never)).toBe("oauth failed");
+    expect(mockBrowserOpen).not.toHaveBeenCalled();
+    expect(isNativeOAuthPending()).toBe(false);
+  });
+
+  it("clears the pending flag when opening the tab fails", async () => {
+    const sb = fakeSupabase();
+    mockBrowserOpen.mockRejectedValueOnce(new Error("no browser"));
+    expect(await startNativeGoogleOAuth(sb as never)).toBe("no browser");
+    expect(isNativeOAuthPending()).toBe(false);
+  });
+});
+
+describe("registerNativeAuthListener — deep-link event + tab close (v0.2.5)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearNativeOAuthPending();
+    mockGetLaunchUrl.mockResolvedValue(undefined);
+    mockAddListener.mockResolvedValue({ remove: vi.fn() });
+    mockBrowserOpen.mockResolvedValue(undefined);
+    mockBrowserClose.mockResolvedValue(undefined);
+  });
+
+  it("accepts MainActivity's socialhub:deep-link window event", async () => {
+    mockIsNativePlatform.mockReturnValue(true);
+    const sb = fakeSupabase();
+    const cleanup = registerNativeAuthListener(sb as never);
+    window.dispatchEvent(
+      new CustomEvent("socialhub:deep-link", {
+        detail: { url: `${CALLBACK}?code=from-custom-event` },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sb.auth.exchangeCodeForSession).toHaveBeenCalledWith("from-custom-event");
+    cleanup();
+  });
+
+  it("clears the pending flag and closes the tab on a successful callback", async () => {
+    mockIsNativePlatform.mockReturnValue(true);
+    const sb = fakeSupabase();
+    markNativeOAuthPending();
+    const cleanup = registerNativeAuthListener(sb as never);
+    window.dispatchEvent(
+      new CustomEvent("socialhub:deep-link", {
+        detail: { url: `${CALLBACK}?code=ok` },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(isNativeOAuthPending()).toBe(false);
+    expect(mockBrowserClose).toHaveBeenCalled();
+    cleanup();
+  });
+
+  it("keeps the pending flag when the callback exchange fails (retry hint stays)", async () => {
+    mockIsNativePlatform.mockReturnValue(true);
+    const sb = fakeSupabase();
+    sb.auth.exchangeCodeForSession.mockResolvedValueOnce({
+      error: { message: "bad code" },
+    });
+    markNativeOAuthPending();
+    const cleanup = registerNativeAuthListener(sb as never);
+    window.dispatchEvent(
+      new CustomEvent("socialhub:deep-link", {
+        detail: { url: `${CALLBACK}?code=bad` },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(isNativeOAuthPending()).toBe(true);
+    expect(mockBrowserClose).not.toHaveBeenCalled();
     cleanup();
   });
 });

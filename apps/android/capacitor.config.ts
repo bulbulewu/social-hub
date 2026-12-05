@@ -8,6 +8,10 @@ const config: CapacitorConfig = {
   appId: 'com.socialhub.app',
   appName: 'Social Hub',
   webDir: '../web/dist',
+  // WebView background matches the light theme page background (#f8fafc),
+  // so any area the WebView shows beyond the app (overscroll, before
+  // first paint) is the theme colour, not the default white.
+  backgroundColor: '#f8fafc',
   android: {
     allowMixedContent: false,
   },

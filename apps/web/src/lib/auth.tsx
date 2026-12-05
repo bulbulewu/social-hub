@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { appMode, isSupabaseConfigured, supabase } from "./supabase";
-import { googleOAuthRedirectTo, registerNativeAuthListener } from "./nativeAuth";
+import {
+  googleOAuthRedirectTo,
+  isNativeApp,
+  registerNativeAuthListener,
+  startNativeGoogleOAuth,
+} from "./nativeAuth";
 import {
   loadDemoMembers,
   loadDemoSession,
@@ -221,8 +226,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     if (!isSupabaseConfigured || !supabase) return "demo";
-    // Native app: redirect back into the app via the custom scheme
-    // (whitelisted in the Supabase dashboard); web: the web origin.
+    // Native app: open the authorize URL in a Chrome Custom Tab via
+    // startNativeGoogleOAuth. The old path let signInWithOAuth navigate
+    // the WebView, which Capacitor handed to the system browser — and the
+    // custom-scheme return leg never made it back to the app.
+    if (isNativeApp()) return startNativeGoogleOAuth(supabase);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: googleOAuthRedirectTo() },

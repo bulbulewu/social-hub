@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useBranding } from "../lib/branding";
+import {
+  clearNativeOAuthPending,
+  isNativeApp,
+  isNativeOAuthPending,
+} from "../lib/nativeAuth";
 import { useSettings } from "../lib/settings";
 import { appMode } from "../lib/supabase";
 
@@ -14,6 +19,24 @@ export function AuthPage() {
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Native app only: a Google sign-in is in flight (Custom Tab open).
+  // The flag is set when the tab opens and cleared when the deep-link
+  // callback succeeds. If the callback never arrives, this hint stays
+  // with a retry — the user is never left on a dead sign-in page.
+  const [oauthPending, setOauthPending] = useState(
+    () => isNativeApp() && isNativeOAuthPending(),
+  );
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const refresh = () => setOauthPending(isNativeOAuthPending());
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,6 +69,7 @@ export function AuthPage() {
     const err = await signInWithGoogle();
     if (err === "demo") setError(strings.auth.googleNeedsSupabase);
     else if (err) setError(err);
+    else if (isNativeApp()) setOauthPending(isNativeOAuthPending());
   };
 
   return (
@@ -130,6 +154,34 @@ export function AuthPage() {
         >
           {strings.auth.signInWithGoogle}
         </button>
+
+        {oauthPending && appMode !== "demo" && (
+          <div
+            role="status"
+            className="mt-3 rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100"
+          >
+            <p>{strings.auth.nativeOAuthPending}</p>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void google()}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                {strings.auth.nativeOAuthRetry}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearNativeOAuthPending();
+                  setOauthPending(false);
+                }}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200"
+              >
+                {strings.auth.nativeOAuthCancel}
+              </button>
+            </div>
+          </div>
+        )}
 
         {appMode === "demo" && (
           <button

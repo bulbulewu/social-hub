@@ -13,6 +13,9 @@ body {
      the inner App div, so without this the area below short pages (e.g.
      Settings in dark mode) showed the browser's default white. */
   background-color: #f8fafc;
+  /* No sideways scrolling, ever: a too-wide header once let the whole
+     page be swiped right, clipping every card on the left edge. */
+  overflow-x: hidden;
   font-family:
     system-ui,
     -apple-system,

@@ -29,7 +29,7 @@ export function TopBar({
         type="button"
         onClick={onMenu}
         aria-label={strings.topbar.menu}
-        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
+        className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
       >
         ☰
       </button>
@@ -46,29 +46,32 @@ export function TopBar({
         </span>
       </div>
 
-      {/* Workspace switcher */}
-      <div className="relative">
+      {/* Workspace switcher — min-w-0 on the container, the button and the
+          name span so a long workspace name truncates with an ellipsis
+          instead of forcing the header (and the whole document) wider
+          than a phone viewport. The badge and chevron never shrink. */}
+      <div className="relative min-w-0">
         <button
           type="button"
           onClick={() => setSwitcherOpen((v) => !v)}
           aria-haspopup="listbox"
           aria-expanded={switcherOpen}
-          className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
+          className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800"
         >
-          <span aria-hidden="true">🏢</span>
-          <span className="max-w-40 truncate">
+          <span aria-hidden="true" className="shrink-0">🏢</span>
+          <span className="min-w-0 max-w-40 truncate">
             {currentWorkspace?.name ?? strings.topbar.workspace}
           </span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
             {mode === "demo" ? strings.common.demo : strings.common.live}
           </span>
-          <span aria-hidden="true">▾</span>
+          <span aria-hidden="true" className="shrink-0">▾</span>
         </button>
         {switcherOpen && (
           <div
             role="listbox"
             aria-label={strings.topbar.switchWorkspace}
-            className="absolute left-0 z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+            className="absolute left-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900"
           >
             {workspaces.map((w) => (
               <button
@@ -104,8 +107,13 @@ export function TopBar({
 
       <div className="flex-1" />
 
-      {/* Language toggle */}
-      <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700" role="group" aria-label={strings.language.label}>
+      {/* Language toggle — hidden on phones (below sm): the header has
+          no room for it at 360px and it was being squeezed to ~2px wide
+          (invisible, with its buttons spilling past the viewport edge).
+          The Settings page's "চেহারা ও ভাষা" card carries the same
+          control, one tap away. shrink-0 so it can never be crushed
+          at sm and up. */}
+      <div className="hidden shrink-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 sm:flex" role="group" aria-label={strings.language.label}>
         {(["bn", "en"] as const).map((l) => (
           <button
             key={l}
@@ -129,7 +137,7 @@ export function TopBar({
         onClick={toggleTheme}
         aria-label={strings.theme.toggle}
         title={theme === "dark" ? strings.theme.light : strings.theme.dark}
-        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+        className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
       >
         {theme === "dark" ? "☀️" : "🌙"}
       </button>
@@ -141,7 +149,7 @@ export function TopBar({
           onClick={() => setBellOpen((v) => !v)}
           aria-label={strings.topbar.notifications}
           aria-expanded={bellOpen}
-          className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          className="relative shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
         >
           🔔
           {newCount > 0 && (
@@ -151,7 +159,7 @@ export function TopBar({
           )}
         </button>
         {bellOpen && (
-          <div className="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          <div className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-4 shadow-lg dark:border-slate-700 dark:bg-slate-900">
             {result?.updateAvailable ? (
               <>
                 <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
