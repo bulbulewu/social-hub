@@ -45,7 +45,7 @@ export interface ApiDeps {
   now?: () => Date;
 }
 
-const VERSION = "0.2.3";
+const VERSION = "0.2.4";
 
 /** Same platform list as the MCP server (tools.ts) — the API mirrors it. */
 const VALID_PLATFORMS = ["facebook", "instagram", "youtube", "tiktok", "x", "linkedin"];

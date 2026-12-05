@@ -1,6 +1,6 @@
 {
   "name": "social-hub",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Social Hub — free-forever social media all-in-one (web, desktop, Android, browser extension). BYOK Gemini.",
   "packageManager": "pnpm@12.23.0",

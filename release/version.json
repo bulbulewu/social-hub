@@ -1,7 +1,31 @@
 {
-  "latest": "0.2.3",
+  "latest": "0.2.4",
   "minSupported": "0.1.0",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/Social.Hub_0.2.4_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/Social.Hub_0.2.4_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/Social.Hub_0.2.4_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/Social.Hub_0.2.4_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.4/social-hub-extension-v0.2.4.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.4 — Google সাইন-ইন এখন অ্যাপে ফিরে আসে",
+      "title_en": "Social Hub v0.2.4 — Google sign-in now returns to the app",
+      "type": "app",
+      "version": "0.2.4",
+      "what_changed_bn": "ফোনের অ্যাপে Google সাইন-ইন করলে ব্রাউজারে আটকে থাকত, অ্যাপে ফেরত আসত না। এখন সাইন-ইন শেষে অ্যাপে ফিরে আসে। সেটিংস পাতার নিচে ডার্ক মোডে সাদা ফাঁকা জায়গা ছিল, তা ঠিক হয়েছে। ল্যান্ডিং পাতায় 'English' লেখা কাটা যেত, তাও ঠিক হয়েছে।",
+      "what_changed_en": "Google sign-in in the phone app used to get stuck in the browser and never return to the app. It now returns to the app after sign-in. The white blank area at the bottom of the Settings page in dark mode is fixed, and the landing page no longer truncates 'English'.",
+      "what_to_do_bn": [
+        "Android অ্যাপটি নতুন সংস্করণে আপডেট করুন — পুরোনো অ্যাপ মুছে ফেলতে হবে না। তারপর অ্যাপের ভেতরে Google সাইন-ইন চেষ্টা করুন।"
+      ],
+      "what_to_do_en": [
+        "Update the Android app to the new version — no need to uninstall the old one. Then try Google sign-in inside the app."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {

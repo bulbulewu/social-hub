@@ -1,6 +1,6 @@
 [package]
 name = "social-hub"
-version = "0.2.3"
+version = "0.2.4"
 description = "Social Hub — social media all-in-one desktop app (Tauri 2, loads apps/web)"
 authors = ["Social Hub"]
 license = "MIT"

@@ -15,7 +15,7 @@ import { checkForUpdates, DEFAULT_UPDATE_URL } from "../../src/lib/update-check"
 import type { CheckedUpdate } from "@social-hub/update-client";
 import "../../src/styles.css";
 
-const APP_VERSION = "0.2.3";
+const APP_VERSION = "0.2.4";
 
 interface LastCheck extends CheckedUpdate {
   url: string;
