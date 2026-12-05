@@ -1,7 +1,31 @@
 {
-  "latest": "0.2.5",
+  "latest": "0.2.6",
   "minSupported": "0.1.0",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/Social.Hub_0.2.6_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/Social.Hub_0.2.6_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/Social.Hub_0.2.6_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/Social.Hub_0.2.6_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.6/social-hub-extension-v0.2.6.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.6 — লগইন পেজে 'পাসওয়ার্ড ভুলে গেছেন?' যোগ হয়েছে",
+      "title_en": "Social Hub v0.2.6 — 'Forgot password?' added to the login page",
+      "type": "app",
+      "version": "0.2.6",
+      "what_changed_bn": "অ্যাপে ইমেইল-পাসওয়ার্ড দিয়ে ঢুকতে গেলে Gmail-এর পাসওয়ার্ড কাজ করত না — কারণ অ্যাপের পাসওয়ার্ড আলাদা — আর সেটা বদলানোর কোনো উপায় ছিল না। এখন লগইন পেজে 'পাসওয়ার্ড ভুলে গেছেন?' লিংক আছে: ইমেইল দিলে রিসেট লিংক যাবে, সেখান থেকে নতুন পাসওয়ার্ড বসানো যাবে। Google দিয়ে অ্যাকাউন্ট খোলা থাকলেও এটা কাজ করে — তখন ইমেইল-পাসওয়ার্ড দিয়েও ঢোকা যাবে।",
+      "what_changed_en": "Signing in with email+password failed with the Gmail password — because the app's password is a separate one — and there was no way to set or reset it. The login page now has a 'Forgot password?' link: enter your email to get a reset link and set a new password. It also works for an account created with Google, which then gains email+password sign-in too.",
+      "what_to_do_bn": [
+        "লগইন পেজের 'পাসওয়ার্ড ভুলে গেছেন?' লিংকে ইমেইল দিন — রিসেট লিংক ইমেইলে যাবে।"
+      ],
+      "what_to_do_en": [
+        "Use the 'Forgot password?' link on the login page — the reset link goes to your email."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {
