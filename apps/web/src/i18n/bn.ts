@@ -1634,7 +1634,7 @@ export const bn = {
     priceNote: "এককালীন — কোনো মাসিক চার্জ নেই।",
     paymentTitle: "কীভাবে কিনবেন",
     paymentNote:
-      "bKash বা Nagad-এ পেমেন্ট করে নিচের ইমেইলে জানান — অ্যাকাউন্ট খুলে দেওয়া হবে।",
+      "বিকাশ বা নগদ-এ পেমেন্ট করে নিচের ইমেইলে জানান — অ্যাকাউন্ট খুলে দেওয়া হবে।",
     contactLabel: "কেনার জন্য ইমেইল করুন",
     contactEmail: "bulbulworka1@gmail.com",
     honestNote:

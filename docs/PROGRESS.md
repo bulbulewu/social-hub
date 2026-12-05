@@ -3030,3 +3030,9 @@ test B1–B9) found 2 fails. Both fixed, verified live in production
   live publish after an overnight expiry would be the end-to-end proof
   that refresh works against the real platforms (mocked tests only
   prove the code path).
+
+## 2026-12-05 — Landing page Bangla letters + API Worker redeploy (v0.2.2)
+- Landing page (bn.ts `landing.paymentNote`): "bKash বা Nagad" → "বিকাশ বা নগদ". English (en.ts) unchanged: "Pay with bKash or Nagad...".
+- Other Latin words in the Bangla landing strings left as-is (reported, not changed): product name "Social Hub", platform names (YouTube, Facebook, ...), "Gemini", "PDF", "BYOK", and the contact email address — all proper names/acronyms, not payment brands.
+- Verification: `npm run typecheck` pass, `npm run build` pass (PWA, 22 precache entries). Web tests: 151/154 passed; the 3 failures in `src/lib/reportSchedules.test.ts` are PRE-EXISTING — they fail identically on the clean tree (verified via `git stash`).
+- API Worker redeploy: /health reported 0.2.0 before redeploy; redeployed with `deploy_workers.py social-hub-api`; /health now reports 0.2.2.
