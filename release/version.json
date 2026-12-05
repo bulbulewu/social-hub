@@ -1,7 +1,35 @@
 {
-  "latest": "0.2.6",
+  "latest": "0.2.7",
   "minSupported": "0.1.0",
   "releases": [
+    {
+      "date": "2026-12-05",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/Social.Hub_0.2.7_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/Social.Hub_0.2.7_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/Social.Hub_0.2.7_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/Social.Hub_0.2.7_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.7/social-hub-extension-v0.2.7.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.7 — ড্যাশবোর্ডে YouTube Growth সেকশন যোগ হয়েছে",
+      "title_en": "Social Hub v0.2.7 — YouTube Growth section added to the dashboard",
+      "type": "app",
+      "version": "0.2.7",
+      "what_changed_bn": "ড্যাশবোর্ডে এখন YouTube Growth সেকশন আছে — প্রতিটি YouTube চ্যানেলের সাবস্ক্রাইবার, মোট ভিউ, ভিডিও সংখ্যা, ১,০০০ সাবস্ক্রাইবার ও ৪,০০০ ঘণ্টা ওয়াচ টাইমের দিকে অগ্রগতি, গত ২৮ দিনের প্রতি-ভিডিও পারফরম্যান্স, আর সাপ্তাহিক রিপোর্ট (কোন ভিডিও থেকে সাবস্ক্রাইবার এলো, কোনটা আটকে গেছে) দেখা যাবে। নতুন ভিডিও এলে Facebook, Instagram, Telegram ও X-এর জন্য প্রোমো পোস্টের ড্রাফট তৈরি হবে — ড্রাফটই থাকবে, আপনার অনুমোদন ছাড়া কিছু প্রকাশ হবে না। যেকোনো চ্যানেল যোগ করা যাবে হ্যান্ডেল, লিংক বা চ্যানেল আইডি দিয়ে; ওয়াচ টাইম দেখতে চ্যানেলের মালিকের Google অ্যাকাউন্ট দিয়ে কানেক্ট করতে হবে।",
+      "what_changed_en": "The dashboard now has a YouTube Growth section — per-channel subscribers, total views, video count, progress to 1,000 subscribers and 4,000 watch hours, per-video performance for the last 28 days, and a weekly in-app report (which video brought subscribers, which one is stuck). When a new video is published, draft promotion posts are created for Facebook, Instagram, Telegram and X — drafts only, nothing publishes without your approval. Add any channel by handle, link or channel ID; watch hours need the channel owner's Google account connected.",
+      "what_to_do_bn": [
+        "ড্যাশবোর্ডের Growth সেকশনে আপনার চ্যানেলগুলো দেখুন — নতুন চ্যানেল যোগ করতে হ্যান্ডেল, লিংক বা চ্যানেল আইডি দিন।",
+        "ওয়াচ টাইম দেখতে: VoiceofDeenDastaan-এর জন্য rafiytauto@gmail.com দিয়ে, মজার ধামাকা-র জন্য vo3bulbul03@gmail.com দিয়ে Settings → YouTube → Connect করুন (নতুন Analytics অনুমতি সহ)।",
+        "Supabase ড্যাশবোর্ডের SQL Editor-এ backend/supabase/migrations/0020_youtube_growth.sql চালান — নইলে Growth সেকশনে সেটআপ-বাকি বার্তা দেখাবে।"
+      ],
+      "what_to_do_en": [
+        "See your channels in the dashboard's Growth section — add a new channel by handle, link or channel ID.",
+        "For watch hours: connect YouTube in Settings with rafiytauto@gmail.com for VoiceofDeenDastaan, or vo3bulbul03@gmail.com for মজার ধামাকা (grants the new Analytics permission).",
+        "Run backend/supabase/migrations/0020_youtube_growth.sql in the Supabase dashboard SQL editor — otherwise the Growth section shows a setup-pending message."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {
