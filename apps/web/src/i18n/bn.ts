@@ -247,6 +247,11 @@ export const bn = {
     scheduledAt: "শিডিউল",
     status: "অবস্থা",
     viewLive: "লাইভ দেখুন",
+    // Meta (Facebook + Instagram) Graph API — Workstream C.
+    metaLive: "{platform}: লাইভ — এই পোস্ট সত্যিই প্রকাশ হবে",
+    metaDemo: "{platform}: ডেমো — শুধু ডেমো, আসল পোস্ট যাবে না",
+    instagramLinkNote:
+      "Instagram ক্যাপশনে লিংকে ক্লিক করা যায় না — YouTube লিংকটি Story-র লিংক স্টিকারে বা bio-তে দিন।",
   },
   postStatus: {
     draft: "খসড়া",
@@ -1400,6 +1405,40 @@ export const bn = {
       woocommerceProductId: "Product ID (ঐচ্ছিক — থাকলে পুরোনো প্রোডাক্ট আপডেট হবে)",
       vimeoPersonalAccessToken: "Personal access token",
       storedNote: "তথ্যটি শুধু Worker-এ যাবে — ব্রাউজারে বা এই ডিভাইসে সংরক্ষণ করা হবে না।",
+    },
+    // Meta (Facebook + Instagram) Graph API — Workstream C. The Worker
+    // reports only booleans (which secrets exist, which tokens are
+    // still valid); no token value is ever shown.
+    meta: {
+      setupTitle: "Meta সেটআপ",
+      setupSubtitle:
+        "Facebook ও Instagram-এ লাইভ পোস্টের জন্য Meta অ্যাপ ও Worker secret-এর অবস্থা। টোকেনের মান কখনো দেখানো হয় না — শুধু আছে কি নেই।",
+      stepApp: "Meta for Developers-এ নিজের অ্যাপ বানান",
+      stepPermissions:
+        "pages_manage_posts ও instagram_business_content_publish অনুমতি চান ও App Review জমা দিন",
+      stepSecrets: "Page-এর লং-লিভড টোকেন, IG User ID ও IG টোকেন Worker secret-এ বসান",
+      done: "হয়েছে",
+      notDone: "হয়নি",
+      checking: "যাচাই করা হচ্ছে…",
+      statusError: "Meta-এর অবস্থা জানা যায়নি — পরে আবার চেষ্টা করুন।",
+      secretAppId: "Meta App ID",
+      secretAppSecret: "Meta App Secret",
+      secretPageId: "Facebook Page ID",
+      secretPageToken: "Page-এর লং-লিভড টোকেন",
+      secretIgUserId: "Instagram User ID",
+      secretIgToken: "Instagram টোকেন",
+      missingSetup: "সেটআপ অসম্পূর্ণ — নেই: {missing}",
+      needsSignin: "প্রথমে Social Hub-এ সাইন ইন করুন।",
+      testPost: "টেস্ট পোস্ট পাঠান",
+      testPostSending: "টেস্ট পোস্ট পাঠানো হচ্ছে…",
+      testPostSuccess: "টেস্ট পোস্ট প্রকাশিত হয়েছে — {externalId}",
+      liveLabel: "লাইভ",
+      demoLabel: "ডেমো",
+      liveOn: "লাইভ — পোস্ট সত্যিই প্রকাশ হবে",
+      liveOff: "ডেমো — শুধু ডেমো, আসল পোস্ট যাবে না",
+      liveNeedsTest: "লাইভ করতে আগে টেস্ট পোস্ট দিয়ে যাচাই করুন।",
+      tokenExpiredPage: "Page টোকেনের মেয়াদ শেষ — নতুন লং-লিভড টোকেন বানান",
+      tokenExpiredIg: "Instagram টোকেনের মেয়াদ শেষ — নতুন টোকেন বানান",
     },
   },
   bulk: {
