@@ -1,0 +1,26 @@
+{
+  "version": "platform-youtube-data-2026-12-08",
+  "date": "2026-12-08",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "youtube",
+  "title_bn": "YouTube Data API revision history পরিবর্তন হয়েছে",
+  "title_en": "YouTube Data API revision history changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: Revision History | YouTube Data API | Google for Developers Skip to main content YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studi (প্রভাবিত ফিচার: YouTube ভিডিও আপলোড, YouTube কোটা)",
+  "what_changed_en": "The official changelog page has new text: Revision History | YouTube Data API | Google for Developers Skip to main content YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studi (Affected features: YouTube video upload, YouTube quota)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "youtube"
+  ],
+  "source_url": "https://developers.google.com/youtube/data/revision_history",
+  "diff_excerpt": "Revision History | YouTube Data API | Google for Developers Skip to main content YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studi",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}
