@@ -4,9 +4,10 @@
 // Two registries:
 //  - createDefaultRegistry() — MockProvider for every platform (tests,
 //    scheduler dry-runs). No real API is ever called.
-//  - createRealRegistry() — the seventeen REAL adapters (Facebook, Instagram,
+//  - createRealRegistry() — the eighteen REAL adapters (Facebook, Instagram,
 //    YouTube, X, LinkedIn, TikTok, Pinterest, Threads, Bluesky, Reddit,
-//    Google Business, Telegram, Tumblr, VK, Mastodon, Vimeo, WooCommerce).
+//    Google Business, Telegram, Tumblr, VK, Mastodon, Vimeo, WooCommerce,
+//    Blogger).
 //    With no credentials they run in
 //    DEMO mode: recorded fixtures only, labelled "ডেমো মোড" in the UI.
 //    Pass credentials (server-side only) to go live per platform.
@@ -31,6 +32,7 @@ import { VkProvider } from "./vk";
 import { MastodonProvider } from "./mastodon";
 import { VimeoProvider } from "./vimeo";
 import { WooCommerceProvider } from "./woocommerce";
+import { BloggerSocialProvider } from "./blogger";
 import type { BaseProviderOptions } from "./base";
 
 export class ProviderRegistry {
@@ -84,7 +86,7 @@ export interface RealRegistryOptions {
   tiktokAudited?: boolean;
 }
 
-/** A registry with the seventeen REAL adapters. Demo mode by default (no
+/** A registry with the eighteen REAL adapters. Demo mode by default (no
  *  credentials): fixtures only, never a live platform call. */
 export function createRealRegistry(
   options: RealRegistryOptions = {},
@@ -114,5 +116,6 @@ export function createRealRegistry(
   registry.register(new MastodonProvider(per.mastodon ?? {}));
   registry.register(new VimeoProvider(per.vimeo ?? {}));
   registry.register(new WooCommerceProvider(per.woocommerce ?? {}));
+  registry.register(new BloggerSocialProvider(per.blogger ?? {}));
   return registry;
 }

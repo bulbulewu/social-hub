@@ -431,6 +431,11 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
                 {strings.composer.instagramLinkNote}
               </p>
             )}
+            {selected.includes("blogger") && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {strings.composer.bloggerTitleHint}
+              </p>
+            )}
           </div>
         )}
 

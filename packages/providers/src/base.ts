@@ -75,8 +75,9 @@ export interface ProviderCredentials {
   /** Telegram only: the target chat — "@channelusername" or a numeric
    *  chat id (private channels are negative, usually starting -100). */
   chatId?: string;
-  /** Tumblr only: the blog posts go to (name, hostname, or UUID).
-   *  When unset, the adapter uses the first blog from /v2/user/info. */
+  /** Tumblr + Blogger only: the blog posts go to (name, hostname, or
+   *  UUID for Tumblr; numeric blog id for Blogger). When unset, the
+   *  adapter uses the first blog found at connect time. */
   blogId?: string;
   /** VK only: the wall posts go to — a community as a negative id
    *  ("-123456") or a person as a positive id ("123456"). When unset,

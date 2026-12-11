@@ -244,6 +244,7 @@ describe("Telegram registry + access", () => {
       "mastodon",
       "vimeo",
       "woocommerce",
+      "blogger",
     ]);
     const p = registry.get("telegram") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

@@ -1,5 +1,5 @@
 // Analytics page (Phase 5, Prompt 5.2; extended Phase 9, Prompt 9.1;
-// Phase 11: keyword monitoring covers all 17 platforms — live on
+// Phase 11: keyword monitoring covers all 18 platforms — live on
 // YouTube, Bluesky, Mastodon, Threads, VK and Vimeo via official
 // search; other platforms stay paused, never scraped).
 //

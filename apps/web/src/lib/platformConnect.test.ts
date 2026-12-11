@@ -32,6 +32,8 @@ const FAKE_ENV: Record<string, string> = {
   VITE_THREADS_CLIENT_ID: "threads-test-id",
   VITE_X_CLIENT_ID: "x-test-id",
   VITE_TIKTOK_CLIENT_KEY: "tiktok-test-id",
+  // Blogger reuses the shared Google OAuth client (the YouTube one).
+  VITE_YOUTUBE_CLIENT_ID: "youtube-test-id",
 };
 
 const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
@@ -43,6 +45,7 @@ const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
   threads: "https://threads.com/oauth/authorize",
   x: "https://x.com/i/oauth2/authorize",
   tiktok: "https://www.tiktok.com/v2/auth/authorize/",
+  blogger: "https://accounts.google.com/o/oauth2/v2/auth",
 };
 
 /** sessionStorage is absent in the node test env — stub a Map-backed one. */
@@ -111,6 +114,25 @@ describe("platformClientId / platformAuthorizeUrl", () => {
 
   it("returns null for tiktok on the sync builder (TikTok needs the async PKCE path)", () => {
     expect(platformAuthorizeUrl("tiktok", "ws_1", FAKE_ENV)).toBeNull();
+  });
+
+  it("blogger: reuses the YouTube client id and asks for the blogger scope with offline access", () => {
+    expect(platformClientId("blogger", FAKE_ENV)).toBe("youtube-test-id");
+    const url = platformAuthorizeUrl("blogger", "ws_1", FAKE_ENV);
+    expect(url).not.toBeNull();
+    const parsed = new URL(url as string);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth",
+    );
+    expect(parsed.searchParams.get("client_id")).toBe("youtube-test-id");
+    expect(parsed.searchParams.get("scope")).toBe(
+      "https://www.googleapis.com/auth/blogger",
+    );
+    expect(parsed.searchParams.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/blogger/callback",
+    );
+    expect(parsed.searchParams.get("access_type")).toBe("offline");
+    expect(parsed.searchParams.get("prompt")).toBe("consent");
   });
 
   it("requests offline access for Google Business (refresh token)", () => {

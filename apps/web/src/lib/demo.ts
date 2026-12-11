@@ -157,6 +157,7 @@ export const DEMO_PLATFORMS = [
   "mastodon",
   "vimeo",
   "woocommerce",
+  "blogger",
 ] as const;
 
 export type DemoPlatform = (typeof DEMO_PLATFORMS)[number];
@@ -179,6 +180,7 @@ export const DEMO_PLATFORM_LABELS: Record<DemoPlatform, string> = {
   mastodon: "Mastodon",
   vimeo: "Vimeo",
   woocommerce: "WooCommerce",
+  blogger: "Blogger",
 };
 
 const SESSION_KEY = "sh_demo_session_v1";

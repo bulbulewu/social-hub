@@ -210,6 +210,7 @@ describe("WooCommerce registry + access", () => {
       "mastodon",
       "vimeo",
       "woocommerce",
+      "blogger",
     ]);
     const p = registry.get("woocommerce") as unknown as { demoMode: boolean };
     expect(p.demoMode).toBe(true);

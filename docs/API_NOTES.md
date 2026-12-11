@@ -297,6 +297,16 @@ this contract.
 - Limits: products have no video field — a post with a video is rejected with a validation error. Description is guarded at 5,000 characters in the Composer. No native scheduling — the Social Hub scheduler publishes at the due time.
 - Sources: official docs https://developer.woocommerce.com/docs/apis/rest-api/v3/products/ (current docs; older reference https://woocommerce.github.io/woocommerce-rest-api-docs/) — fetched 2026-12-02.
 
+## Blogger — Blogger API v3
+
+- **Blog post target:** publishing creates a POST on the user's own Blogger blog. The post's first line is the title (same convention as YouTube), the rest is the content as simple HTML (`<p>` blocks, `<br>` line breaks); attached images are embedded as `<img>` tags. It never posts to a feed.
+- Host: `https://www.googleapis.com/blogger/v3` — the Posts resource (`posts.insert`) and the Blogs resource (`blogs.listByUser`).
+- Endpoints: `GET /users/self/blogs` (connect-time verification + blog discovery — the first blog wins unless a blog id is configured; → `{items: [{id, name, url}]}`), `POST /blogs/{blogId}/posts?isDraft=false` (`{title, content, labels?}` → `{id, url, …}`; `isDraft=false` publishes immediately; `labels` is not used yet).
+- Auth: Google OAuth 2.0, scope `https://www.googleapis.com/auth/blogger` (single scope, no `www.googleapis.com/auth/blogger.readonly` needed for posting). Authorize host `https://accounts.google.com/o/oauth2/v2/auth` with `access_type=offline` + `prompt=consent` so Google returns a refresh token; refresh at `https://oauth2.googleapis.com/token` (`grant_type=refresh_token`, form-encoded, client_id + client_secret). **Reuses the shared Google OAuth client (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)** — no separate Blogger client exists; the redirect URI is `https://social-hub-murex-psi.vercel.app/auth/blogger/callback` and must be added to that OAuth client in Google Cloud Console. Tokens are stored server-side in `platform_oauth_tokens` (migration 0009 — plain-text `provider`, no migration needed).
+- Metrics: Blogger API v3 exposes NO per-post metrics endpoint — `getMetrics()` returns zeros, never invented numbers. Page views are blog-level only.
+- Limits: posts cannot carry video — a post with a video is rejected with a validation error. Text is guarded at 5,000 characters in the Composer (the API documents no per-post text limit). No native scheduling — the Social Hub scheduler publishes at the due time.
+- Sources: official docs https://developers.google.com/blogger/docs/3.0/reference (Posts insert + Blogs listByUser), https://developers.google.com/blogger/docs/3.0/using#auth (OAuth 2.0 + scope) — fetched 2026-12-11.
+
 ## Bulk CSV + RSS (no platform credentials needed)
 
 - CSV columns: `date,time,timezone,platforms,text,media_url` (see `packages/core/src/bulk.ts`; template via `csvTemplate()`). Row-level validation; valid rows import as scheduled posts (UTC).

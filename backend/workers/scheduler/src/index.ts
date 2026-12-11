@@ -11,14 +11,17 @@
 //     providers registered, so it skips every due post and changes
 //     nothing. Real providers land in Phase 3.
 //   YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET — the user's own Google
-//     OAuth client (YouTube publishing): the callback endpoint exchanges
-//     the authorization code, and runOnce registers a real
-//     YouTubeProvider per connected channel (see youtubeOAuth.ts).
+//     OAuth client (YouTube publishing AND Blogger publishing): the
+//     callback endpoint exchanges the authorization code, and runOnce
+//     registers a real YouTubeProvider per connected channel (see
+//     youtubeOAuth.ts) and a real BloggerSocialProvider per connected
+//     Blogger blog (see platformOAuth.ts — the same client, Blogger
+//     API v3 scope, no separate Blogger secrets).
 //   YOUTUBE_API_KEY — the user's own Google Cloud key for the
 //     YouTube Data API: POST /growth/youtube/preview resolves a
 //     handle / channel URL / channel id to public stats (see
 //     growthPreview.ts, v0.2.7 Growth section).
-//   10-platform connect (platformOAuth.ts): TUMBLR_CLIENT_ID /
+//   11-platform connect (platformOAuth.ts): TUMBLR_CLIENT_ID /
 //     TUMBLR_CLIENT_SECRET, PINTEREST_CLIENT_SECRET (+ optional
 //     PINTEREST_CLIENT_ID), VK_CLIENT_SECRET (+ optional VK_CLIENT_ID),
 //     VIMEO_CLIENT_ID / VIMEO_CLIENT_SECRET, GOOGLE_BUSINESS_CLIENT_ID /
