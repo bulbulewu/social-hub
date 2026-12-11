@@ -589,8 +589,11 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         // Migration 0022 adds posts.labels; until it is applied the
         // insert falls back to a row without labels (see
         // insertPostRowWithLabelsFallback) instead of failing.
+        // Capture the narrowed client: TS cannot narrow `supabase`
+        // inside the insert callback below.
+        const db = supabase;
         const { error } = await insertPostRowWithLabelsFallback(
-          async (row) => supabase.from("posts").insert(row),
+          async (row) => db.from("posts").insert(row),
           buildPostInsertRow({
             id,
             workspaceId,

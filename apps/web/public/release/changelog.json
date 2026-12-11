@@ -1,6 +1,32 @@
 {
-  "latest": "0.2.8",
+  "latest": "0.2.9",
   "releases": [
+    {
+      "date": "2026-12-11",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/Social.Hub_0.2.9_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/Social.Hub_0.2.9_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/Social.Hub_0.2.9_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/Social.Hub_0.2.9_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.2.9/social-hub-extension-v0.2.9.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.2.9 — Facebook ও Instagram-এর Meta Graph API সংযোগ (সেটআপ প্রয়োজন)",
+      "title_en": "Social Hub v0.2.9 — Facebook & Instagram via the Meta Graph API (setup required)",
+      "type": "app",
+      "version": "0.2.9",
+      "what_changed_bn": "Meta Graph API দিয়ে Facebook Page-এ আসল পোস্ট আর Instagram-এ আসল প্রকাশের কোড যোগ হয়েছে — Settings-এ নতুন 'Meta setup' প্যানেল, টেস্ট পোস্ট পাঠানোর বাটন আর Live/Demo সুইচ। এখনো Live নয়: Meta অ্যাপের সিক্রেট আর Page টোকেন না দেওয়া পর্যন্ত সবকিছু 'Not done' দেখাবে, আর Facebook/Instagram ডেমো হিসেবেই থাকবে। আরও: migration 0022 না চালালেও অ্যাপ ভাঙে না — পোস্ট বানানো, সময়সূচি আর প্রকাশ আগের মতোই চলবে।",
+      "what_changed_en": "Code for real Facebook Page posting and Instagram publishing via the Meta Graph API — a new 'Meta setup' panel in Settings, a test-post button, and a Live/Demo switch. Not live yet: until the Meta app secrets and Page token are supplied, everything shows 'Not done' and Facebook/Instagram stay demo. Also: the app does not break when migration 0022 has not been applied — creating, scheduling and publishing posts works as before.",
+      "what_to_do_bn": [
+        "Meta অ্যাপের সিক্রেট আর Page টোকেন দিতে Settings → Meta setup দেখুন — সেটআপ শেষ না হওয়া পর্যন্ত Facebook/Instagram ডেমো হিসেবেই থাকবে।",
+        "migration 0022 চালাতে Supabase SQL Editor ব্যবহার করুন — অ্যাপ থামাতে হবে না।"
+      ],
+      "what_to_do_en": [
+        "See Settings → Meta setup to supply the Meta app secrets and Page token — Facebook/Instagram stay demo until setup is complete.",
+        "Apply migration 0022 in the Supabase SQL Editor — no app restart needed."
+      ]
+    },
     {
       "date": "2026-12-05",
       "download": {
