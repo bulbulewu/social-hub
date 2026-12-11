@@ -9,14 +9,16 @@
 //      (subs, total views, video count, title, thumbnail) + the
 //      uploads playlist (latest 20) + videos.list (per-video lifetime
 //      views, publishedAt, thumbnail, title).
-//   2. When the channel has a linked owner token
-//      (tracked row's social_account_id -> youtube_oauth_tokens):
+//   2. When a snapshot is due AND the channel has a linked owner
+//      token (tracked row's social_account_id -> youtube_oauth_tokens):
 //      refresh it through YouTubeProvider (YOUTUBE_CLIENT_ID /
 //      YOUTUBE_CLIENT_SECRET Worker secrets) and ask the Analytics
 //      API for watch hours (12m) + per-video 28d views/subs gained.
 //      Nulls mean "not granted yet" — NEVER zero. A failed refresh
 //      records analytics as null and continues; the channel is NOT
-//      marked disconnected.
+//      marked disconnected. Analytics is skipped entirely on nights
+//      when no snapshot is due: its results are only stored in the
+//      snapshot, so fetching them would waste subrequests.
 //   3. Weekly snapshot: insert a youtube_growth_snapshots row when
 //      the channel has no snapshot in the last 6 days (else skip
 //      snapshotting, but still do the new-video check).
@@ -24,9 +26,25 @@
 //      draft post each (status 'draft', scheduled_at null — never
 //      auto-published), plus one post_targets row per ACTIVE
 //      social_account in the workspace whose provider is facebook,
-//      instagram, telegram or x. The video is marked seen even when
-//      draft creation fails part-way, and a video already seen never
-//      drafts twice.
+//      instagram, telegram or x. At most MAX_PROMO_DRAFTS_PER_RUN
+//      drafts per channel per run — the rest stay unseen and are
+//      retried on later nights. The video is marked seen only when
+//      its draft was actually attempted; a video whose draft failed
+//      is still marked seen (so it is not retried forever), but a
+//      video never attempted is NOT marked seen.
+//
+// Subrequest budget (Cloudflare free plan: 50 subrequests per Worker
+// invocation — every Data API / Supabase / Google call in this job
+// is one). Dec 6–11 2026 proved what happens without a budget: the
+// job burned ~31 subrequests on Data API + token refresh + Analytics
+// (11 per channel, all 403s while the Analytics API was disabled in
+// the Google Cloud project) and then 2 per unseen video, hit the
+// limit mid-run, and every night created ~9 orphan promo drafts for
+// Voice of Deen Dastaan while its snapshot insert and markSeen never
+// executed (59 drafts, 0 snapshots, 0 seen rows). The job therefore
+// tracks an estimated subrequest count and defers work it cannot
+// afford (deferred channels retry the next night); a snapshot insert
+// failure now records its cause instead of a bare string.
 //
 // Graceful degradation: the 0020 tables missing (migration not
 // applied yet) or a missing YOUTUBE_API_KEY skips the whole growth
@@ -68,6 +86,32 @@ export const SNAPSHOT_MAX_AGE_DAYS = 6;
 
 /** Latest videos kept in the snapshot's videos jsonb. */
 export const SNAPSHOT_MAX_VIDEOS = 20;
+
+/** Promo drafts created per channel per run at most. A backlog (a
+ *  channel never processed before has all its videos unseen) must
+ *  not blow the subrequest budget: the rest stay unseen and are
+ *  drafted on later nights. */
+export const MAX_PROMO_DRAFTS_PER_RUN = 5;
+
+/** Subrequest budget for one growth run. Cloudflare's free plan
+ *  allows 50 subrequests per Worker invocation; every Data API,
+ *  Supabase REST and Google call in this job is one subrequest.
+ *  The budget keeps a 2-call margin under that limit. */
+export const SUBREQUEST_BUDGET = 48;
+
+/** Calls reserved at the end of a channel's work for its tail
+ *  (markSeen + snapshot insert/update). Drafts and Analytics stop
+ *  before the reserve is touched, so the snapshot is never lost to
+ *  an exhausted budget. */
+export const SUBREQUEST_RESERVE = 3;
+
+/** Subrequests one channel needs at minimum (Data API channels +
+ *  playlist + videos, seen list, latest snapshot). */
+const MIN_SUBREQUESTS_PER_CHANNEL = 5;
+
+/** Subrequests the Analytics block needs at most (owner token read
+ *  + refresh + watch hours + one query per video, max 10). */
+const MAX_ANALYTICS_SUBREQUESTS = 13;
 
 export interface GrowthVideo {
   videoId: string;
@@ -148,6 +192,11 @@ export interface GrowthChannelDetail {
   videosSeen: number;
   analytics: boolean;
   error?: string;
+  /** Set when the channel was skipped, not failed: duplicate tracked
+   *  row, or deferred because the subrequest budget is used up.
+   *  Skipped channels are NOT counted in report.failed and are
+   *  retried on the next run. */
+  skipped?: string;
 }
 
 export interface GrowthReport {
@@ -428,6 +477,19 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
   }
   report.channels = channels.length;
 
+  // Estimated subrequests spent so far in this run
+  // (listTrackedChannels = 1). Every Data API / Supabase / Google
+  // call below charges its known cost before it runs; the guards
+  // keep the total under SUBREQUEST_BUDGET so a later channel never
+  // loses its snapshot to Cloudflare's 50-subrequest limit. The
+  // count is an estimate — a failing call may spend fewer calls than
+  // charged — which only makes the guard more conservative.
+  let usedSubrequests = 1;
+  const charge = (n: number): void => {
+    usedSubrequests += n;
+  };
+  const seenChannelIds = new Set<string>();
+
   for (const channel of channels) {
     const detail: GrowthChannelDetail = {
       channelId: channel.channelId,
@@ -436,7 +498,26 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
       videosSeen: 0,
       analytics: false,
     };
+    // Dedupe: the same channel tracked twice (e.g. once per workspace
+    // — the scheduler's auto-link created such a row) is processed
+    // once per run. Processing it twice would double the subrequest
+    // cost and create duplicate promo drafts and snapshots.
+    if (seenChannelIds.has(channel.channelId)) {
+      detail.skipped = "duplicate tracked row — this channel was already processed in this run";
+      report.details.push(detail);
+      continue;
+    }
+    seenChannelIds.add(channel.channelId);
+    // Budget: defer the whole channel when even its minimum cost
+    // (Data API + seen list + latest snapshot) plus the tail reserve
+    // no longer fits. Deferred, not failed — it retries next night.
+    if (usedSubrequests + MIN_SUBREQUESTS_PER_CHANNEL + SUBREQUEST_RESERVE > SUBREQUEST_BUDGET) {
+      detail.skipped = "deferred — subrequest budget for this run is used up; retries next night";
+      report.details.push(detail);
+      continue;
+    }
     try {
+      charge(3);
       const fetched = await fetchChannelVideos(fetchImpl, apiKey, channel.channelId);
       if (!fetched) {
         detail.error = "channel not found via the YouTube Data API";
@@ -446,38 +527,79 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
       }
       const videos = fetched.videos;
 
-      // Analytics (owner token only): refresh, then watch hours +
-      // per-video 28d stats for the latest 10 videos. Nulls stay
-      // null — never zero — and a failed refresh just skips this.
+      // Seen videos (every run, not just snapshot runs).
+      let seen: Set<string>;
+      charge(1);
+      try {
+        seen = await deps.store.listSeenVideoIds(channel.id);
+      } catch (err) {
+        console.error(`growth: could not list seen videos for ${channel.channelId}:`, err instanceof Error ? err.message : err);
+        seen = new Set();
+      }
+
+      // Snapshot due? Read early: Analytics results are only stored
+      // in the snapshot, so on nights when no snapshot is due the
+      // whole Analytics block (up to 13 subrequests) is skipped.
+      charge(1);
+      const today = todayKey(now);
+      let latest: LatestSnapshot | null = null;
+      try {
+        latest = await deps.store.getLatestSnapshot(channel.id);
+      } catch (err) {
+        console.error(`growth: could not read latest snapshot for ${channel.channelId}:`, err instanceof Error ? err.message : err);
+      }
+      const snapshotDue =
+        !latest || daysBetween(latest.snapshotDate, today) > SNAPSHOT_MAX_AGE_DAYS;
+
+      // Analytics (owner token only, snapshot-due nights only):
+      // refresh, then watch hours + per-video 28d stats for the
+      // latest 10 videos. Nulls stay null — never zero — and a failed
+      // refresh just skips this. The per-video loop is skipped when
+      // watch hours come back null: the same API, token and project
+      // answer the per-video queries, so they would fail the same way
+      // (e.g. the Analytics API disabled in the Google Cloud project
+      // answers 403 on every call) — skipping saves 10 subrequests.
       let watchHours12m: number | null = null;
       let subsGained28d: number | null = null;
-      if (channel.socialAccountId && deps.clientId && deps.clientSecret) {
+      if (
+        snapshotDue &&
+        channel.socialAccountId &&
+        deps.clientId &&
+        deps.clientSecret &&
+        usedSubrequests + MAX_ANALYTICS_SUBREQUESTS + SUBREQUEST_RESERVE <= SUBREQUEST_BUDGET
+      ) {
         let refreshToken: string | null = null;
+        charge(1);
         try {
           refreshToken = await deps.store.getOwnerRefreshToken(channel.socialAccountId);
         } catch (err) {
           console.error(`growth: could not read owner token for ${channel.channelId}:`, err instanceof Error ? err.message : err);
         }
         if (refreshToken) {
+          charge(1);
           const accessToken = await refreshAccessToken(refreshToken);
           if (accessToken) {
             const analytics = analyticsFor(accessToken);
+            charge(1);
             watchHours12m = await analytics.getWatchHours12m(accessToken);
-            const stats = await analytics.getVideoStats28d(
-              accessToken,
-              videos.slice(0, YT_ANALYTICS_MAX_VIDEOS_PER_CALL).map((v) => v.videoId),
-            );
-            if (stats.size > 0) {
-              detail.analytics = true;
-              let totalSubs = 0;
-              for (const video of videos) {
-                const s = stats.get(video.videoId);
-                if (!s) continue;
-                video.views28d = s.views28d;
-                video.subsGained28d = s.subsGained28d;
-                totalSubs += s.subsGained28d;
+            if (watchHours12m !== null) {
+              const videoIds = videos
+                .slice(0, YT_ANALYTICS_MAX_VIDEOS_PER_CALL)
+                .map((v) => v.videoId);
+              charge(videoIds.length);
+              const stats = await analytics.getVideoStats28d(accessToken, videoIds);
+              if (stats.size > 0) {
+                detail.analytics = true;
+                let totalSubs = 0;
+                for (const video of videos) {
+                  const s = stats.get(video.videoId);
+                  if (!s) continue;
+                  video.views28d = s.views28d;
+                  video.subsGained28d = s.subsGained28d;
+                  totalSubs += s.subsGained28d;
+                }
+                subsGained28d = totalSubs;
               }
-              subsGained28d = totalSubs;
             }
           }
         }
@@ -497,20 +619,20 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
       const stuckVideoIds = computeStuckVideoIds(videos, now);
 
       // New-video detection (every run, not just snapshot runs).
-      let seen: Set<string>;
-      try {
-        seen = await deps.store.listSeenVideoIds(channel.id);
-      } catch (err) {
-        console.error(`growth: could not list seen videos for ${channel.channelId}:`, err instanceof Error ? err.message : err);
-        seen = new Set();
-      }
+      // Only the first MAX_PROMO_DRAFTS_PER_RUN unseen videos are
+      // drafted this run; the rest stay unseen for later nights.
       const unseen = videos.filter((v) => !seen.has(v.videoId));
+      const toDraft = unseen.slice(0, MAX_PROMO_DRAFTS_PER_RUN);
       const promoDrafts: PromoDraft[] = [];
-      if (unseen.length > 0) {
+      // Videos whose draft was actually attempted this run (success
+      // or failure) — only these are marked seen below.
+      const attemptedVideoIds: string[] = [];
+      if (toDraft.length > 0) {
         // Workspace owner id (posts.created_by) + active target
         // accounts, resolved once per channel.
         let createdBy: string | null = null;
         let targetAccounts: { id: string; provider: string }[] = [];
+        charge(2);
         try {
           createdBy = await deps.store.getWorkspaceOwnerId(channel.workspaceId);
           targetAccounts = await deps.store.listActiveAccounts(channel.workspaceId);
@@ -520,7 +642,16 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
         const promoAccounts = targetAccounts.filter((a) =>
           (PROMO_TARGET_PROVIDERS as readonly string[]).includes(a.provider),
         );
-        for (const video of unseen) {
+        for (const video of toDraft) {
+          // Budget: stop drafting before the tail reserve is touched,
+          // so markSeen + the snapshot write below always fit. The
+          // remaining videos stay unseen for the next run.
+          if (!dryRun && usedSubrequests + 2 + SUBREQUEST_RESERVE > SUBREQUEST_BUDGET) {
+            console.error(
+              `growth: subrequest budget reached for ${channel.channelId} — ${toDraft.length - attemptedVideoIds.length} video(s) left undrafted for the next run`,
+            );
+            break;
+          }
           try {
             if (dryRun || !createdBy) {
               if (!dryRun && !createdBy) {
@@ -528,6 +659,10 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
               }
               continue;
             }
+            // Attempted from here on: mark seen below even when the
+            // draft insert fails, so it is not retried forever.
+            attemptedVideoIds.push(video.videoId);
+            charge(2);
             const postId = await deps.store.createDraftPost({
               workspaceId: channel.workspaceId,
               createdBy,
@@ -562,14 +697,15 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
             console.error(`growth: promo draft failed for ${video.videoId}:`, err instanceof Error ? err.message : err);
           }
         }
-        // Mark seen even when draft creation failed part-way.
+        // Mark seen ONLY the videos whose draft was attempted.
+        // Videos never attempted (over the per-run cap, or past the
+        // budget) stay unseen and are drafted on a later night —
+        // marking them seen would silently drop them forever.
         detail.videosSeen = unseen.length;
-        if (!dryRun) {
+        if (!dryRun && attemptedVideoIds.length > 0) {
+          charge(1);
           try {
-            await deps.store.markSeen(
-              channel.id,
-              unseen.map((v) => v.videoId),
-            );
+            await deps.store.markSeen(channel.id, attemptedVideoIds);
           } catch (err) {
             console.error(`growth: could not mark videos seen for ${channel.channelId}:`, err instanceof Error ? err.message : err);
           }
@@ -582,18 +718,11 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
         continue;
       }
 
-      // Weekly snapshot: insert when no snapshot in the last 6 days.
-      const today = todayKey(now);
-      let latest: LatestSnapshot | null = null;
-      try {
-        latest = await deps.store.getLatestSnapshot(channel.id);
-      } catch (err) {
-        console.error(`growth: could not read latest snapshot for ${channel.channelId}:`, err instanceof Error ? err.message : err);
-      }
-      const snapshotDue =
-        !latest || daysBetween(latest.snapshotDate, today) > SNAPSHOT_MAX_AGE_DAYS;
+      // Weekly snapshot: insert when no snapshot in the last 6 days
+      // (snapshotDue was read before the Analytics block above).
       if (snapshotDue) {
         try {
+          charge(1);
           await deps.store.insertSnapshot({
             trackedChannelId: channel.id,
             snapshotDate: today,
@@ -610,8 +739,12 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
           detail.snapshotWritten = true;
           report.snapshots += 1;
         } catch (err) {
-          console.error(`growth: snapshot insert failed for ${channel.channelId}:`, err instanceof Error ? err.message : err);
-          detail.error = "snapshot insert failed";
+          // Record the cause, not just "snapshot insert failed": a
+          // failed fetch (e.g. the subrequest limit) looks identical
+          // to a failed DB insert without it.
+          const cause = err instanceof Error ? err.message : "unknown error";
+          console.error(`growth: snapshot insert failed for ${channel.channelId}:`, cause);
+          detail.error = `snapshot insert failed: ${cause}`;
           report.failed += 1;
         }
       } else if (promoDrafts.length > 0 && latest) {
@@ -624,6 +757,7 @@ export async function runGrowthJob(deps: GrowthJobDeps): Promise<GrowthReport> {
           else merged.push(draft);
         }
         try {
+          charge(1);
           await deps.store.updateSnapshotPromoDrafts(latest.id, merged);
         } catch (err) {
           console.error(`growth: promo_drafts update failed for ${channel.channelId}:`, err instanceof Error ? err.message : err);
