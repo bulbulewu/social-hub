@@ -189,20 +189,35 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
   }
 
   async markPublished(targetId: string, externalId: string, publishedAt: string, url?: string): Promise<void> {
-    await this.rest(`post_targets?id=eq.${targetId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        status: "published",
-        locked_at: null,
-        attempt_id: null,
-        external_id: externalId,
-        published_at: publishedAt,
-        error: null,
-        // The public permalink, when the provider returned one
-        // (migration 0022: post_targets.external_url).
-        ...(url ? { external_url: url } : {}),
-      }),
-    });
+    const base = {
+      status: "published",
+      locked_at: null,
+      attempt_id: null,
+      external_id: externalId,
+      published_at: publishedAt,
+      error: null,
+    };
+    const patch = async (withUrl: boolean): Promise<void> => {
+      await this.rest(`post_targets?id=eq.${targetId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...base,
+          // The public permalink, when the provider returned one
+          // (migration 0022: post_targets.external_url).
+          ...(withUrl && url ? { external_url: url } : {}),
+        }),
+      });
+    };
+    try {
+      await patch(true);
+    } catch (err) {
+      // Fail soft when migration 0022 has not been applied yet (no
+      // external_url column): a successful publish must still be
+      // recorded — retry once without the permalink. A real failure
+      // (auth, network, RLS) fails the retry too and still throws.
+      if (!url) throw err;
+      await patch(false);
+    }
   }
 
   async markFailed(targetId: string, error: string): Promise<void> {

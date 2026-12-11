@@ -116,6 +116,7 @@ export function loadTimezoneFor(
     if (scoped) return scoped;
   }
   return DEFAULT_TIMEZONE;
+}
 
 /** Labels stamped on every post created after the Meta workstream
  *  (migration 0022: posts.labels text[] NOT NULL DEFAULT '{}').
@@ -153,6 +154,42 @@ export function buildPostInsertRow(input: {
     created_by: input.createdBy,
     labels: [...NEW_POST_LABELS],
   };
+}
+
+export interface PostInsertError {
+  code?: string;
+  message?: string;
+}
+
+/** PostgREST "column does not exist" (PGRST204): "Could not find the
+ *  'labels' column of 'posts' in the schema cache". The message names
+ *  the column; the code alone does not, so both must agree. */
+export function isMissingColumnError(
+  error: PostInsertError | null | undefined,
+  column: string,
+): boolean {
+  if (!error?.message) return false;
+  return (
+    error.message.includes(`'${column}'`) &&
+    (error.message.includes("Could not find") || error.code === "PGRST204")
+  );
+}
+
+/** Insert a new `posts` row, tolerating a live DB that has NOT applied
+ *  migration 0022 yet (no `labels` column): if PostgREST rejects the
+ *  insert for the missing `labels` column, retry ONCE without it, so
+ *  post creation keeps working until 0022 is applied. Any other error
+ *  (RLS, NOT NULL, network) is returned as-is, never retried. Pure
+ *  except for the injected insert — unit-testable. */
+export async function insertPostRowWithLabelsFallback(
+  insert: (row: Record<string, unknown>) => Promise<{ error: PostInsertError | null }>,
+  row: Record<string, unknown>,
+): Promise<{ error: PostInsertError | null }> {
+  const first = await insert(row);
+  if (!first.error) return first;
+  if (!isMissingColumnError(first.error, "labels")) return first;
+  const { labels: _dropped, ...withoutLabels } = row;
+  return insert(withoutLabels);
 }
 
 /** Phase 11: demo-mode bulk-operation storage (live mode uses the bulk_operations table). */
@@ -549,7 +586,11 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         targets,
       };
       if (appMode === "live" && supabase) {
-        const { error } = await supabase.from("posts").insert(
+        // Migration 0022 adds posts.labels; until it is applied the
+        // insert falls back to a row without labels (see
+        // insertPostRowWithLabelsFallback) instead of failing.
+        const { error } = await insertPostRowWithLabelsFallback(
+          async (row) => supabase.from("posts").insert(row),
           buildPostInsertRow({
             id,
             workspaceId,

@@ -242,10 +242,19 @@ export class SupabaseMetaStore implements MetaStore {
     workspaceId: string,
     platform: MetaPlatform,
   ): Promise<MetaLiveStatusRow | null> {
-    const rows = await this.rest<LiveStatusDbRow[]>(
-      `platform_live_status?select=live_verified,live_enabled,verified_at,test_post_id` +
-        `&workspace_id=eq.${encodeURIComponent(workspaceId)}&platform=eq.${platform}`,
-    );
+    // Fail soft when migration 0022 has not been applied yet: the
+    // platform_live_status table does not exist, so the REST call
+    // fails — that means "nothing verified", not a status-endpoint
+    // error. /meta/status must still return its readiness booleans.
+    let rows: LiveStatusDbRow[];
+    try {
+      rows = await this.rest<LiveStatusDbRow[]>(
+        `platform_live_status?select=live_verified,live_enabled,verified_at,test_post_id` +
+          `&workspace_id=eq.${encodeURIComponent(workspaceId)}&platform=eq.${platform}`,
+      );
+    } catch {
+      return null;
+    }
     const row = rows[0];
     if (!row) return null;
     return {

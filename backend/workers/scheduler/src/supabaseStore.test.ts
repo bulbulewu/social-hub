@@ -278,3 +278,90 @@ describe("SupabaseStore.listPausedWorkspaceIds (Phase 11 kill switch)", () => {
     await expect(store.listPausedWorkspaceIds()).resolves.toEqual([]);
   });
 });
+
+describe("SupabaseStore.markPublished without migration 0022", () => {
+  type Call = { method: string; url: string; body: string };
+  /** PATCH to post_targets fails with 400 while the body carries
+   *  external_url (PostgREST: column does not exist pre-0022) and
+   *  succeeds without it. */
+  function stubMissingExternalUrl() {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? "GET",
+          url,
+          body: typeof init?.body === "string" ? init.body : "",
+        });
+        const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Record<
+          string,
+          unknown
+        >;
+        if ("external_url" in body) {
+          return jsonResponse(400, { message: "Could not find the 'external_url' column" });
+        }
+        return jsonResponse(200, [{}]);
+      },
+    );
+    return calls;
+  }
+
+  it("writes external_url when the column exists", async () => {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? "GET",
+          url,
+          body: typeof init?.body === "string" ? init.body : "",
+        });
+        return jsonResponse(200, [{}]);
+      },
+    );
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await store.markPublished("target_1", "ext_1", "2026-12-05T10:00:00.000Z", "https://fb.example/1");
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toMatchObject({
+      status: "published",
+      external_id: "ext_1",
+      external_url: "https://fb.example/1",
+    });
+  });
+
+  it("retries once without external_url when the column is missing, and still marks published", async () => {
+    const calls = stubMissingExternalUrl();
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await store.markPublished("target_1", "ext_1", "2026-12-05T10:00:00.000Z", "https://fb.example/1");
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toHaveProperty("external_url");
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toMatchObject({
+      status: "published",
+      external_id: "ext_1",
+    });
+    expect(JSON.parse(calls[1]?.body ?? "{}")).not.toHaveProperty("external_url");
+  });
+
+  it("still throws on a real failure (retry without the url fails too)", async () => {
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      async (url: string, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? "GET",
+          url,
+          body: typeof init?.body === "string" ? init.body : "",
+        });
+        return jsonResponse(400, { message: "permission denied" });
+      },
+    );
+    const store = new SupabaseStore(SUPABASE_URL, "service-key");
+    await expect(
+      store.markPublished("target_1", "ext_1", "2026-12-05T10:00:00.000Z", "https://fb.example/1"),
+    ).rejects.toThrow("Supabase REST 400");
+    // First attempt (with url) + one retry (without url), then the error surfaces.
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1]?.body ?? "{}")).not.toHaveProperty("external_url");
+  });
+});

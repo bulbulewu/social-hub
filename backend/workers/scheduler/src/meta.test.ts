@@ -21,6 +21,7 @@ import {
   handleMetaTestPost,
   metaReadiness,
   registerMetaPlatform,
+  SupabaseMetaStore,
   META_TEST_ICON_URL,
   type MetaDeps,
   type MetaEnv,
@@ -221,7 +222,7 @@ function stubFetch(options: StubOptions = {}) {
 }
 
 function deps(
-  store: InMemoryMetaStore,
+  store: MetaStore,
   fetchImpl: ReturnType<typeof stubFetch>["fetchImpl"],
   extra: Partial<MetaDeps> = {},
 ): MetaDeps {
@@ -403,6 +404,48 @@ describe("getMetaStatus", () => {
     const { fetchImpl: fetchImpl2 } = stubFetch({ members: [] });
     const nonMember = await getMetaStatus(FULL_ENV, AUTH, deps(store, fetchImpl2));
     expect(nonMember.status).toBe(403);
+  });
+});
+
+describe("getMetaStatus without migration 0022 (platform_live_status missing)", () => {
+  /** The real SupabaseMetaStore over a fetch that 404s the live-status
+   *  table (PostgREST PGRST205, "relation does not exist") — the state
+   *  of a live DB before migration 0022 is applied. */
+  function tableMissingStore() {
+    const { fetchImpl } = stubFetch();
+    const fetchWithMissingTable = async (input: string, init?: RequestInit) => {
+      if (input.includes("/rest/v1/platform_live_status")) {
+        return jsonResponse(404, { message: "relation does not exist" });
+      }
+      return fetchImpl(input, init);
+    };
+    return {
+      store: new SupabaseMetaStore(
+        { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: "service-key" },
+        fetchWithMissingTable,
+      ),
+      fetchImpl,
+    };
+  }
+
+  it("getLiveStatus returns null instead of throwing", async () => {
+    const { store } = tableMissingStore();
+    expect(await store.getLiveStatus(WS, "facebook")).toBeNull();
+    expect(await store.getLiveStatus(WS, "instagram")).toBeNull();
+  });
+
+  it("getMetaStatus still returns 200 with readiness booleans, liveVerified false", async () => {
+    const { store, fetchImpl } = tableMissingStore();
+    const result = await getMetaStatus(FULL_ENV, AUTH, deps(store, fetchImpl));
+    expect(result.status).toBe(200);
+    const body = result.body as unknown as {
+      meta: Record<string, boolean>;
+      facebook: Record<string, boolean>;
+      instagram: Record<string, boolean>;
+    };
+    expect(body.meta.appId).toBe(true);
+    expect(body.facebook).toEqual({ ready: true, liveVerified: false, liveEnabled: true });
+    expect(body.instagram).toEqual({ ready: true, liveVerified: false, liveEnabled: true });
   });
 });
 
