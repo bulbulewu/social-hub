@@ -271,6 +271,11 @@ export const en: Strings = {
     scheduledAt: "Scheduled",
     status: "Status",
     viewLive: "View live",
+    // Meta (Facebook + Instagram) Graph API — Workstream C.
+    metaLive: "{platform}: Live — this post will really publish",
+    metaDemo: "{platform}: Demo — demo only, nothing is really posted",
+    instagramLinkNote:
+      "Links are not clickable in Instagram captions — put the YouTube link in the Story link sticker or in bio.",
   },
   postStatus: {
     draft: "Draft",
@@ -1427,6 +1432,40 @@ export const en: Strings = {
       woocommerceProductId: "Product ID (optional — updates an existing product when set)",
       vimeoPersonalAccessToken: "Personal access token",
       storedNote: "It goes only to the Worker — it is never saved in the browser or on this device.",
+    },
+    // Meta (Facebook + Instagram) Graph API — Workstream C. The Worker
+    // reports only booleans (which secrets exist, which tokens are
+    // still valid); no token value is ever shown.
+    meta: {
+      setupTitle: "Meta setup",
+      setupSubtitle:
+        "Status of the Meta app and Worker secrets for live Facebook and Instagram posting. Token values are never shown — only whether each item exists.",
+      stepApp: "Create your own app in Meta for Developers",
+      stepPermissions:
+        "Request pages_manage_posts and instagram_business_content_publish and submit App Review",
+      stepSecrets: "Put the Page long-lived token, IG user id and IG token in Worker secrets",
+      done: "Done",
+      notDone: "Not done",
+      checking: "Checking…",
+      statusError: "Could not read the Meta status — try again later.",
+      secretAppId: "Meta App ID",
+      secretAppSecret: "Meta App Secret",
+      secretPageId: "Facebook Page ID",
+      secretPageToken: "Page long-lived token",
+      secretIgUserId: "Instagram user ID",
+      secretIgToken: "Instagram token",
+      missingSetup: "Setup incomplete — missing: {missing}",
+      needsSignin: "Sign in to Social Hub first.",
+      testPost: "Send test post",
+      testPostSending: "Sending test post…",
+      testPostSuccess: "Test post published — {externalId}",
+      liveLabel: "Live",
+      demoLabel: "Demo",
+      liveOn: "Live — posts will really publish",
+      liveOff: "Demo — demo only, nothing is really posted",
+      liveNeedsTest: "Verify with a test post before going live.",
+      tokenExpiredPage: "Page token expired — generate a new long-lived token",
+      tokenExpiredIg: "Instagram token expired — generate a new token",
     },
   },
   bulk: {

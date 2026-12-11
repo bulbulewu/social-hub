@@ -104,6 +104,14 @@ function instagramRules(): FixtureRule[] {
       () => cannedResponse(200, { id: demoId("instagram", "container_1"), status_code: "FINISHED" }),
     ),
     rule(
+      (u, m) => m === "GET" && u.includes("fields=permalink"),
+      () =>
+        cannedResponse(200, {
+          id: demoId("instagram", "media_1"),
+          permalink: `https://www.instagram.com/p/${demoId("instagram", "media_1")}/`,
+        }),
+    ),
+    rule(
       (u, m) => m === "GET" && u.includes("/content_publishing_limit"),
       () => cannedResponse(200, { data: [{ quota_usage: 1, config: { quota_total: 50 } }] }),
     ),

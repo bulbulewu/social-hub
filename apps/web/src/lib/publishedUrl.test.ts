@@ -27,4 +27,26 @@ describe("publishedUrlForTarget", () => {
     expect(publishedUrlForTarget("youtube", undefined)).toBeNull();
     expect(publishedUrlForTarget("youtube", "")).toBeNull();
   });
+
+  it("builds a Facebook URL from the post id", () => {
+    expect(publishedUrlForTarget("facebook", "123456789012345")).toBe(
+      "https://www.facebook.com/123456789012345",
+    );
+  });
+
+  it("returns null for a Facebook target with no external id", () => {
+    expect(publishedUrlForTarget("facebook", null)).toBeNull();
+  });
+
+  it("uses the stored external_url for Instagram, never a fabricated permalink", () => {
+    expect(
+      publishedUrlForTarget("instagram", "18000000000000001", "https://www.instagram.com/p/ABC123/"),
+    ).toBe("https://www.instagram.com/p/ABC123/");
+  });
+
+  it("returns null for Instagram with no stored external_url, even with a media id", () => {
+    expect(publishedUrlForTarget("instagram", "18000000000000001")).toBeNull();
+    expect(publishedUrlForTarget("instagram", "18000000000000001", null)).toBeNull();
+    expect(publishedUrlForTarget("instagram", null, null)).toBeNull();
+  });
 });

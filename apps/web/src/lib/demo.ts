@@ -81,6 +81,13 @@ export interface PostTarget {
    */
   externalId?: string | null;
   /**
+   * Scheduler-stored public link for the published item, e.g. the
+   * Instagram permalink (post_targets.external_url, migration 0022).
+   * The UI links out from it (see ./publishedUrl); it is never
+   * fabricated from the media id.
+   */
+  externalUrl?: string | null;
+  /**
    * Scheduler claim (post_targets.locked_at, migration 0002): set
    * while the Worker is publishing this target. Phase 11 bulk ops
    * refuse to touch a post with a fresh lock. Null = not locked.

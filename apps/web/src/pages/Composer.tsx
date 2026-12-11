@@ -15,6 +15,7 @@ import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWa
 import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
 import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
 import { buildScheduleConfirmSummary, resolveScheduleAction } from "../lib/scheduleConfirm";
+import { metaEffectiveLive, useMetaStatus, type MetaPlatform } from "../lib/metaStatus";
 import { publishedUrlForTarget } from "../lib/publishedUrl";
 import { EmptyState, Modal } from "../components/ui";
 import { BulkBar } from "../components/BulkBar";
@@ -73,7 +74,11 @@ function wrapSelection(
 
 export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void }) {
   const { strings, lang } = useSettings();
-  const { mode } = useAuth();
+  const { mode, currentWorkspace } = useAuth();
+  // Meta (Facebook + Instagram) live state for the per-platform
+  // Live/Demo note below. In demo mode the status stays null, so Meta
+  // platforms always show Demo here until the Worker secrets exist.
+  const { status: metaStatus } = useMetaStatus(currentWorkspace?.id ?? null);
   const {
     posts,
     approvalRequired,
@@ -398,6 +403,36 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
             ))}
           </div>
         </fieldset>
+
+        {selected.some((p) => p === "facebook" || p === "instagram") && (
+          <div className="mt-3 space-y-1">
+            {selected
+              .filter((p): p is MetaPlatform => p === "facebook" || p === "instagram")
+              .map((p) => {
+                const live = metaEffectiveLive(p, metaStatus);
+                return (
+                  <p
+                    key={p}
+                    className={
+                      live
+                        ? "text-xs font-medium text-green-700 dark:text-green-300"
+                        : "text-xs text-amber-700 dark:text-amber-300"
+                    }
+                  >
+                    {(live ? strings.composer.metaLive : strings.composer.metaDemo).replace(
+                      "{platform}",
+                      DEMO_PLATFORM_LABELS[p],
+                    )}
+                  </p>
+                );
+              })}
+            {selected.includes("instagram") && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {strings.composer.instagramLinkNote}
+              </p>
+            )}
+          </div>
+        )}
 
         {selected.includes("youtube") && (
           <div className="mt-4">
@@ -819,13 +854,13 @@ function PostRow({
         </p>
       )}
       {post.targets.some(
-        (t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId),
+        (t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId, t.externalUrl),
       ) && (
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {post.targets
-            .filter((t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId))
+            .filter((t) => t.status === "published" && publishedUrlForTarget(t.platform, t.externalId, t.externalUrl))
             .map((t) => {
-              const url = publishedUrlForTarget(t.platform, t.externalId) as string;
+              const url = publishedUrlForTarget(t.platform, t.externalId, t.externalUrl) as string;
               return (
                 <a
                   key={t.id}

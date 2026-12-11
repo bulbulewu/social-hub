@@ -188,7 +188,7 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
     return rows.length === 1;
   }
 
-  async markPublished(targetId: string, externalId: string, publishedAt: string): Promise<void> {
+  async markPublished(targetId: string, externalId: string, publishedAt: string, url?: string): Promise<void> {
     await this.rest(`post_targets?id=eq.${targetId}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -198,6 +198,9 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
         external_id: externalId,
         published_at: publishedAt,
         error: null,
+        // The public permalink, when the provider returned one
+        // (migration 0022: post_targets.external_url).
+        ...(url ? { external_url: url } : {}),
       }),
     });
   }
