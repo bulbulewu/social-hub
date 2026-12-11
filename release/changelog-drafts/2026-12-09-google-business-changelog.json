@@ -1,0 +1,26 @@
+{
+  "version": "platform-google-business-changelog-2026-12-09",
+  "date": "2026-12-09",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "google_business",
+  "title_bn": "Google Business Profile APIs change log পরিবর্তন হয়েছে",
+  "title_en": "Google Business Profile APIs change log changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: 変更履歴 | Google Business Profile APIs | Google for Developers メイン コンテンツにスキップ Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국 (প্রভাবিত ফিচার: Google Business পোস্ট)",
+  "what_changed_en": "The official changelog page has new text: 変更履歴 | Google Business Profile APIs | Google for Developers メイン コンテンツにスキップ Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국 (Affected features: Google Business posting)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "google_business"
+  ],
+  "source_url": "https://developers.google.com/my-business/content/change-log",
+  "diff_excerpt": "変更履歴 | Google Business Profile APIs | Google for Developers メイン コンテンツにスキップ Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}

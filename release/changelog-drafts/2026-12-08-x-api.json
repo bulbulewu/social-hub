@@ -1,0 +1,26 @@
+{
+  "version": "platform-x-api-2026-12-08",
+  "date": "2026-12-08",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "x",
+  "title_bn": "X API changelog পরিবর্তন হয়েছে",
+  "title_en": "X API changelog changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: X API changelog and release notes - X Documentation Index Fetch the complete documentation index at: /llms.txt Use this file to discover all available pages before exploring further. Skip to main content X home page X API Search... ⌘ K Support Developer Console X home page Search or ask... Navigatio (প্রভাবিত ফিচার: X পোস্ট)",
+  "what_changed_en": "The official changelog page has new text: X API changelog and release notes - X Documentation Index Fetch the complete documentation index at: /llms.txt Use this file to discover all available pages before exploring further. Skip to main content X home page X API Search... ⌘ K Support Developer Console X home page Search or ask... Navigatio (Affected features: X posting)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "x"
+  ],
+  "source_url": "https://docs.x.com/changelog",
+  "diff_excerpt": "X API changelog and release notes - X Documentation Index Fetch the complete documentation index at: /llms.txt Use this file to discover all available pages before exploring further. Skip to main content X home page X API Search... ⌘ K Support Developer Console X home page Search or ask... Navigatio",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}

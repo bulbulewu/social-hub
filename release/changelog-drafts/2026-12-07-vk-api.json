@@ -1,0 +1,26 @@
+{
+  "version": "platform-vk-api-2026-12-07",
+  "date": "2026-12-07",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "vk",
+  "title_bn": "VK API docs পরিবর্তন হয়েছে",
+  "title_en": "VK API docs changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: VK для разработчиков You need to enable JavaScript to run this app. 12 декабря встречаемся на VK Apps&Games Dev Night — ежегодном событии для разработчиков игр и мини-приложений! Обсудим итоги года, главные обновления платформ и практические кейсы Зарегистрироваться EN Используйте технологии VK для  (প্রভাবিত ফিচার: VK পোস্ট, VK মেট্রিক্স, VK লিসনিং)",
+  "what_changed_en": "The official changelog page has new text: VK для разработчиков You need to enable JavaScript to run this app. 12 декабря встречаемся на VK Apps&Games Dev Night — ежегодном событии для разработчиков игр и мини-приложений! Обсудим итоги года, главные обновления платформ и практические кейсы Зарегистрироваться EN Используйте технологии VK для  (Affected features: VK posting, VK metrics, VK listening)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "vk"
+  ],
+  "source_url": "https://dev.vk.com/",
+  "diff_excerpt": "VK для разработчиков You need to enable JavaScript to run this app. 12 декабря встречаемся на VK Apps&Games Dev Night — ежегодном событии для разработчиков игр и мини-приложений! Обсудим итоги года, главные обновления платформ и практические кейсы Зарегистрироваться EN Используйте технологии VK для ",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}

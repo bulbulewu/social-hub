@@ -1,0 +1,26 @@
+{
+  "version": "platform-reddit-api-docs-2026-12-08",
+  "date": "2026-12-08",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "reddit",
+  "title_bn": "Reddit API docs (watch-only — no Data API calls, adapter stays demo-only) পরিবর্তন হয়েছে",
+  "title_en": "Reddit API docs (watch-only — no Data API calls, adapter stays demo-only) changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: reddit.com: api documentation jump to content my subreddits edit subscriptions popular - all - users | AskReddit - pics - funny - movies - gaming - worldnews - news - todayilearned - nottheonion - explainlikeimfive - mildlyinteresting - DIY - videos - OldSchoolCool - TwoXChromosomes - tifu - Music - (প্রভাবিত ফিচার: Reddit পোস্ট (ডেমো-শুধু, বন্ধ))",
+  "what_changed_en": "The official changelog page has new text: reddit.com: api documentation jump to content my subreddits edit subscriptions popular - all - users | AskReddit - pics - funny - movies - gaming - worldnews - news - todayilearned - nottheonion - explainlikeimfive - mildlyinteresting - DIY - videos - OldSchoolCool - TwoXChromosomes - tifu - Music - (Affected features: Reddit posting (demo-only, unavailable))",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "reddit"
+  ],
+  "source_url": "https://www.reddit.com/dev/api/",
+  "diff_excerpt": "reddit.com: api documentation jump to content my subreddits edit subscriptions popular - all - users | AskReddit - pics - funny - movies - gaming - worldnews - news - todayilearned - nottheonion - explainlikeimfive - mildlyinteresting - DIY - videos - OldSchoolCool - TwoXChromosomes - tifu - Music -",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}
