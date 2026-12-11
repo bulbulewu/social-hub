@@ -2,82 +2,82 @@
   "sources": {},
   "meta-graph": {
     "hash": "a6f2dd9f865dc89a3d9e96107b29dda6739a45ad0e605af6553ebedfef8afcac",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Changelog | Meta for Developers Development Changelog Updated : Oct 29, 2026 Copy for LLM View as Markdown The latest Graph API version is: v27.0 The Graph API and Marketing API changelogs document versioned and out-of-cycle changes, respective to the API. Related Changelogs Instagram Platform Changelog Marketing API Changelog Messenger Platform Changelog (includes Instagram Messaging) WhatsApp Business Platform Changelog Versioned Changes Versioned changes are changes introduced with the releas"
   },
   "youtube-data": {
-    "hash": "575017a2945bdb8f69209630eb938f2a6700ef1d96e4f278958ca879dd8ee40b",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
-    "excerpt": "ประวัติการแก้ไข | YouTube Data API | Google for Developers ข้ามไปที่เนื้อหาหลัก YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studio ลงชื่อเข้าใช้ Data API Google ใช้เทคโนโลยี AI เพื่อแปลเนื้อหาเป็นภาษาที่คุณต้องการ การแปลโดย AI อาจมีข้อผิดพลาด หน้าแรก ผลิตภัณฑ์ YouTube Data API ข้อมูลอ้างอิง ประวัติการแก้ไข จัดทุกอย่างให้เป็นระเบ"
+    "hash": "b646aaf712f09549966b364669238cbac84098d678f3a1550cdfd8459f220d47",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
+    "excerpt": "Historial de revisión | YouTube Data API | Google for Developers Ir al contenido principal YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studio Acceder Data API Google utiliza tecnología de IA para traducir contenido a tu idioma preferido. Las traducciones realizadas con IA pueden contener errores. Página principal Productos YouTu"
   },
   "tiktok-dev": {
-    "hash": "f19a900cf39b3affc6ebf0b3a0caf043637037249ecbcc1e380aac46067ded1a",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
-    "excerpt": "Changelog | TikTok for Developers Developer Docs Introduction / Changelog EN Search ⌘ K Last updated November 30, 2026 August 25, 2026 August 19, 2026 June 4, 2026 May 21, 2026 February 26, 2026 January 20, 2026 December 23, 2025 October 18, 2025 May 16, 2025 April 26, 2025 April 17, 2025 February 28, 2025 December 9, 2024 November 4, 2024 October 22, 2024 October 8, 2024 September 9, 2024 July 23, 2024 July 09, 2024 June 24, 2024 February 07, 2024 January 17, 2024 November 28, 2023 November 3, "
+    "hash": "889f19c59670517368b045e222ef82372647721c4295b45f17b10f5624bda66a",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
+    "excerpt": "Changelog | TikTok for Developers Developer Docs Introduction / Changelog EN Search ⌘ K Last updated December 11, 2026 November 19, 2026 August 25, 2026 August 19, 2026 June 4, 2026 May 21, 2026 February 26, 2026 January 20, 2026 December 23, 2025 October 18, 2025 May 16, 2025 April 26, 2025 April 17, 2025 February 28, 2025 December 9, 2024 November 4, 2024 October 22, 2024 October 8, 2024 September 9, 2024 July 23, 2024 July 09, 2024 June 24, 2024 February 07, 2024 January 17, 2024 November 28,"
   },
   "x-api": {
-    "hash": "86538c88fc566e9251a4050495b56f64d492ac445dd842e2e1deaa8b200ebbc9",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "hash": "48c31c74af11959e0843ad23f05d1a808488f09e42df376e35abbdcd393f2a50",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "X API changelog and release notes - X Documentation Index Fetch the complete documentation index at: /llms.txt Use this file to discover all available pages before exploring further. Skip to main content X home page X API Search... ⌘ K Support Developer Console X home page Search or ask... Navigation Changelog X API changelog and release notes Changelog X API changelog and release notes Copy page Copy page Release notes and version history for the X API v2, Enterprise APIs, Ads API, SDKs, stream"
   },
   "linkedin-marketing": {
     "hash": "7887e51f0cf4c42587f417311d4807f1b044b3dd39003f53fe8028794a9789bd",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Recent Marketing API Changes - LinkedIn | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support. Download Microsoft Edge More info about Internet Explorer and Microsoft Edge Table of contents Exit editor mode Ask Learn Ask Learn Reading mode Table of contents Read in English Add Add to Plans Edit Copy Markdown Print Note Access to this "
   },
   "pinterest-api": {
     "hash": "8cef56aeb1473f26638b9814777934ed9a269ef61fe5b35b323a32392cc6ef67",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Releases · pinterest/api-description · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · pinterest/api-description v5.32.0 v5.32.0 Latest La"
   },
   "threads-changelog": {
     "hash": "0d03433b8746931375dcc9bd8c22bd35aa75ced80e37fdf418e1d3938e29a2b1",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Threads Changelog | Meta for Developers Threads Changelog Updated: Dec 9, 2026 Get notified Changelog (71) Search Changelog Dec 9, 2026 Updated the link_attachment parameter of text posts. A link to a Threads post now publishes your post as a quote of that post, as in the Threads app. If you also send quote_post_id , the quoted post is the one in quote_post_id and the link is ignored. If the linked post doesn’t exist or you can’t quote it, creating the media container fails with the same error a"
   },
   "bluesky-atproto": {
-    "hash": "3a572d9542b6d161146e13b85c66ad763567b32d41c395ddd77484cd02786f02",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
-    "excerpt": "Releases · bluesky-social/atproto · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · bluesky-social/atproto @atproto/dev-env@0.8.6 @atproto"
+    "hash": "b440e53c98fe95b6f7a2a30fb5bde6a859fd05f4cf75adf2b04dad6f86267895",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
+    "excerpt": "Releases · bluesky-social/atproto · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · bluesky-social/atproto @atproto/xrpc@0.9.0 @atproto/xr"
   },
   "reddit-api-docs": {
-    "hash": "11657de8043dde795caeba8a1a365d04efc08404af7b05eb56e96bfc2d599362",
-    "checkedAt": "2026-12-09T19:56:32.418Z",
+    "hash": "50d729e2cf00925913ce6471131b58842ce47f92360fd5c4c9bcdbd8c8d7c000",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "reddit.com: api documentation jump to content my subreddits edit subscriptions popular - all - users | AskReddit - pics - funny - movies - gaming - worldnews - news - todayilearned - nottheonion - explainlikeimfive - mildlyinteresting - DIY - videos - OldSchoolCool - TwoXChromosomes - tifu - Music - books - LifeProTips - dataisbeautiful - aww - science - space - Showerthoughts - askscience - Jokes - Art - IAmA - Futurology - sports - UpliftingNews - food - nosleep - creepy - history - gifs - Int"
   },
   "google-business-changelog": {
     "hash": "5659a37a93abbeef080ed58fccb364ae7e1a8e15439c58bb607e2c540b2da8c3",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Change Log | Google Business Profile APIs | Google for Developers Skip to main content Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 Sign in Latest Business Profile API updates The new Business Profile Reviews API is available in the alpha channel ( v1alpha ). Alpha features can still change; see API versions for what"
   },
   "telegram-bot-api": {
     "hash": "968c60fb762378cb7b049393395ab5e324d5c4926819215b6fdfea4d9e27bb56",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Bot API changelog Follow on X Home FAQ Apps API Protocol Schema Machine-readable version of this page: /bots/api-changelog.md. Bot API changelog The Bot API is an HTTP-based interface created for developers keen on building bots for Telegram. To learn how to create and set up a bot, please consult our Introduction to Bots » You will find all changes to our Bot API on this page. Recent changes Subscribe to @BotNews to be the first to know about the latest updates and join the discussion in @BotTa"
   },
   "tumblr-api": {
     "hash": "99a69fffee55208024de68059907606bb6e939ea95a0fd5c6709ebd3ce46dc70",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "API | Tumblr Log in Sign up Tumblr API Welcome to the Tumblr API! There isn't anything we enjoy more than seeing talented designers and engineers using Tumblr to invent whole new forms of creative expression. We've put a tremendous amount of care into making this API functional and flexible enough for any projects you throw at it. Drop a line in the GitHub Issues if you have ideas for what could be better, or want to discuss all the amazing things you're going to build with it. Follow our Engine"
   },
   "vk-api": {
-    "hash": "50057db1458f2d5591d8b3c21e3d594545fb4886bb539d9292bd19aacdc64726",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
-    "excerpt": "VK для разработчиков You need to enable JavaScript to run this app. 12 декабря встречаемся на VK Apps&Games Dev Night — ежегодном событии для разработчиков игр и мини-приложений! Обсудим итоги года, главные обновления платформ и практические кейсы Зарегистрироваться EN Используйте технологии VK для своих проектов Получите доступ к многомиллионной аудитории социальных сетей и медиасервисов Подробнее Продукты VK Open Source технологии VK Games Публикуйте игры, которые увидят 80 миллионов пользоват"
+    "hash": "852f88608384b80a14ac133afe5a9a05957dd8db942df1db5d982929b7fc9838",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
+    "excerpt": "VK для разработчиков You need to enable JavaScript to run this app. EN Используйте технологии VK для своих проектов Получите доступ к многомиллионной аудитории социальных сетей и медиасервисов Подробнее Продукты VK Open Source технологии VK Games Публикуйте игры, которые увидят 80 миллионов пользователей. Для вас — готовый SDK, все виды монетизации и поддержка VK Testers VK Донат Маркет ВКонтакте Мини-приложения Создавайте сервисы для решения любых задач с помощью кросс‑платформенных приложений "
   },
   "mastodon-releases": {
-    "hash": "d030d9aec295bd31febadc7a21fb99df59ead3d697d31ce681d24d57a9530eab",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "hash": "4dff86e50053520fa92630baab5fefc2c58ce77aa0689da35bac3e62d7dd826f",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Releases · mastodon/mastodon · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · mastodon/mastodon v5.0.1 v5.0.1 Latest Latest Compare Choos"
   },
   "vimeo-changelog": {
     "hash": "a7a93fd1930a610f099b5919c711898d9fc5cd84b70a6312fc5bc62c411b78c9",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "Vimeo"
   },
   "woocommerce-rest-api": {
     "hash": "42fcd9ba987f67a84a65c03935511956357d3292c57638a35f309aac2a4ec1b4",
-    "checkedAt": "2026-12-10T21:56:45.083Z",
+    "checkedAt": "2026-12-11T22:50:49.669Z",
     "excerpt": "WooCommerce REST API | WooCommerce developer docs Skip to main content On this page Copy markdown Copies the current page content as markdown format to your clipboard WooCommerce REST API WooCommerce (WC) 2.6+ is fully integrated with the WordPress REST API. This allows WC data to be created, read, updated, and deleted using requests in JSON format and using WordPress REST API Authentication methods and standard HTTP verbs which are understood by most HTTP clients. The current WP REST API integr"
   }
 }
