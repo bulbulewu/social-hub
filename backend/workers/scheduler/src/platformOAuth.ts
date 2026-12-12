@@ -8,7 +8,7 @@
 // built for it.
 //
 // Flow (OAuth platforms — tumblr, pinterest, vk, vimeo,
-// google_business, threads, x, tiktok):
+// google_business, threads, x, tiktok, blogger):
 //  1. The web app opens the platform's authorize URL (provider
 //     beginOAuth) with redirect_uri =
 //     https://social-hub-murex-psi.vercel.app/auth/<platform>/callback
@@ -88,6 +88,12 @@
 //             GET-only — POSTing there returns 404, fixed 2026-12-04)
 //             (TikTok Login Kit + Content Posting API; access
 //             tokens last 24h, refresh rotates both tokens)
+//   Blogger     token POST https://oauth2.googleapis.com/token (form)
+//             blogs GET https://www.googleapis.com/blogger/v3/users/self/blogs
+//             (Blogger API v3, developers.google.com/blogger/docs/3.0/;
+//             reuses the shared Google OAuth client — YOUTUBE_CLIENT_ID /
+//             YOUTUBE_CLIENT_SECRET — with scope
+//             https://www.googleapis.com/auth/blogger)
 //   Telegram  profile GET https://api.telegram.org/bot<token>/getMe
 //             (core.telegram.org/bots/api, Bot API 10.5)
 //   Bluesky   session POST https://bsky.social/xrpc/com.atproto.server.createSession
@@ -110,6 +116,7 @@
 // request body (field `clientId`); the secret itself is Worker-only.
 import {
   BlueskyProvider,
+  BloggerSocialProvider,
   GoogleBusinessProvider,
   MastodonProvider,
   PinterestProvider,
@@ -145,6 +152,7 @@ export const OAUTH_PLATFORMS = [
   "threads",
   "x",
   "tiktok",
+  "blogger",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -174,6 +182,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "woocommerce",
   "x",
   "tiktok",
+  "blogger",
 ];
 export type ConnectPlatformId = (typeof CONNECT_PLATFORMS)[number];
 
@@ -188,6 +197,12 @@ export function isVerifyPlatform(p: string): p is TokenPlatformId {
 export interface PlatformOAuthEnv {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  /** Shared Google OAuth client (YouTube + Blogger): the client id is
+   *  public (VITE_YOUTUBE_CLIENT_ID in the web app); the secret is
+   *  Worker-only. Blogger reuses this client — no separate
+   *  BLOGGER_CLIENT_ID/SECRET exists. */
+  YOUTUBE_CLIENT_ID?: string;
+  YOUTUBE_CLIENT_SECRET?: string;
   TUMBLR_CLIENT_ID?: string;
   TUMBLR_CLIENT_SECRET?: string;
   PINTEREST_CLIENT_ID?: string;
@@ -519,6 +534,14 @@ function requireOAuthSecrets(
       if (!env.TIKTOK_CLIENT_SECRET) throw missing("TIKTOK_CLIENT_SECRET");
       return { clientId, clientSecret: env.TIKTOK_CLIENT_SECRET };
     }
+    case "blogger":
+      // Blogger reuses the shared Google OAuth client (the same one
+      // YouTube uses): the client id is public
+      // (VITE_YOUTUBE_CLIENT_ID in the web app), the secret is
+      // Worker-only. No separate BLOGGER_* secrets exist.
+      if (!env.YOUTUBE_CLIENT_ID) throw missing("YOUTUBE_CLIENT_ID");
+      if (!env.YOUTUBE_CLIENT_SECRET) throw missing("YOUTUBE_CLIENT_SECRET");
+      return { clientId: env.YOUTUBE_CLIENT_ID, clientSecret: env.YOUTUBE_CLIENT_SECRET };
   }
 }
 
@@ -952,6 +975,76 @@ async function exchangeThreads(
   };
 }
 
+const BLOGGER_USER_BLOGS_URL =
+  "https://www.googleapis.com/blogger/v3/users/self/blogs";
+
+/** Blogger: same Google token endpoint as Google Business, then
+ *  verify the user has a blog (first blog wins — the adapter posts
+ *  there unless a blog id is configured). The Blogger API v3 scope
+ *  is https://www.googleapis.com/auth/blogger (see
+ *  packages/providers/src/blogger.ts). */
+async function exchangeBlogger(
+  clientId: string,
+  clientSecret: string,
+  code: string,
+  redirectUri: string,
+  fetchImpl: FetchFn,
+): Promise<StoredConnection> {
+  const form = new URLSearchParams({
+    code,
+    client_id: clientId,
+    client_secret: clientSecret,
+    redirect_uri: redirectUri,
+    grant_type: "authorization_code",
+  });
+  const res = await fetchImpl(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+  const tokens = await readTokenResponse(res, "blogger", "the authorization code was refused");
+  if (!tokens.access_token) {
+    throw new CallbackError(502, "blogger: the token exchange returned no access token");
+  }
+  if (!tokens.refresh_token) {
+    // The adapter requests access_type=offline + prompt=consent, so a
+    // refresh token must come back; without one the connection dies
+    // after an hour.
+    throw new CallbackError(
+      400,
+      "blogger: no refresh token was granted — reconnect and accept the consent screen",
+    );
+  }
+  const auth = { Authorization: `Bearer ${tokens.access_token}` };
+  const blogsRes = await fetchImpl(BLOGGER_USER_BLOGS_URL, { headers: auth });
+  if (!blogsRes.ok) {
+    throw new CallbackError(
+      502,
+      `could not verify the Blogger account (Blogger API returned ${blogsRes.status})`,
+      "account_verify_failed",
+    );
+  }
+  const blogs = (await blogsRes.json()) as {
+    items?: { id?: string; name?: string; url?: string }[];
+  };
+  const blog = blogs.items?.[0];
+  if (!blog?.id) {
+    throw new CallbackError(
+      400,
+      "no Blogger blog found on this Google account — create a blog on Blogger first, then connect again",
+      "no_blogger_blog",
+    );
+  }
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: expiresAtFrom(tokens.expires_in),
+    accountExternalId: blog.id,
+    accountName: blog.name ?? blog.id,
+    extra: { blogId: blog.id },
+  };
+}
+
 async function exchangeOAuthCode(
   platform: OAuthPlatformId,
   clientId: string,
@@ -978,6 +1071,8 @@ async function exchangeOAuthCode(
       return exchangeX(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
     case "tiktok":
       return exchangeTikTok(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
+    case "blogger":
+      return exchangeBlogger(clientId, clientSecret, code, redirectUri, fetchImpl);
   }
 }
 
@@ -1737,6 +1832,19 @@ function buildProvider(
           clientId: env.TIKTOK_CLIENT_KEY,
           clientSecret: env.TIKTOK_CLIENT_SECRET,
           expiresAt: token.expiresAt ?? undefined,
+        },
+      });
+    case "blogger":
+      return new BloggerSocialProvider({
+        ...live,
+        blogId: extraString(extra, "blogId"),
+        credentials: {
+          accessToken: token.accessToken ?? undefined,
+          refreshToken: token.refreshToken ?? undefined,
+          clientId: env.YOUTUBE_CLIENT_ID,
+          clientSecret: env.YOUTUBE_CLIENT_SECRET,
+          expiresAt: token.expiresAt ?? undefined,
+          blogId: extraString(extra, "blogId"),
         },
       });
   }

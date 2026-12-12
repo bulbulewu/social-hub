@@ -1,14 +1,16 @@
 // Web-side connect helpers for the 11 Phase 10 platforms + X +
-// TikTok (Telegram, Bluesky, Tumblr, Pinterest, Mastodon, VK,
-// Vimeo, Google Business, Threads, WooCommerce, X, TikTok). Mirrors
-// lib/youtubeConnect.ts.
+// TikTok + Blogger (Telegram, Bluesky, Tumblr, Pinterest, Mastodon,
+// VK, Vimeo, Google Business, Threads, WooCommerce, X, TikTok,
+// Blogger). Mirrors lib/youtubeConnect.ts.
 //
 // Two connect shapes exist, exactly like the adapters:
 // - OAuth platforms (tumblr, pinterest, vk, vimeo, google_business,
-//   threads, x, tiktok): the client ID is PUBLIC — it appears in the
-//   authorize URL — so it ships as a VITE_ env var. The client
+//   threads, x, tiktok, blogger): the client ID is PUBLIC — it appears
+//   in the authorize URL — so it ships as a VITE_ env var. The client
 //   SECRET never leaves the scheduler Worker; the authorization
 //   code is exchanged there and the token is stored server-side only.
+//   Blogger reuses the shared Google OAuth client (VITE_YOUTUBE_
+//   CLIENT_ID) — no separate Blogger client id exists.
 // - Token platforms (telegram, bluesky, mastodon, woocommerce, and
 //   vimeo via a personal access token): the user types the credential
 //   in Settings; it is POSTed straight to the Worker over HTTPS and
@@ -26,6 +28,7 @@
 // Data API requests on 31 Oct 2026, so no new app can get a key and
 // no connect flow is built for it.
 import {
+  BloggerSocialProvider,
   GoogleBusinessProvider,
   PinterestProvider,
   ThreadsProvider,
@@ -53,6 +56,7 @@ export const OAUTH_PLATFORMS = [
   "threads",
   "x",
   "tiktok",
+  "blogger",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -82,11 +86,14 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "woocommerce",
   "x",
   "tiktok",
+  "blogger",
 ];
 
 /** Public client-id env var per OAuth platform (VITE_ = public, safe
  *  to ship; the matching Worker secret keeps the plain name, e.g.
- *  TUMBLR_CLIENT_SECRET — never a VITE_ var). */
+ *  TUMBLR_CLIENT_SECRET — never a VITE_ var). Blogger reuses the
+ *  shared Google OAuth client (VITE_YOUTUBE_CLIENT_ID) — no separate
+ *  Blogger client id exists. */
 export const OAUTH_CLIENT_ID_ENV: Record<OAuthPlatformId, string> = {
   tumblr: "VITE_TUMBLR_CLIENT_ID",
   pinterest: "VITE_PINTEREST_CLIENT_ID",
@@ -96,6 +103,7 @@ export const OAUTH_CLIENT_ID_ENV: Record<OAuthPlatformId, string> = {
   threads: "VITE_THREADS_CLIENT_ID",
   x: "VITE_X_CLIENT_ID",
   tiktok: "VITE_TIKTOK_CLIENT_KEY",
+  blogger: "VITE_YOUTUBE_CLIENT_ID",
 };
 
 /** Redirect URI the platform sends the user back to after consent. */
@@ -147,6 +155,10 @@ function oauthProviderFor(
       return new XProvider({ credentials: { clientId }, demoMode: false });
     case "tiktok":
       return new TikTokProvider({ credentials: { clientId }, demoMode: false });
+    case "blogger":
+      // Blogger reuses the shared Google OAuth client — the client id
+      // here is the YouTube client id (VITE_YOUTUBE_CLIENT_ID).
+      return new BloggerSocialProvider({ credentials: { clientId }, demoMode: false });
   }
 }
 

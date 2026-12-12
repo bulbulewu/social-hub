@@ -86,7 +86,7 @@ describe("metricsToCsv", () => {
 });
 
 describe("listening", () => {
-  it("covers all 17 platforms: 6 official endpoints, 10 not_available, Reddit never", () => {
+  it("covers all 18 platforms: 6 official endpoints, 11 not_available, Reddit never", () => {
     // Official endpoints (researched against each platform's docs).
     for (const p of ["youtube", "bluesky", "mastodon", "threads", "vk", "vimeo"] as const) {
       const a = listeningAvailability(p);
@@ -101,7 +101,7 @@ describe("listening", () => {
     expect(listeningAvailability("vk").endpoint).toContain("newsfeed.search");
     expect(listeningAvailability("vimeo").endpoint).toContain("/videos");
     // No free official keyword search — saved but paused, never scraped.
-    for (const p of ["facebook", "instagram", "x", "tiktok", "linkedin", "pinterest", "google_business", "telegram", "tumblr", "woocommerce"] as const) {
+    for (const p of ["facebook", "instagram", "x", "tiktok", "linkedin", "pinterest", "google_business", "telegram", "tumblr", "woocommerce", "blogger"] as const) {
       const a = listeningAvailability(p);
       expect(a.available).toBe(false);
       expect(a.source).toBe("not_available");

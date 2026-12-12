@@ -22,7 +22,8 @@ export type PlatformId =
   | "vk"
   | "mastodon"
   | "vimeo"
-  | "woocommerce";
+  | "woocommerce"
+  | "blogger";
 
 export const PLATFORM_IDS: PlatformId[] = [
   "facebook",
@@ -42,6 +43,7 @@ export const PLATFORM_IDS: PlatformId[] = [
   "mastodon",
   "vimeo",
   "woocommerce",
+  "blogger",
 ];
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
@@ -62,6 +64,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
   mastodon: "Mastodon",
   vimeo: "Vimeo",
   woocommerce: "WooCommerce",
+  blogger: "Blogger",
 };
 
 /**
@@ -90,6 +93,7 @@ export const PLATFORM_LIMITS: Record<
   mastodon: { text: 500, note: "status" },
   vimeo: { text: 5000, note: "description" },
   woocommerce: { text: 5000, note: "description" },
+  blogger: { text: 5000, note: "post" },
 };
 
 export interface ProviderCapabilities {

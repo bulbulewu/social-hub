@@ -17,6 +17,8 @@ const SUPABASE_URL = "https://test.supabase.co";
 const ENV: PlatformOAuthEnv = {
   SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY: "service-key",
+  YOUTUBE_CLIENT_ID: "yt-client",
+  YOUTUBE_CLIENT_SECRET: "yt-secret",
   TUMBLR_CLIENT_ID: "tmb-id",
   TUMBLR_CLIENT_SECRET: "tmb-secret",
   PINTEREST_CLIENT_ID: "pin-id",
@@ -177,14 +179,44 @@ function stubFetch(options: StubOptions = {}) {
     // --- Google Business ---
     if (input.includes("oauth2.googleapis.com/token")) {
       const form = new URLSearchParams(body ?? "");
+      // Blogger and Google Business share this token endpoint — the
+      // shared YouTube client id (yt-client) means Blogger, the GBP
+      // client id means Google Business.
       if (form.get("grant_type") === "refresh_token") {
+        if (form.get("client_id") === "yt-client") {
+          return jsonResponse(200, { access_token: "blog-access-2", expires_in: 3600 });
+        }
         return jsonResponse(200, { access_token: "gbp-access-2", expires_in: 3600 });
+      }
+      if ((form.get("redirect_uri") ?? "").includes("/auth/blogger/callback")) {
+        return jsonResponse(200, {
+          access_token: "blog-access",
+          ...(options.dropRefresh ? {} : { refresh_token: "blog-refresh" }),
+          expires_in: 3600,
+        });
       }
       return jsonResponse(200, {
         access_token: "gbp-access",
         ...(options.dropRefresh ? {} : { refresh_token: "gbp-refresh" }),
         expires_in: 3600,
       });
+    }
+    // --- Blogger ---
+    if (input.includes("www.googleapis.com/blogger/v3/users/self/blogs")) {
+      return jsonResponse(
+        200,
+        options.noBlog
+          ? { items: [] }
+          : {
+              items: [
+                {
+                  id: "1449555590143897670",
+                  name: "মজার ধামাকা",
+                  url: "https://mojar-dhamaka.blogspot.com/",
+                },
+              ],
+            },
+      );
     }
     if (input.includes("mybusinessaccountmanagement.googleapis.com/v1/accounts")) {
       return jsonResponse(
@@ -443,6 +475,50 @@ describe("handlePlatformOAuthCallback", () => {
     // Discovery called the account-management + business-info hosts.
     expect(requests.some((r) => r.url.includes("mybusinessaccountmanagement.googleapis.com"))).toBe(true);
     expect(requests.some((r) => r.url.includes("mybusinessbusinessinformation.googleapis.com"))).toBe(true);
+  });
+
+  it("blogger: exchanges the code with the shared Google client, verifies the first blog and stores it", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(ENV, "blogger", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(200);
+    expect(res.body.accountName).toBe("মজার ধামাকা");
+    expect(JSON.stringify(res.body)).not.toContain("blog-refresh");
+    const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.provider).toBe("blogger");
+    expect(stored.refresh_token).toBe("blog-refresh");
+    expect(stored.account_id).toBe("1449555590143897670");
+    expect(stored.extra).toEqual({ blogId: "1449555590143897670" });
+    // The token exchange used the shared Google client (YouTube's),
+    // with the Blogger callback as redirect_uri.
+    const exchange = requests.find((r) => r.url.includes("oauth2.googleapis.com/token"));
+    const form = new URLSearchParams(exchange?.body ?? "");
+    expect(form.get("client_id")).toBe("yt-client");
+    expect(form.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/blogger/callback",
+    );
+    expect(requests.some((r) => r.url.includes("www.googleapis.com/blogger/v3/users/self/blogs"))).toBe(true);
+  });
+
+  it("blogger: refuses when the Google account has no blog", async () => {
+    const { fetchImpl } = stubFetch({ noBlog: true });
+    const res = await handlePlatformOAuthCallback(ENV, "blogger", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("no_blogger_blog");
+  });
+
+  it("blogger: refuses when the shared Google client secret is missing", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const noSecrets: PlatformOAuthEnv = {
+      ...ENV,
+      YOUTUBE_CLIENT_ID: undefined,
+      YOUTUBE_CLIENT_SECRET: undefined,
+    };
+    const res = await handlePlatformOAuthCallback(noSecrets, "blogger", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(500);
+    // Without the env, the error is the missing-secret server error,
+    // not a token leak — and nothing was exchanged.
+    expect(JSON.stringify(res.body)).not.toContain("blog-refresh");
+    expect(requests.some((r) => r.url.includes("oauth2.googleapis.com/token"))).toBe(false);
   });
 
   it("threads: exchanges the code, trades up to the long-lived token and stores only that", async () => {
@@ -1175,7 +1251,7 @@ describe("connectPlatformProvider", () => {
   });
 
   it("covers every platform in CONNECT_PLATFORMS (no reddit)", async () => {
-    expect(CONNECT_PLATFORMS).toHaveLength(12);
+    expect(CONNECT_PLATFORMS).toHaveLength(13);
     expect(CONNECT_PLATFORMS).not.toContain("reddit");
     const { fetchImpl } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -1224,6 +1300,15 @@ describe("connectPlatformProvider", () => {
           accessToken: "tt-access",
           refreshToken: "tt-refresh",
           expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+      },
+      {
+        platform: "blogger",
+        token: storedToken("blogger", {
+          accessToken: "blog-access",
+          refreshToken: "blog-refresh",
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          extra: { blogId: "1449555590143897670" },
         }),
       },
     ];

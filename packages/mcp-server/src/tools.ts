@@ -105,7 +105,7 @@ export interface ToolContext {
 }
 
 /**
- * Platforms the MCP tools accept — all 17 except Reddit. Reddit is
+ * Platforms the MCP tools accept — all 18 except Reddit. Reddit is
  * NEVER accepted here: new public Data API requests closed
  * 2026-10-31, so the Reddit adapter stays demo-only and any tool
  * call naming reddit is refused with a clear error (see
@@ -132,6 +132,7 @@ export const MCP_PLATFORMS = [
   "mastodon",
   "vimeo",
   "woocommerce",
+  "blogger",
 ] as const;
 
 export const REDDIT_UNAVAILABLE_ERROR =
@@ -172,7 +173,7 @@ export function describeTools(): { name: ToolName; description: string; inputSch
   return [
     {
       name: "create_draft",
-      description: "Create a draft post. Body is required; platforms is an optional list of facebook|instagram|youtube|tiktok|x|linkedin|pinterest|threads|bluesky|google_business|telegram|tumblr|vk|mastodon|vimeo|woocommerce. Reddit is not available (Data API closed to new requests) and is refused.",
+      description: "Create a draft post. Body is required; platforms is an optional list of facebook|instagram|youtube|tiktok|x|linkedin|pinterest|threads|bluesky|google_business|telegram|tumblr|vk|mastodon|vimeo|woocommerce|blogger. Reddit is not available (Data API closed to new requests) and is refused.",
       inputSchema: { type: "object", properties: { body: { type: "string" }, platforms: { type: "array", items: { type: "string" } } }, required: ["body"] },
     },
     {

@@ -1,5 +1,5 @@
 // Keyword monitoring (social listening) — Phase 9, Prompt 9.1;
-// extended to all 17 platforms in Phase 11.
+// extended to all 18 platforms in Phase 11.
 //
 // HONEST LIMIT, BY DESIGN: monitoring uses ONLY official search /
 // mention endpoints where they exist. Today those are YouTube Data
@@ -24,7 +24,7 @@
 
 import type { PlatformId } from "@social-hub/providers";
 
-/** Every platform a keyword monitor can target — all 17. */
+/** Every platform a keyword monitor can target — all 18. */
 export type ListeningPlatform = PlatformId;
 
 export type ListeningSource = "official" | "not_available" | "never";

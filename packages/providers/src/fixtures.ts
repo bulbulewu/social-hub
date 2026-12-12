@@ -454,6 +454,47 @@ function redditRules(): FixtureRule[] {
   ];
 }
 
+function bloggerRules(): FixtureRule[] {
+  return [
+    rule(
+      (u, m) =>
+        m === "GET" &&
+        u.includes("www.googleapis.com/blogger/v3/users/self/blogs"),
+      () =>
+        cannedResponse(200, {
+          items: [
+            {
+              id: "demo_blogger_blog",
+              name: "Demo Blog",
+              url: "https://demo-blog.blogspot.com/",
+            },
+          ],
+        }),
+    ),
+    rule(
+      (u, m) =>
+        m === "GET" && u.includes("www.googleapis.com/blogger/v3/blogs/"),
+      () =>
+        cannedResponse(200, {
+          id: "demo_blogger_blog",
+          name: "Demo Blog",
+          url: "https://demo-blog.blogspot.com/",
+        }),
+    ),
+    rule(
+      (u, m) =>
+        m === "POST" &&
+        u.includes("www.googleapis.com/blogger/v3/blogs/") &&
+        u.includes("/posts"),
+      () =>
+        cannedResponse(200, {
+          id: demoId("blogger", "post_1"),
+          url: "https://demo-blog.blogspot.com/2026/12/demo-post.html",
+        }),
+    ),
+  ];
+}
+
 function googleBusinessRules(): FixtureRule[] {
   return [
     rule(
@@ -884,6 +925,7 @@ const RULES: Record<PlatformId, FixtureRule[]> = {
   mastodon: mastodonRules(),
   vimeo: vimeoRules(),
   woocommerce: woocommerceRules(),
+  blogger: bloggerRules(),
 };
 
 /** A fixture transport for one platform (demo mode only). */

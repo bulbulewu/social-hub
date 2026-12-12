@@ -32,7 +32,7 @@
 //   ALLOW_MOCK_METRICS=true — ONLY for local testing (MockProvider).
 //     Without it the Worker registers NO providers and fetches nothing.
 //
-// Phase 11: the metrics job itself covers all 17 platforms — a
+// Phase 11: the metrics job itself covers all 18 platforms — a
 // target whose platform has no per-post endpoint (or Reddit, always)
 // reports `unavailable` with the reason, and live-capable targets
 // fetch through their adapter's official endpoint. What this entry

@@ -93,9 +93,11 @@ const NOT_AVAILABLE: Record<string, string> = {
     "The Bot API exposes no way to read a channel post's views or likes. The adapter returns zeros, never invented numbers.",
   woocommerce:
     "WooCommerce exposes no social/reach metrics for a product (sales/ratings live in the store dashboard, not in a per-post shape). The adapter returns zeros, never invented numbers.",
+  blogger:
+    "Blogger API v3 exposes no per-post metrics endpoint — page views are blog-level only. The adapter returns zeros, never invented numbers.",
 };
 
-/** All 17 platforms, with their honest metrics status. */
+/** All 18 platforms, with their honest metrics status. */
 export function metricsAvailability(
   platform: PlatformId,
 ): MetricsAvailability {

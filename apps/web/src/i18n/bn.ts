@@ -277,6 +277,8 @@ export const bn = {
     metaDemo: "{platform}: ডেমো — শুধু ডেমো, আসল পোস্ট যাবে না",
     instagramLinkNote:
       "Instagram ক্যাপশনে লিংকে ক্লিক করা যায় না — YouTube লিংকটি Story-র লিংক স্টিকারে বা bio-তে দিন।",
+    bloggerTitleHint:
+      "Blogger: প্রথম লাইনটি ব্লগ পোস্টের শিরোনাম হবে — শিরোনামটি আলাদা প্রথম লাইনে লিখুন।",
   },
   postStatus: {
     draft: "খসড়া",
@@ -1364,6 +1366,11 @@ export const bn = {
         "WooCommerce → Settings → Advanced → REST API থেকে Read/Write কী বানান (Consumer Key/Secret পাবেন)।",
         "দোকানের URL + Key/Secret নিচের ফর্মে বসিয়ে যাচাই করুন — তথ্যটি শুধু Worker-এ যাবে, ব্রাউজারে থাকবে না (HTTPS-এ Basic auth); নতুন প্রোডাক্ট বানায়, বা product id দিলে পুরোনো প্রোডাক্ট আপডেট করে; ভিডিও দেওয়া যায় না।",
       ],
+      blogger: [
+        "নিজের Google Cloud প্রজেক্টে ফ্রি: Blogger API v3 চালু করুন, তারপর YouTube-এ ব্যবহৃত একই OAuth ক্লায়েন্টে এই redirect URI যোগ করুন — https://social-hub-murex-psi.vercel.app/auth/blogger/callback; নতুন ক্লায়েন্ট লাগবে না।",
+        "Google দিয়ে সাইন-ইন করে Blogger-এর অনুমতি দিন — সেই অ্যাকাউন্টের প্রথম ব্লগে পোস্ট যাবে (ব্লগ না থাকলে আগে blogger.com-এ বানিয়ে নিন)।",
+        "পোস্টের প্রথম লাইন ব্লগ পোস্টের শিরোনাম হবে, বাকিটা লেখা; ছবি পোস্টে বসবে, ভিডিও দেওয়া যায় না।",
+      ],
     },
     youtubeQuota: {
       title: "YouTube কোটা",
@@ -1712,7 +1719,7 @@ export const bn = {
     subtitle:
       "Social Hub দিয়ে আপনার সব প্ল্যাটফর্মের পোস্ট সাজান, প্রকাশ করুন আর ফলাফল দেখুন — একটাই ড্যাশবোর্ড থেকে।",
     signIn: "সাইন ইন করুন",
-    platformsTitle: "১৭টি প্ল্যাটফর্ম + ব্লগ",
+    platformsTitle: "১৮টি প্ল্যাটফর্ম + ব্লগ",
     platformsNote:
       "আপনি নিজের অ্যাকাউন্টগুলো নিজে যুক্ত করবেন — আপনার অ্যাকাউন্ট আর চাবি আপনারই থাকবে।",
     platforms: [

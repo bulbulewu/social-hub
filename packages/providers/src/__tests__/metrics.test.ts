@@ -12,14 +12,14 @@ import {
 } from "../index";
 
 describe("metricsAvailability", () => {
-  it("classifies all 17 platforms, none missing, none twice", () => {
+  it("classifies all 18 platforms, none missing, none twice", () => {
     const classified = PLATFORM_IDS.map((p) => metricsAvailability(p));
-    expect(classified).toHaveLength(17);
+    expect(classified).toHaveLength(18);
     const statuses = new Set(classified.map((c) => c.status));
     expect(statuses.has("live_capable")).toBe(true);
     expect(statuses.has("not_available")).toBe(true);
     expect(statuses.has("never")).toBe(true);
-    // The three lists partition the 17 platforms.
+    // The three lists partition the 18 platforms.
     const live = new Set(METRICS_LIVE_CAPABLE_PLATFORMS);
     const unavailable = new Set(METRICS_UNAVAILABLE_PLATFORMS);
     expect([...live, ...unavailable, "reddit"].sort()).toEqual(
@@ -70,6 +70,7 @@ describe("metricsAvailability", () => {
         "google_business",
         "telegram",
         "woocommerce",
+        "blogger",
       ]),
     );
   });

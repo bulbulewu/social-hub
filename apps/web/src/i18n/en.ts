@@ -276,6 +276,8 @@ export const en: Strings = {
     metaDemo: "{platform}: Demo — demo only, nothing is really posted",
     instagramLinkNote:
       "Links are not clickable in Instagram captions — put the YouTube link in the Story link sticker or in bio.",
+    bloggerTitleHint:
+      "Blogger: the first line becomes the blog post title — write the title on its own first line.",
   },
   postStatus: {
     draft: "Draft",
@@ -649,7 +651,7 @@ export const en: Strings = {
     alertsTitle: "Keyword alerts",
     noAlerts: "No alerts yet — demo mentions will appear here.",
     demoMentionsNote: "Demo mentions — real mentions come when the nightly metrics job runs an official search (YouTube needs your own key; Bluesky needs none).",
-    // Phase 11: platform coverage — metrics/listening now cover all 17 platforms.
+    // Phase 11: platform coverage — metrics/listening now cover all 18 platforms.
     monitorAny: "Any (official only)",
     listeningLiveNote: "Live listening: YouTube, Bluesky, Mastodon, Threads, VK, Vimeo — official search only.",
     metricsUnavailable:
@@ -1366,6 +1368,11 @@ export const en: Strings = {
         "In WooCommerce → Settings → Advanced → REST API, create a Read/Write key (you get a Consumer Key/Secret).",
         "Enter the store URL + Key/Secret in the form below and verify — it goes only to the Worker, never stays in the browser (Basic auth over HTTPS); it creates a new product, or updates an existing one when a product id is configured; no video.",
       ],
+      blogger: [
+        "Free with your own Google Cloud project: enable Blogger API v3, then add the redirect URI https://social-hub-murex-psi.vercel.app/auth/blogger/callback to the same OAuth client YouTube uses — no new client needed.",
+        "Sign in with Google and allow Blogger access — the first blog on that account is used (create a blog at blogger.com first if you have none).",
+        "The post's first line becomes the blog post title, the rest is the content; images are embedded in the post, video is not supported.",
+      ],
     },
     youtubeQuota: {
       title: "YouTube quota",
@@ -1714,7 +1721,7 @@ export const en: Strings = {
     subtitle:
       "Plan, publish and track posts across all your platforms from a single Social Hub dashboard.",
     signIn: "Sign in",
-    platformsTitle: "17 platforms + blogs",
+    platformsTitle: "18 platforms + blogs",
     platformsNote:
       "You connect your own accounts — your accounts and keys stay yours.",
     platforms: [

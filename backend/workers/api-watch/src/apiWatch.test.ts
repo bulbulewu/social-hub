@@ -149,18 +149,18 @@ describe("canary", () => {
   });
 });
 
-describe("Phase 11: config covers all 17 platforms", () => {
-  it("config.json has 16 sources (Meta covers facebook+instagram) with unique ids and https URLs", async () => {
+describe("Phase 11: config covers all 18 platforms", () => {
+  it("config.json has 17 sources (Meta covers facebook+instagram) with unique ids and https URLs", async () => {
     const { readFileSync } = await import("node:fs");
     const config = JSON.parse(
       readFileSync(new URL("../config.json", import.meta.url), "utf8"),
     ) as { sources: WatchSource[] };
-    expect(config.sources).toHaveLength(16);
+    expect(config.sources).toHaveLength(17);
     const ids = new Set(config.sources.map((s) => s.id));
-    expect(ids.size).toBe(16);
+    expect(ids.size).toBe(17);
     const platforms = new Set(config.sources.flatMap((s) => s.affects));
-    // 17 platforms: meta-graph covers facebook+instagram, the rest 1:1.
-    expect(platforms.size).toBe(17);
+    // 18 platforms: meta-graph covers facebook+instagram, the rest 1:1.
+    expect(platforms.size).toBe(18);
     for (const s of config.sources) {
       expect(s.url.startsWith("https://")).toBe(true);
       expect(s.affects.length).toBeGreaterThan(0);

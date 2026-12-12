@@ -48,6 +48,7 @@ export const DEFAULT_CAPABILITIES: Record<PlatformId, ProviderCapabilities> = {
   mastodon: { text: true, image: true, video: true, carousel: true, schedulingNative: true },
   vimeo: { text: false, image: false, video: true, carousel: false, schedulingNative: false },
   woocommerce: { text: true, image: true, video: false, carousel: true, schedulingNative: false },
+  blogger: { text: true, image: true, video: false, carousel: false, schedulingNative: false },
 };
 
 export type MockBehavior =

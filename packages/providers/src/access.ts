@@ -170,6 +170,15 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     gateNote:
       "Free — and NOT a social network: this target publishes product announcements to your own WooCommerce store (a new product, or an update when a product id is configured). Needs a Read/Write REST API key (consumer key/secret, Basic auth over HTTPS). No social metrics exist — sales and ratings live in the store dashboard.",
   },
+  blogger: {
+    id: "blogger",
+    accessLevel: "free",
+    requiresPaidOrAudit: false,
+    scopes: ["https://www.googleapis.com/auth/blogger"],
+    setupPortal: "Google Cloud Console — your own project, Blogger API v3 (console.cloud.google.com)",
+    gateNote:
+      "Free with your own Google Cloud project: enable Blogger API v3 and add the redirect URI to the same OAuth client YouTube uses — no new client needed. Posts go to your first blog (or the configured blog); the post's first line becomes its title.",
+  },
 };
 
 export function providerAccess(id: PlatformId): ProviderAccess {

@@ -140,7 +140,7 @@ describe("runMetricsJob", () => {
     expect(store.alerts).toHaveLength(0);
   });
 
-  it("Phase 11: all 17 platforms — live-capable fetch, no-endpoint + Reddit report unavailable, never fake numbers", async () => {
+  it("Phase 11: all 18 platforms — live-capable fetch, no-endpoint + Reddit report unavailable, never fake numbers", async () => {
     const store = new MemoryStore();
     store.targets = PLATFORM_IDS.map((platform, i) => ({
       targetId: `t_all_${i}`,
@@ -154,15 +154,15 @@ describe("runMetricsJob", () => {
     const registry = createDefaultRegistry();
     for (const provider of registry.list()) await provider.connect();
     const report = await runMetricsJob(store, registry, { now: () => NOW });
-    expect(report.targets).toBe(17);
+    expect(report.targets).toBe(18);
     // 11 live-capable platforms fetch (mock numbers, deterministic).
     expect(report.fetched).toBe(11);
     expect(report.failed).toBe(0);
-    expect(report.unavailable).toBe(6);
+    expect(report.unavailable).toBe(7);
     expect(store.snapshots).toHaveLength(11);
     // No snapshot exists for a no-endpoint platform or Reddit.
     const snapPlatforms = new Set(store.snapshots.map((s) => s.platform));
-    for (const p of ["linkedin", "tiktok", "google_business", "telegram", "woocommerce", "reddit"] as const) {
+    for (const p of ["linkedin", "tiktok", "google_business", "telegram", "woocommerce", "blogger", "reddit"] as const) {
       expect(snapPlatforms.has(p)).toBe(false);
     }
     for (const p of ["facebook", "youtube", "pinterest", "threads", "bluesky", "tumblr", "vk", "mastodon", "vimeo", "instagram", "x"] as const) {
@@ -170,7 +170,7 @@ describe("runMetricsJob", () => {
     }
     const unavailable = report.details.filter((d) => d.outcome === "unavailable");
     expect(unavailable.map((d) => d.platform).sort()).toEqual(
-      ["google_business", "linkedin", "reddit", "telegram", "tiktok", "woocommerce"].sort(),
+      ["google_business", "linkedin", "reddit", "telegram", "tiktok", "woocommerce", "blogger"].sort(),
     );
     for (const d of unavailable) expect(d.reason).toBeTruthy();
     const reddit = unavailable.find((d) => d.platform === "reddit");

@@ -1,4 +1,4 @@
-// Metrics Worker — core logic (Phase 9, Prompt 9.1; Phase 11: all 17
+// Metrics Worker — core logic (Phase 9, Prompt 9.1; Phase 11: all 18
 // platforms).
 //
 // Nightly job (cron 02:00 UTC, see wrangler.toml): for every
