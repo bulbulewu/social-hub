@@ -71,6 +71,16 @@ type FetchFn = (
   text(): Promise<string>;
 }>;
 
+/**
+ * Default fetch, wrapped so it is safe to call as an object method.
+ * Storing the global `fetch` unbound and later calling it as
+ * `deps.fetchImpl(...)` makes `this` the deps object, and Workers'
+ * fetch throws "Illegal invocation: function called with incorrect
+ * `this` reference" (broke Instagram connect's Page-link check,
+ * 2026-12-12). The arrow wrapper always calls fetch plainly.
+ */
+const defaultFetch: FetchFn = (input, init) => fetch(input, init);
+
 class MetaError extends Error {
   readonly status: number;
   /** Stable machine-readable reason, surfaced to the web app. */
@@ -225,7 +235,7 @@ export class SupabaseMetaStore implements MetaStore {
   private readonly serviceKey: string;
   private readonly fetchImpl: FetchFn;
 
-  constructor(env: MetaEnv, fetchImpl: FetchFn = fetch) {
+  constructor(env: MetaEnv, fetchImpl: FetchFn = defaultFetch) {
     const { supabaseUrl, serviceKey } = requireSupabase(env);
     this.supabaseUrl = supabaseUrl;
     this.serviceKey = serviceKey;
@@ -472,7 +482,7 @@ function resolveDeps(
   env: MetaEnv,
   deps: MetaDeps = {},
 ): Required<Pick<MetaDeps, "fetchImpl" | "store" | "now" | "createProvider">> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = deps.fetchImpl ?? defaultFetch;
   return {
     fetchImpl,
     store: deps.store ?? new SupabaseMetaStore(env, fetchImpl),

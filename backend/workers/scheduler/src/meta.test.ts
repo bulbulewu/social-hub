@@ -547,6 +547,45 @@ describe("handleMetaConnect", () => {
     });
     expect(store.accounts).toEqual([]);
   });
+
+  it("instagram success with the DEFAULT fetch (no injected fetchImpl): no Illegal invocation", async () => {
+    // Regression (2026-12-12): resolveDeps stored the global fetch
+    // unbound and the Page-link check called it as a method
+    // (d.fetchImpl(...)), so Workers' fetch threw "Illegal
+    // invocation: function called with incorrect `this` reference".
+    // Simulate that this-sensitivity: the stubbed global fetch
+    // throws unless called plainly (this undefined/globalThis).
+    const store = new InMemoryMetaStore();
+    const { fetchImpl: routed } = stubFetch();
+    const thisSensitiveFetch = function (
+      this: unknown,
+      input: string,
+      init?: RequestInit,
+    ) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError(
+          "Illegal invocation: function called with incorrect `this` reference",
+        );
+      }
+      return routed(input, init);
+    };
+    vi.stubGlobal("fetch", thisSensitiveFetch);
+    try {
+      const result = await handleMetaConnect(
+        FULL_ENV,
+        { ...AUTH, platform: "instagram" },
+        // No fetchImpl injected — the default global-fetch path.
+        { store, now: () => new Date("2026-12-05T20:00:00.000Z") },
+      );
+      expect(result).toEqual({
+        status: 200,
+        body: { ok: true, displayName: "test_ig" },
+      });
+      expect(store.accounts[0]?.externalAccountId).toBe("ig_1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("handleMetaTestPost", () => {
