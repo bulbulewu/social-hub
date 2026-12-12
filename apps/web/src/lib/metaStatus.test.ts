@@ -6,6 +6,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   connectMeta,
   fetchMetaStatus,
+  metaBadgeState,
   metaEffectiveLive,
   metaSetupChecklist,
   missingMetaSecrets,
@@ -278,6 +279,32 @@ describe("metaEffectiveLive", () => {
   it("is never live with no status", () => {
     expect(metaEffectiveLive("facebook", null)).toBe(false);
     expect(metaEffectiveLive("instagram", null)).toBe(false);
+  });
+});
+
+describe("metaBadgeState", () => {
+  it("reads live only when ready, test-post verified and Live switch on", () => {
+    const status = fullStatus();
+    // Facebook in fullStatus: ready + verified + enabled.
+    expect(metaBadgeState("facebook", status)).toBe("live");
+    // Instagram in fullStatus: ready + verified, switch off.
+    expect(metaBadgeState("instagram", status)).toBe("demo");
+    status.instagram.liveEnabled = true;
+    expect(metaBadgeState("instagram", status)).toBe("live");
+  });
+
+  it("reads demo when connected but not verified, or not ready", () => {
+    const status = fullStatus();
+    status.facebook.liveVerified = false;
+    expect(metaBadgeState("facebook", status)).toBe("demo");
+    status.facebook.liveVerified = true;
+    status.facebook.ready = false;
+    expect(metaBadgeState("facebook", status)).toBe("demo");
+  });
+
+  it("reads demo with no status yet", () => {
+    expect(metaBadgeState("facebook", null)).toBe("demo");
+    expect(metaBadgeState("instagram", null)).toBe("demo");
   });
 });
 

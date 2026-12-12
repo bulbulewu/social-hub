@@ -22,6 +22,7 @@ import { appMode, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
 import {
   connectMeta,
+  metaBadgeState,
   metaEffectiveLive,
   metaSetupChecklist,
   missingMetaSecrets,
@@ -1475,6 +1476,13 @@ export function SettingsPage() {
             const oauthPlatform = id as OAuthPlatformId;
             const tokenPlatform = id as TokenPlatformId;
             const oauthClientId = isOAuth ? platformClientId(oauthPlatform) : undefined;
+            // Meta cards: the header badge follows the real live state
+            // (ready + test-post verified + Live switch on), not a
+            // permanent "Demo mode". Other platforms keep the static
+            // demo badge.
+            const badgeLive =
+              (id === "facebook" || id === "instagram") &&
+              metaBadgeState(id, metaStatus) === "live";
             return (
               <li key={id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1482,8 +1490,14 @@ export function SettingsPage() {
                     {PLATFORM_NAMES[id]}
                   </span>
                   <span className="flex gap-2">
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">
-                      {strings.providers.demoMode}
+                    <span
+                      className={
+                        badgeLive
+                          ? "inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800 dark:bg-green-950 dark:text-green-300"
+                          : "inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200"
+                      }
+                    >
+                      {badgeLive ? strings.providers.liveMode : strings.providers.demoMode}
                     </span>
                     <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       {accessLabel(access.accessLevel)}

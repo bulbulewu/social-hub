@@ -1265,6 +1265,7 @@ export const en: Strings = {
     subtitle:
       "Connect with your own developer app / keys — tokens never live in the browser, only server-side (encrypted).",
     demoMode: "Demo mode",
+    liveMode: "Live mode",
     connect: "Connect account",
     reconnect: "Reconnect",
     youtubeConnected: "YouTube connected",

@@ -264,6 +264,19 @@ export function metaEffectiveLive(platform: MetaPlatform, status: MetaStatus | n
   return p.ready && p.liveVerified && p.liveEnabled;
 }
 
+/** Settings platform-card header badge state for a Meta platform:
+ *  "live" only when effectively Live (ready + test-post verified +
+ *  live switch on); connected-but-unverified, live-disabled, not
+ *  ready, or no status yet all read "demo". The header badge must
+ *  never claim Demo while posts really publish, nor Live before a
+ *  verified test post. */
+export function metaBadgeState(
+  platform: MetaPlatform,
+  status: MetaStatus | null,
+): "live" | "demo" {
+  return metaEffectiveLive(platform, status) ? "live" : "demo";
+}
+
 /** The Settings "Meta setup" checklist, from the status booleans:
  *  - app: the Meta app exists (id + secret present as Worker secrets).
  *  - permissions: the permissions + App Review step worked — the only
