@@ -1,5 +1,7 @@
 // InstagramProvider tests (Phase 3, Prompt 3.1; Meta workstream A:
-// Instagram Login path, server-token connect + exact error mapping).
+// server-token connect + exact error mapping; adapted 2026-12-12 to
+// Unified Login — every call on graph.facebook.com, no account_type
+// field, no Instagram Login OAuth).
 // Mocked HTTP only: the container -> poll -> publish flow is asserted
 // request by request. No real Meta API is called.
 import { describe, expect, it } from "vitest";
@@ -26,14 +28,14 @@ function liveProvider() {
     if (req.url.includes("fields=permalink")) {
       return cannedResponse(200, { id: "ig_media_9", permalink: "https://www.instagram.com/p/ig_media_9/" });
     }
-    if (req.url.includes("/me?fields=id,username,account_type")) {
-      return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
+    if (req.url.includes("/ig_123?fields=id,username")) {
+      return cannedResponse(200, { id: "ig_123", username: "test_ig" });
     }
     return cannedResponse(404, { error: { message: "not mocked" } });
   });
   const provider = new InstagramProvider({
     http: client,
-    credentials: { accessToken: "user-token", clientId: "app-id" },
+    credentials: { accessToken: "user-token", accountId: "ig_123", clientId: "app-id" },
     sleep: async () => {},
   });
   return { provider, requests };
@@ -48,6 +50,11 @@ describe("InstagramProvider", () => {
     );
     expect(res.ok).toBe(true);
     expect(res.externalId).toBe("ig_media_9");
+    // Unified Login: every call on graph.facebook.com, never
+    // graph.instagram.com.
+    expect(INSTAGRAM_GRAPH_HOST).toBe(GRAPH_HOST);
+    expect(requests.every((r) => r.url.startsWith("https://graph.facebook.com/"))).toBe(true);
+    expect(requests.some((r) => r.url.includes("graph.instagram.com"))).toBe(false);
     const container = requests.find((r) => r.url === `${INSTAGRAM_GRAPH_HOST}/ig_123/media`);
     expect(container?.method).toBe("POST");
     const containerBody = JSON.parse((container?.body as string) ?? "{}") as Record<string, unknown>;
@@ -105,11 +112,8 @@ describe("InstagramProvider", () => {
       if (req.url.includes("/media_publish")) return cannedResponse(200, { id: "x" });
       if (req.url.includes("/media")) return cannedResponse(200, { id: "c1" });
       if (req.url.includes("fields=status_code")) return cannedResponse(200, { status_code: "ERROR" });
-      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
-        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
-      }
-      if (req.url.includes("/me?fields=id,username,account_type")) {
-        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
+      if (req.url.includes("/ig_123?fields=id,username")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig" });
       }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });
@@ -138,20 +142,14 @@ describe("InstagramProvider", () => {
     expect(res.url).toBe("https://www.instagram.com/p/demo_instagram_media_1/");
   });
 
-  it("beginOAuth requests EXACTLY the Instagram Login scopes", async () => {
+  it("beginOAuth returns null (no Instagram Login authorize flow anymore)", async () => {
     const provider = new InstagramProvider({
-      credentials: { accessToken: "user-token", clientId: "app-id" },
+      credentials: { accessToken: "user-token", accountId: "ig_123", clientId: "app-id" },
       sleep: async () => {},
     });
-    const url = provider.beginOAuth("https://example.invalid/auth/instagram/callback", "state_1");
-    expect(url).not.toBeNull();
-    const parsed = new URL(url as string);
-    expect(parsed.host).toBe("www.instagram.com");
-    expect(parsed.pathname).toBe("/oauth/authorize");
-    expect(parsed.searchParams.get("scope")).toBe(
-      "instagram_business_basic,instagram_business_content_publish,pages_show_list,pages_read_engagement",
-    );
-    expect(parsed.searchParams.get("client_id")).toBe("app-id");
+    expect(
+      provider.beginOAuth("https://example.invalid/auth/instagram/callback", "state_1"),
+    ).toBeNull();
   });
 
   it("publish result carries the media permalink as url", async () => {
@@ -177,14 +175,14 @@ describe("InstagramProvider", () => {
       if (req.url.includes("fields=permalink")) {
         return cannedResponse(404, { error: { message: "not found", code: 100 } });
       }
-      if (req.url.includes("/me?fields=id,username,account_type")) {
-        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
+      if (req.url.includes("/ig_123?fields=id,username")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig" });
       }
       return cannedResponse(404, { error: { message: "not mocked" } });
     });
     const provider = new InstagramProvider({
       http: client,
-      credentials: { accessToken: "tok", clientId: "app-id" },
+      credentials: { accessToken: "tok", accountId: "ig_123", clientId: "app-id" },
       sleep: async () => {},
     });
     await provider.connect();
@@ -199,14 +197,14 @@ describe("InstagramProvider", () => {
 
 describe("InstagramProvider server-token connect (Workstream A)", () => {
   function serverTokenProvider(overrides: {
-    accountType?: string;
     pageId?: string;
+    pageAccessToken?: string;
     linkedIgId?: string | null;
   } = {}) {
-    const accountType = overrides.accountType ?? "BUSINESS";
     const { client, requests } = createRecordingClient((req) => {
-      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
-        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: accountType });
+      if (req.url.includes("/ig_123?fields=id,username")) {
+        // graph.facebook.com IG User node: no account_type field.
+        return cannedResponse(200, { id: "ig_123", username: "test_ig" });
       }
       if (req.url.includes("/page_1?fields=instagram_business_account")) {
         const linked = overrides.linkedIgId;
@@ -222,43 +220,57 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
         accessToken: "ig-token",
         accountId: "ig_123",
         ...(overrides.pageId ? { pageId: overrides.pageId } : {}),
+        ...(overrides.pageAccessToken
+          ? { pageAccessToken: overrides.pageAccessToken }
+          : {}),
       },
       sleep: async () => {},
     });
     return { provider, requests };
   }
 
-  it("verifies a BUSINESS account via GET /{ig-user-id}?fields=id,username,account_type", async () => {
+  it("verifies the account via GET /{ig-user-id}?fields=id,username on graph.facebook.com", async () => {
     const { provider, requests } = serverTokenProvider();
     const res = await provider.connect();
     expect(res.ok).toBe(true);
     expect(res.accountId).toBe("ig_123");
     expect(res.displayName).toBe("test_ig");
     expect(requests.some((r) => r.url.includes("/me/accounts"))).toBe(false);
-    expect(requests.some((r) => r.url.startsWith(INSTAGRAM_GRAPH_HOST))).toBe(true);
+    expect(requests.some((r) => r.url.includes("account_type"))).toBe(false);
+    expect(requests.every((r) => r.url.startsWith("https://graph.facebook.com/"))).toBe(true);
+    expect(requests.some((r) => r.url.includes("graph.instagram.com"))).toBe(false);
   });
 
-  it("accepts a CREATOR account", async () => {
-    const { provider } = serverTokenProvider({ accountType: "CREATOR" });
-    const res = await provider.connect();
-    expect(res.ok).toBe(true);
-    expect(res.accountId).toBe("ig_123");
-  });
-
-  it("rejects a PERSONAL account with a clear Business/Creator error", async () => {
-    const { provider } = serverTokenProvider({ accountType: "PERSONAL" });
+  it("fails clearly when no IG user id is configured (no /me discovery)", async () => {
+    const { client, requests } = createRecordingClient(() =>
+      cannedResponse(404, { error: { message: "not mocked" } }),
+    );
+    const provider = new InstagramProvider({
+      http: client,
+      credentials: { accessToken: "ig-token" },
+      sleep: async () => {},
+    });
     const res = await provider.connect();
     expect(res.ok).toBe(false);
-    expect(res.error?.message).toContain("Business or Creator");
-    expect(res.error?.message).toContain("personal accounts cannot publish");
+    expect(res.error?.message).toContain("META_IG_USER_ID");
+    expect(requests).toEqual([]);
   });
 
   it("verifies the Page link when pageId is supplied (linked page passes)", async () => {
-    const { provider, requests } = serverTokenProvider({ pageId: "page_1", linkedIgId: "ig_123" });
+    const { provider, requests } = serverTokenProvider({
+      pageId: "page_1",
+      pageAccessToken: "page-token",
+      linkedIgId: "ig_123",
+    });
     const res = await provider.connect();
     expect(res.ok).toBe(true);
     const pageCheck = requests.find((r) => r.url.includes("/page_1?fields=instagram_business_account"));
     expect(pageCheck?.url.startsWith(GRAPH_HOST)).toBe(true);
+    // The Page-node read uses the Page token, not the IG token
+    // (the system-user token has no pages_* permission).
+    expect(pageCheck?.headers.Authorization).toBe("Bearer page-token");
+    const igCheck = requests.find((r) => r.url.includes("/ig_123?fields=id,username"));
+    expect(igCheck?.headers.Authorization).toBe("Bearer ig-token");
   });
 
   it("rejects when the Page links a different IG account", async () => {
@@ -277,7 +289,7 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
 
   it("maps an expired token (Graph code 190) to auth with the exact message", async () => {
     const { client } = createRecordingClient((req) => {
-      if (req.url.includes("/ig_123?fields=id,username,account_type")) {
+      if (req.url.includes("/ig_123?fields=id,username")) {
         return cannedResponse(400, {
           error: {
             message: "Error validating access token: Session has expired.",
@@ -338,8 +350,8 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
 describe("InstagramProvider sendDirectMessage (Phase 8)", () => {
   it("sends a DM to POST /{ig-user-id}/messages", async () => {
     const { client, requests } = createRecordingClient((req) => {
-      if (req.url.includes("/me?fields=id,username,account_type")) {
-        return cannedResponse(200, { id: "ig_123", username: "test_ig", account_type: "BUSINESS" });
+      if (req.url.includes("/ig_123?fields=id,username")) {
+        return cannedResponse(200, { id: "ig_123", username: "test_ig" });
       }
       if (req.url.includes("/messages")) {
         return cannedResponse(200, { recipient_id: "psid_1", message_id: "mid_ig_9" });
@@ -348,7 +360,7 @@ describe("InstagramProvider sendDirectMessage (Phase 8)", () => {
     });
     const provider = new InstagramProvider({
       http: client,
-      credentials: { accessToken: "user-token", clientId: "app-id" },
+      credentials: { accessToken: "user-token", accountId: "ig_123", clientId: "app-id" },
       sleep: async () => {},
     });
     await provider.connect();

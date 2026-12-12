@@ -1447,7 +1447,7 @@ export const bn = {
         "Facebook ও Instagram-এ লাইভ পোস্টের জন্য Meta অ্যাপ ও Worker secret-এর অবস্থা। টোকেনের মান কখনো দেখানো হয় না — শুধু আছে কি নেই।",
       stepApp: "Meta for Developers-এ নিজের অ্যাপ বানান",
       stepPermissions:
-        "pages_manage_posts ও instagram_business_content_publish অনুমতি চান ও App Review জমা দিন",
+        "pages_manage_posts ও instagram_content_publish অনুমতি চান ও App Review জমা দিন",
       stepSecrets: "Page-এর লং-লিভড টোকেন, IG User ID ও IG টোকেন Worker secret-এ বসান",
       done: "হয়েছে",
       notDone: "হয়নি",

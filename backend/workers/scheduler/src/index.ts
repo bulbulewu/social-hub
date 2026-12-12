@@ -512,7 +512,7 @@ export default {
     //   {ok, meta: {booleans only}, facebook: {...}, instagram: {...}}.
     // POST /meta/connect — {workspaceId, platform} + Bearer JWT ->
     //   {ok, displayName} or {error, code} (setup_incomplete /
-    //   token_expired / not_professional / not_linked).
+    //   token_expired / not_linked).
     // POST /meta/test-post — {workspaceId, platform} + Bearer JWT ->
     //   {ok, externalId, url?} or {error} (publishes one real test post).
     // POST /meta/live — {workspaceId, platform, live} + Bearer JWT ->

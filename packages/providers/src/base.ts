@@ -65,6 +65,13 @@ export interface ProviderCredentials {
    *  (GET /{page-id}?fields=instagram_business_account) and refuses
    *  an unlinked account. */
   pageId?: string;
+  /** Instagram only: Page access token used ONLY for the Page-link
+   *  check above. The IG system-user token carries instagram_*
+   *  permissions but no pages_* permission, so reading the Page's
+   *  instagram_business_account field needs the Page token. When
+   *  unset, the check falls back to accessToken. Server-side only,
+   *  never in the client. */
+  pageAccessToken?: string;
   /** Google Business Profile only: the location resource name posts go
    *  to, e.g. "accounts/123/locations/456". When unset, the adapter
    *  discovers the first account + first location at connect time. */

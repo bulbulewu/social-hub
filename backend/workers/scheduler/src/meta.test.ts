@@ -32,7 +32,8 @@ import {
 } from "./meta";
 
 const SUPABASE_URL = "https://test.supabase.co";
-const IG_HOST = "https://graph.instagram.com/v26.0";
+// Unified Login: IG calls go to graph.facebook.com (GRAPH_HOST),
+// never graph.instagram.com.
 const WS = "ws_1";
 
 const FULL_ENV: MetaEnv = {
@@ -149,7 +150,6 @@ interface StubOptions {
   pageExpired?: boolean;
   /** Graph 400 {error:{code:190}} on the IG lookup. */
   igExpired?: boolean;
-  igAccountType?: string;
   /** False = the Page's instagram_business_account is a different id. */
   igLinked?: boolean;
   pageTokenValid?: boolean;
@@ -198,8 +198,9 @@ function stubFetch(options: StubOptions = {}) {
         },
       });
     }
-    // Instagram Graph (graph.instagram.com/v26.0).
-    if (input === `${IG_HOST}/ig_1?fields=id,username,account_type`) {
+    // Instagram account on graph.facebook.com (Unified Login SUAT;
+    // no account_type field on this host).
+    if (input === `${GRAPH_HOST}/ig_1?fields=id,username`) {
       if (options.igExpired) {
         return jsonResponse(400, {
           error: { code: 190, message: "Error validating access token" },
@@ -208,10 +209,9 @@ function stubFetch(options: StubOptions = {}) {
       return jsonResponse(200, {
         id: "ig_1",
         username: "test_ig",
-        account_type: options.igAccountType ?? "BUSINESS",
       });
     }
-    if (input === `${IG_HOST}/ig_1?fields=id`) {
+    if (input === `${GRAPH_HOST}/ig_1?fields=id`) {
       return options.igTokenValid === false
         ? jsonResponse(400, { error: { code: 190, message: "expired" } })
         : jsonResponse(200, { id: "ig_1" });
@@ -254,28 +254,28 @@ function mockProviderHttp(scenario: "fb-ok" | "fb-fail" | "ig-ok"): HttpClient {
       }
       return cannedResponse(200, { id: "page_1_12345" });
     }
-    // Instagram server-token connect: account + Page link.
-    if (url === `${IG_HOST}/ig_1?fields=id,username,account_type`) {
+    // Instagram server-token connect: account + Page link, both on
+    // graph.facebook.com.
+    if (url === `${GRAPH_HOST}/ig_1?fields=id,username`) {
       return cannedResponse(200, {
         id: "ig_1",
         username: "test_ig",
-        account_type: "BUSINESS",
       });
     }
     if (url === `${GRAPH_HOST}/page_1?fields=instagram_business_account`) {
       return cannedResponse(200, { instagram_business_account: { id: "ig_1" } });
     }
-    // Instagram container flow (graph.instagram.com).
-    if (url === `${IG_HOST}/ig_1/media` && method === "POST") {
+    // Instagram container flow (graph.facebook.com).
+    if (url === `${GRAPH_HOST}/ig_1/media` && method === "POST") {
       return cannedResponse(200, { id: "container_1" });
     }
-    if (url === `${IG_HOST}/container_1?fields=status_code`) {
+    if (url === `${GRAPH_HOST}/container_1?fields=status_code`) {
       return cannedResponse(200, { status_code: "FINISHED" });
     }
-    if (url === `${IG_HOST}/ig_1/media_publish` && method === "POST") {
+    if (url === `${GRAPH_HOST}/ig_1/media_publish` && method === "POST") {
       return cannedResponse(200, { id: "media_1" });
     }
-    if (url === `${IG_HOST}/media_1?fields=permalink`) {
+    if (url === `${GRAPH_HOST}/media_1?fields=permalink`) {
       return cannedResponse(200, { permalink: "https://www.instagram.com/p/media_1/" });
     }
     throw new Error(`unexpected provider HTTP: ${method} ${url}`);
@@ -385,12 +385,14 @@ describe("getMetaStatus", () => {
       liveVerified: false,
       liveEnabled: true,
     });
+    // Both token checks hit graph.facebook.com (Unified Login);
+    // graph.instagram.com is never called.
     expect(
       requests.filter((r) => r.url.includes("graph.facebook.com")).length,
-    ).toBe(1);
+    ).toBe(2);
     expect(
       requests.filter((r) => r.url.includes("graph.instagram.com")).length,
-    ).toBe(1);
+    ).toBe(0);
   });
 
   it("bad JWT -> 401, non-member -> 403", async () => {
@@ -512,7 +514,7 @@ describe("handleMetaConnect", () => {
 
   it("instagram success: professional account linked to the Page", async () => {
     const store = new InMemoryMetaStore();
-    const { fetchImpl } = stubFetch();
+    const { fetchImpl, requests } = stubFetch();
     const result = await handleMetaConnect(
       FULL_ENV,
       { ...AUTH, platform: "instagram" },
@@ -521,23 +523,12 @@ describe("handleMetaConnect", () => {
     expect(result).toEqual({ status: 200, body: { ok: true, displayName: "test_ig" } });
     expect(store.accounts[0]?.externalAccountId).toBe("ig_1");
     expect(store.accounts[0]?.displayName).toBe("test_ig");
-  });
-
-  it("instagram personal account -> not_professional", async () => {
-    const store = new InMemoryMetaStore();
-    const { fetchImpl } = stubFetch({ igAccountType: "PERSONAL" });
-    const result = await handleMetaConnect(
-      FULL_ENV,
-      { ...AUTH, platform: "instagram" },
-      deps(store, fetchImpl),
-    );
-    expect(result.status).toBe(400);
-    expect(result.body).toEqual({
-      ok: false,
-      error: "Instagram account must be Business or Creator — personal accounts cannot publish",
-      code: "not_professional",
-    });
-    expect(store.accounts).toEqual([]);
+    // Unified Login: IG lookup + Page-link check on
+    // graph.facebook.com, no account_type field, never
+    // graph.instagram.com.
+    expect(requests.some((r) => r.url === `${GRAPH_HOST}/ig_1?fields=id,username`)).toBe(true);
+    expect(requests.some((r) => r.url.includes("account_type"))).toBe(false);
+    expect(requests.some((r) => r.url.includes("graph.instagram.com"))).toBe(false);
   });
 
   it("instagram not linked to the Page -> not_linked", async () => {

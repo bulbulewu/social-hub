@@ -269,7 +269,7 @@ export function metaEffectiveLive(platform: MetaPlatform, status: MetaStatus | n
  *  - permissions: the permissions + App Review step worked — the only
  *    observable proof the Worker can report is that both tokens are
  *    still valid (a page token with pages_manage_posts and an IG token
- *    with instagram_business_content_publish only exist once the app
+ *    with instagram_content_publish only exist once the app
  *    has those permissions). There is no separate review-status field
  *    in the /meta/status contract.
  *  - secrets: the Page token, IG user id and IG token are all in

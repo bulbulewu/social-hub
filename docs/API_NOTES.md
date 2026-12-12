@@ -110,9 +110,9 @@ this contract.
 - Tokens: short-lived user token → long-lived exchange (`GET /oauth/access_token?grant_type=fb_exchange_token`, 60 days) → Page token via `GET /me/accounts` (a Page token derived from a long-lived user token does not expire). Expired/unrefreshable token → `needsReconnect` / "reconnect needed" auth error.
 - Sources: Meta Graph API posting guides, 2026 (bundle.social "Facebook Posting API"; postproxy.dev "Facebook Graph API Posting: Developer Guide"; outstand.so "Facebook API Guide 2026").
 
-## Instagram — Instagram Graph API (Facebook Login path), v26.0
+## Instagram — Instagram Graph API (Unified Login / Facebook Login family), v26.0
 
-- Host: `graph.facebook.com/v26.0`. (The Instagram Login path uses `graph.instagram.com` with `instagram_business_basic` / `instagram_business_content_publish` — same container flow.)
+- Host: `graph.facebook.com/v26.0`. Meta no longer offers "API setup with Instagram login" for newer apps (verified 2026-12-12): the app's token is a Business Integration System User Access Token from the Unified Login setup (never expires), called on `graph.facebook.com` with the explicit IG professional account id, permissions `instagram_basic` / `instagram_content_publish`. (The retired Instagram Login path used `graph.instagram.com` with `instagram_business_basic` / `instagram_business_content_publish` — same container flow. On `graph.facebook.com` the IG User node has no `account_type` field; professional status is proven by the Page's `instagram_business_account` link.)
 - Publishing is always container → poll → publish:
   1. `POST /{ig-user-id}/media` (`image_url` | `video_url` + `media_type=REELS`, `caption`; carousel children `is_carousel_item=true`, parent `media_type=CAROUSEL`).
   2. `GET /{container-id}?fields=status_code` until `FINISHED` (Meta guidance: ~once a minute, up to ~5 min; `ERROR`/`EXPIRED` are terminal).

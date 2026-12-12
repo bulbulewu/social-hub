@@ -1,11 +1,16 @@
 // Meta Graph API — Facebook Page + Instagram professional account
 // (Workstream B).
 //
-// No Meta app exists yet (developer phone verification is still in
-// progress as of 2026-12-05) and no live Meta call has ever been made
-// from this repo. Everything here is built so the integration works
-// when the user supplies the Worker secrets; nothing here claims a
-// live success it did not get.
+// The Meta app exists ("Mojar Dhamaka Social Hub") and the Page
+// long-lived token + the Instagram Unified Login system-user token
+// (Business Integration SUAT, never expires) live in Worker
+// secrets. Meta no longer offers "API setup with Instagram login"
+// for newer apps, so the IG token is a Facebook-Login-family token:
+// every IG call goes to graph.facebook.com with the explicit IG
+// professional account id, under instagram_basic /
+// instagram_content_publish (adapted 2026-12-12; the previous
+// Instagram Login design called graph.instagram.com with
+// instagram_business_* scopes, which this token does not carry).
 //
 // Config comes ONLY from Worker env (never the browser, repo, or
 // localStorage). The tokens live ONLY in Worker env — no
@@ -19,10 +24,10 @@
 // header is verified via /auth/v1/user, then workspace membership is
 // checked via workspace_members. No JWT or non-member -> 401/403.
 //
-// Endpoints used (Meta Graph API v26.0 — same version the providers
-// use, see packages/providers/src/facebook.ts):
+// Endpoints used (Meta Graph API v26.0 on graph.facebook.com — same
+// version the providers use, see packages/providers/src/facebook.ts):
 //   GET  /{page-id}?fields=id,name                     Page token
-//   GET  /{ig-user-id}?fields=id,username,account_type IG token
+//   GET  /{ig-user-id}?fields=id,username              IG token
 //   GET  /{page-id}?fields=instagram_business_account  Page token
 // Publishing itself reuses FacebookProvider / InstagramProvider —
 // this module never re-implements a Graph publish call.
@@ -33,16 +38,9 @@ import {
   FacebookProvider,
   InstagramProvider,
   GRAPH_HOST,
-  GRAPH_VERSION,
   type BaseProvider,
   type BaseProviderOptions,
 } from "@social-hub/providers";
-
-/** Instagram Graph host — mirrors INSTAGRAM_GRAPH_HOST in
- *  packages/providers/src/instagram.ts (Workstream A; not re-exported
- *  from the providers index). IG account lookups and the container
- *  flow live here, not on graph.facebook.com. */
-const INSTAGRAM_GRAPH_HOST = `https://graph.instagram.com/${GRAPH_VERSION}`;
 
 export type MetaPlatform = "facebook" | "instagram";
 
@@ -562,7 +560,7 @@ export async function getMetaStatus(
       env.META_IG_USER_ID && env.META_IG_ACCESS_TOKEN
         ? await checkTokenValid(
             d.fetchImpl,
-            `${INSTAGRAM_GRAPH_HOST}/${encodeURIComponent(env.META_IG_USER_ID)}?fields=id`,
+            `${GRAPH_HOST}/${encodeURIComponent(env.META_IG_USER_ID)}?fields=id`,
             env.META_IG_ACCESS_TOKEN,
           )
         : false;
@@ -634,11 +632,14 @@ async function fetchIgAccount(
   fetchImpl: FetchFn,
   igUserId: string,
   igToken: string,
-): Promise<{ id: string; username: string; accountType: string }> {
+): Promise<{ id: string; username: string }> {
   // Same endpoint the InstagramProvider's server-token connect uses
-  // (verifyInstagramAccount): the Instagram Graph host, not Facebook.
+  // (verifyInstagramAccount): graph.facebook.com with the explicit
+  // IG professional account id. No account_type field on this host
+  // (Instagram Login only) — professional status is proven by the
+  // Page-link check in handleMetaConnect.
   const res = await fetchImpl(
-    `${INSTAGRAM_GRAPH_HOST}/${encodeURIComponent(igUserId)}?fields=id,username,account_type`,
+    `${GRAPH_HOST}/${encodeURIComponent(igUserId)}?fields=id,username`,
     { headers: { Authorization: `Bearer ${igToken}` } },
   );
   if (!res.ok) {
@@ -658,7 +659,6 @@ async function fetchIgAccount(
   const body = (await res.json()) as {
     id?: string;
     username?: string;
-    account_type?: string;
   };
   if (!body.id) {
     throw new MetaError(
@@ -667,7 +667,7 @@ async function fetchIgAccount(
       "account_verify_failed",
     );
   }
-  return { id: body.id, username: body.username ?? body.id, accountType: body.account_type ?? "" };
+  return { id: body.id, username: body.username ?? body.id };
 }
 
 export async function handleMetaConnect(
@@ -690,13 +690,11 @@ export async function handleMetaConnect(
       return { status: 200, body: { ok: true, displayName: page.name } };
     }
     const ig = await fetchIgAccount(d.fetchImpl, env.META_IG_USER_ID!, env.META_IG_ACCESS_TOKEN!);
-    if (ig.accountType !== "BUSINESS" && ig.accountType !== "CREATOR") {
-      throw new MetaError(
-        400,
-        "Instagram account must be Business or Creator — personal accounts cannot publish",
-        "not_professional",
-      );
-    }
+    // No account_type check on graph.facebook.com: only a
+    // Business/Creator account appears as the Page's
+    // instagram_business_account, so the link check below is the
+    // professional-account proof (a personal account fails it as
+    // not_linked).
     const linkRes = await d.fetchImpl(
       `${GRAPH_HOST}/${encodeURIComponent(env.META_PAGE_ID!)}?fields=instagram_business_account`,
       { headers: { Authorization: `Bearer ${env.META_PAGE_ACCESS_TOKEN!}` } },
@@ -927,8 +925,8 @@ export async function handleMetaLive(
 //
 // Server-token connect works because Workstream A taught the
 // providers to verify a Page / IG token directly (Facebook:
-// GET /{page-id}?fields=id,name; Instagram: GET /{ig-user-id} on the
-// Instagram Graph host + the Page-link check) instead of calling
+// GET /{page-id}?fields=id,name; Instagram: GET /{ig-user-id} on
+// graph.facebook.com + the Page-link check) instead of calling
 // GET /me/accounts, which needs a user token.
 
 export async function registerMetaPlatform(
@@ -968,6 +966,12 @@ export async function registerMetaPlatform(
         accountId: env.META_IG_USER_ID,
         clientId: env.META_APP_ID,
         pageId: env.META_PAGE_ID,
+        // The Page-link check reads the Page node, which needs a
+        // pages_* permission the IG system-user token does not
+        // carry — hand it the Page token for that one call.
+        ...(env.META_PAGE_ACCESS_TOKEN
+          ? { pageAccessToken: env.META_PAGE_ACCESS_TOKEN }
+          : {}),
       },
       ...providerOptions,
       demoMode: false,

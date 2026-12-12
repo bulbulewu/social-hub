@@ -1449,7 +1449,7 @@ export const en: Strings = {
         "Status of the Meta app and Worker secrets for live Facebook and Instagram posting. Token values are never shown — only whether each item exists.",
       stepApp: "Create your own app in Meta for Developers",
       stepPermissions:
-        "Request pages_manage_posts and instagram_business_content_publish and submit App Review",
+        "Request pages_manage_posts and instagram_content_publish and submit App Review",
       stepSecrets: "Put the Page long-lived token, IG user id and IG token in Worker secrets",
       done: "Done",
       notDone: "Not done",

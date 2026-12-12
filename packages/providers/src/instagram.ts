@@ -1,16 +1,26 @@
-// InstagramProvider — Instagram API with Instagram Login
-// (Phase 3, Prompt 3.1; Meta workstream A: Instagram Login path,
-// server-token connect + exact error mapping).
+// InstagramProvider — Instagram API with Unified Login
+// (Phase 3, Prompt 3.1; Meta workstream A: server-token connect +
+// exact error mapping; adapted 2026-12-12 from Instagram Login to
+// Unified Login).
 //
-// Official docs consulted 2026-11-28 (see docs/API_NOTES.md):
-// Instagram API with Instagram Login, host graph.instagram.com,
-// Graph API v26.0. Only Instagram Professional accounts (Business or
-// Creator) linked to a Facebook Page can publish. Permissions
-// (Instagram Login): instagram_business_basic,
-// instagram_business_content_publish, pages_show_list,
-// pages_read_engagement. (The old Facebook Login path used
-// instagram_basic / instagram_content_publish on graph.facebook.com —
-// that path is no longer used by this adapter.)
+// Meta no longer offers "API setup with Instagram login" for newer
+// apps. The app's token is a Business Integration System User
+// Access Token (never expires) from the Unified Login setup, so —
+// per Meta's Unified Login migration guide (updated Oct 2026) —
+// every call goes to graph.facebook.com with the explicit IG
+// professional account id, and the permissions are the
+// Facebook-Login family: instagram_basic,
+// instagram_content_publish (plus pages_show_list /
+// pages_read_engagement for the Page link). The old Instagram
+// Login setup used graph.instagram.com with
+// instagram_business_basic / instagram_business_content_publish;
+// that token type is no longer issued to this app.
+//
+// Only Instagram Professional accounts (Business or Creator) can
+// publish. On this host the IG User node has no account_type field
+// (that is an Instagram Login field) — professional status is
+// proven by the Page-link check below: only a professional account
+// appears as a Page's instagram_business_account.
 //
 // Publishing is ALWAYS three steps, never one call:
 //   1. POST /{ig-user-id}/media — create a container
@@ -28,28 +38,28 @@
 // Daily cap: 50 API-published posts per rolling 24h (read it live via
 // GET /{ig-user-id}/content_publishing_limit).
 //
-// Server-token mode (Worker secrets): when constructed with
-// credentials {accessToken, accountId}, connect() verifies the IG
-// account directly with GET /{ig-user-id}?fields=id,username,
-// account_type — the account MUST be BUSINESS or CREATOR (personal
-// accounts cannot publish). When credentials.pageId is also supplied,
-// the Page link is verified with
-// GET /{page-id}?fields=instagram_business_account on
-// graph.facebook.com — it must return this IG id, else connect fails
-// with a clear "not linked" error.
+// Server-token mode (Worker secrets): constructed with credentials
+// {accessToken, accountId}, connect() verifies the IG account
+// directly with GET /{ig-user-id}?fields=id,username. When
+// credentials.pageId is also supplied, the Page link is verified
+// with GET /{page-id}?fields=instagram_business_account — it must
+// return this IG id, else connect fails with a clear "not linked"
+// error. That check uses credentials.pageAccessToken when supplied
+// (the IG system-user token has no pages_* permission).
 // Demo mode: fixtures answer every step; labelled "ডেমো মোড" in UI.
 
 import { BaseProvider, type BaseProviderOptions } from "./base";
-import {
-  GRAPH_HOST,
-  GRAPH_VERSION,
-  mapMetaError,
-  metaRequestJson,
-} from "./facebook";
+import { GRAPH_HOST, mapMetaError, metaRequestJson } from "./facebook";
 import type { DirectMessageInput, DirectMessageResult, PostInput, ProviderError, ProviderMetrics, PublishResult } from "./types";
 import type { HttpResponse } from "./http";
 
-export const INSTAGRAM_GRAPH_HOST = `https://graph.instagram.com/${GRAPH_VERSION}`;
+/**
+ * Instagram Graph host. Unified Login (and Facebook Login) tokens
+ * are called on graph.facebook.com — the same host as the Facebook
+ * adapter; graph.instagram.com only accepts Instagram Login
+ * tokens, which Meta no longer issues to newer apps.
+ */
+export const INSTAGRAM_GRAPH_HOST = GRAPH_HOST;
 
 const MAX_POLLS = 5;
 
@@ -75,86 +85,76 @@ export class InstagramProvider extends BaseProvider {
   }
 
   /**
-   * Instagram Login authorize URL. Scopes are EXACTLY
-   * instagram_business_basic, instagram_business_content_publish,
-   * pages_show_list, pages_read_engagement.
+   * No OAuth authorize URL: Meta retired the Instagram Login
+   * authorize flow (instagram.com/oauth/authorize with
+   * instagram_business_* scopes) for newer apps, and Unified Login
+   * onboarding runs through a dashboard configuration login URL
+   * (config_id) this deployment does not use. Instagram connects
+   * with the server token from Worker secrets instead (Settings →
+   * Meta setup → Connect), so the UI shows setup steps, not an
+   * OAuth button.
    */
-  override beginOAuth(redirectUri: string, state?: string): string | null {
-    const clientId = this.credentials.clientId;
-    if (this.demoMode || !clientId) return null;
-    const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      scope: "instagram_business_basic,instagram_business_content_publish,pages_show_list,pages_read_engagement",
-      response_type: "code",
-      ...(state ? { state } : {}),
-    });
-    return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
+  override beginOAuth(_redirectUri: string, _state?: string): string | null {
+    return null;
   }
 
   protected async fetchAccount(): Promise<{ accountId: string; displayName: string }> {
     const igUserId = this.credentials.accountId;
-    if (igUserId) {
-      // Server-token mode (Worker secrets): verify the IG account
-      // directly — no /me/accounts round-trip (that is Facebook Login).
-      const account = await this.verifyInstagramAccount(igUserId);
-      await this.verifyPageLink(igUserId);
-      return account;
+    if (!igUserId) {
+      // Unified Login calls use the explicit IG professional
+      // account id — /me resolves to the system user, not the IG
+      // account, so there is no token-only discovery path.
+      throw new Error(
+        "Instagram user id is not configured — set META_IG_USER_ID in Worker secrets",
+      );
     }
-    // OAuth mode (Instagram Login): /me resolves the IG user.
-    const { body } = await this.requestJson(
-      `${INSTAGRAM_GRAPH_HOST}/me?fields=id,username,account_type`,
-      { headers: this.authHeaders() },
-    );
-    const me = body as { id?: string; username?: string; account_type?: string };
-    if (!me.id) {
-      throw new Error("Instagram did not return an account id — reconnect with Instagram Login");
-    }
-    const account = this.requireProfessionalAccount(me.id, me.username, me.account_type);
-    await this.verifyPageLink(me.id);
+    // Server-token mode (Worker secrets): verify the IG account
+    // directly — no /me/accounts round-trip.
+    const account = await this.verifyInstagramAccount(igUserId);
+    await this.verifyPageLink(igUserId);
     return account;
   }
 
-  /** GET /{ig-user-id}?fields=id,username,account_type — must be BUSINESS or CREATOR. */
+  /**
+   * GET /{ig-user-id}?fields=id,username on graph.facebook.com.
+   * The IG User node on this host has no account_type field (that
+   * is Instagram Login only); professional status is proven by the
+   * Page-link check — only a Business/Creator account appears as a
+   * Page's instagram_business_account.
+   */
   private async verifyInstagramAccount(
     igUserId: string,
   ): Promise<{ accountId: string; displayName: string }> {
     const { body } = await this.requestJson(
-      `${INSTAGRAM_GRAPH_HOST}/${igUserId}?fields=id,username,account_type`,
+      `${INSTAGRAM_GRAPH_HOST}/${igUserId}?fields=id,username`,
       { headers: this.authHeaders() },
     );
-    const acc = body as { id?: string; username?: string; account_type?: string };
+    const acc = body as { id?: string; username?: string };
     if (!acc.id) {
       throw new Error("Instagram account lookup did not return an account id");
     }
-    return this.requireProfessionalAccount(acc.id, acc.username, acc.account_type);
-  }
-
-  private requireProfessionalAccount(
-    id: string,
-    username: string | undefined,
-    accountType: string | undefined,
-  ): { accountId: string; displayName: string } {
-    if (accountType !== "BUSINESS" && accountType !== "CREATOR") {
-      throw new Error(
-        "Instagram account must be a Business or Creator account to publish — personal accounts cannot publish via the API",
-      );
-    }
-    return { accountId: id, displayName: username ?? id };
+    return { accountId: acc.id, displayName: acc.username ?? acc.id };
   }
 
   /**
    * When credentials.pageId is set, verify the IG account is linked
    * to that Facebook Page: GET /{page-id}?fields=
-   * instagram_business_account on graph.facebook.com must return this
-   * IG id. Skipped when no pageId is configured.
+   * instagram_business_account must return this IG id. Uses the
+   * Page token when supplied — the IG system-user token carries
+   * instagram_* permissions but no pages_* permission. Skipped when
+   * no pageId is configured.
    */
   private async verifyPageLink(igUserId: string): Promise<void> {
     const pageId = this.credentials.pageId;
     if (!pageId) return;
+    const pageToken = this.credentials.pageAccessToken;
     const { body } = await this.requestJson(
       `${GRAPH_HOST}/${pageId}?fields=instagram_business_account`,
-      { headers: this.authHeaders() },
+      {
+        headers: pageToken
+          ? { Authorization: `Bearer ${pageToken}` }
+          : this.authHeaders(),
+      },
     );
     const linkedId = (body as { instagram_business_account?: { id?: string } })
       .instagram_business_account?.id;
@@ -168,12 +168,9 @@ export class InstagramProvider extends BaseProvider {
   /**
    * Comment-to-DM (Phase 8): send one private message from the IG
    * professional account. Endpoint: POST /{ig-user-id}/messages,
-   * messaging_type=RESPONSE. Needs instagram_manage_messages on the
-   * Facebook Login path (instagram_business_manage_messages on
-   * Instagram Login) — NEITHER scope is in this adapter's OAuth
-   * scope list, so DMs need a scope decision before they can work
-   * with an Instagram Login token; the call itself is unchanged and
-   * still targets graph.facebook.com. Idempotent on dm.id.
+   * messaging_type=RESPONSE, on graph.facebook.com. Needs
+   * instagram_manage_messages — the Unified Login system-user token
+   * carries it. Idempotent on dm.id.
    */
   async sendDirectMessage(dm: DirectMessageInput): Promise<DirectMessageResult> {
     return this.doSendDirectMessage(dm, GRAPH_HOST);
@@ -284,8 +281,8 @@ export class InstagramProvider extends BaseProvider {
   }
 
   protected async doGetMetrics(externalId: string): Promise<ProviderMetrics> {
-    // Insights need instagram_business_manage_insights; the posting
-    // scopes alone do not grant them, so metrics are best-effort.
+    // Insights need instagram_manage_insights; the posting
+    // permissions alone do not grant them, so metrics are best-effort.
     const { body } = await this.requestJson(
       `${INSTAGRAM_GRAPH_HOST}/${externalId}?fields=like_count,comments_count`,
       { headers: this.authHeaders() },
