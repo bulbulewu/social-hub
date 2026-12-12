@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   computeStuckVideoIds,
+  MAX_PROMO_DRAFTS_PER_RUN,
   runGrowthJob,
   type GrowthStore,
   type GrowthVideo,
@@ -482,5 +483,176 @@ describe("runGrowthJob", () => {
     expect(store.posts).toHaveLength(0);
     expect(store.snapshots).toHaveLength(0);
     expect(store.seen.get("tc_1")).toBeUndefined();
+  });
+});
+
+describe("runGrowthJob — subrequest budget (Dec 2026 fix)", () => {
+  // Dec 6–11 2026 the nightly job hit Cloudflare's 50-subrequest
+  // limit every night: ~31 subrequests on Data API + token refresh +
+  // Analytics (11 per channel, all 403s while the Analytics API was
+  // disabled) and then 2 per unseen video. Voice of Deen Dastaan got
+  // ~9 orphan promo drafts a night, no snapshot and no seen rows.
+  // These tests pin the bounds that keep a run inside the budget.
+
+  function channel(id: string, channelId: string): TrackedChannel {
+    return {
+      id,
+      workspaceId: "ws_1",
+      channelId,
+      handle: null,
+      title: `Channel ${channelId}`,
+      thumbnailUrl: null,
+      ownerAccountEmail: "owner@example.com",
+      socialAccountId: "acc_yt",
+      source: "connected",
+    };
+  }
+
+  it("processes a channel tracked twice only once per run", async () => {
+    const store = new MemoryStore();
+    // Same channel id as the default tc_1 row, in another workspace
+    // (the shape the scheduler's auto-link created live).
+    store.channels.push({ ...store.channels[0]!, id: "tc_2", workspaceId: "ws_2" });
+    const videos = [video({ videoId: "v1", views: 5000 })];
+    const { fetchImpl } = stubDataApi(videos);
+    const report = await runGrowthJob({
+      store, apiKey: API_KEY, now: () => NOW, fetchImpl,
+      analyticsFor: () => stubAnalytics({}), refreshAccessToken: async () => null,
+    });
+    expect(report.failed).toBe(0);
+    expect(report.snapshots).toBe(1);
+    expect(report.drafts).toBe(1);
+    expect(store.posts).toHaveLength(1);
+    expect(report.details).toHaveLength(2);
+    expect(report.details[1]?.skipped).toMatch(/duplicate/);
+    expect(report.details[1]?.snapshotWritten).toBe(false);
+    expect(report.details[1]?.draftsCreated).toBe(0);
+  });
+
+  it("skips Analytics on nights when no snapshot is due", async () => {
+    const store = new MemoryStore();
+    const videos = [video({ videoId: "v1", views: 5000 })];
+    const { fetchImpl } = stubDataApi(videos);
+    const refreshSpy = vi.fn(async () => "access-token-1");
+    const analyticsSpy = vi.fn(() => stubAnalytics({ v1: { views28d: 10, subsGained28d: 1 } }));
+    const run = (now: Date, impl: typeof fetchImpl) =>
+      runGrowthJob({
+        store, apiKey: API_KEY, clientId: "cid", clientSecret: "csecret",
+        now: () => now, fetchImpl: impl, analyticsFor: analyticsSpy, refreshAccessToken: refreshSpy,
+      });
+    await run(NOW, fetchImpl);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(analyticsSpy).toHaveBeenCalledTimes(1);
+    // One day later, one new video, no snapshot due: no Analytics at all.
+    const later = new Date("2026-12-06T02:00:00Z");
+    const second = [video({ videoId: "v1", views: 5000 }), video({ videoId: "v2", views: 100 })];
+    const { fetchImpl: fetch2 } = stubDataApi(second);
+    const report2 = await run(later, fetch2);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(analyticsSpy).toHaveBeenCalledTimes(1);
+    expect(report2.drafts).toBe(1);
+    expect(report2.snapshots).toBe(0);
+    expect(store.snapshots).toHaveLength(1);
+  });
+
+  it("skips per-video Analytics when watch hours come back null (API disabled)", async () => {
+    const store = new MemoryStore();
+    const videos = [video({ videoId: "v1", views: 5000 }), video({ videoId: "v2", views: 3000 })];
+    const { fetchImpl } = stubDataApi(videos);
+    const statsSpy = vi.fn(async (_token: string, _ids: string[]) => new Map());
+    const analytics = { getWatchHours12m: async () => null, getVideoStats28d: statsSpy };
+    const report = await runGrowthJob({
+      store, apiKey: API_KEY, clientId: "cid", clientSecret: "csecret",
+      now: () => NOW, fetchImpl,
+      analyticsFor: () => analytics,
+      refreshAccessToken: async () => "access-token-1",
+    });
+    expect(statsSpy).not.toHaveBeenCalled();
+    expect(report.snapshots).toBe(1);
+    expect(store.snapshots[0]?.watchHours12m).toBeNull();
+    expect(store.snapshots[0]?.subsGained28d).toBeNull();
+    expect(report.details[0]?.analytics).toBe(false);
+  });
+
+  it("caps promo drafts per channel per run and retries the rest next night", async () => {
+    const store = new MemoryStore();
+    const videos = Array.from({ length: 8 }, (_, i) => video({ videoId: `v${i + 1}`, views: 1000 }));
+    const { fetchImpl } = stubDataApi(videos);
+    const run = () =>
+      runGrowthJob({
+        store, apiKey: API_KEY, now: () => NOW, fetchImpl,
+        analyticsFor: () => stubAnalytics({}), refreshAccessToken: async () => null,
+      });
+    const first = await run();
+    expect(first.drafts).toBe(MAX_PROMO_DRAFTS_PER_RUN);
+    expect(store.posts).toHaveLength(MAX_PROMO_DRAFTS_PER_RUN);
+    // Only the drafted videos are marked seen; the rest stay unseen.
+    expect(store.seen.get("tc_1")).toEqual(new Set(["v1", "v2", "v3", "v4", "v5"]));
+    const second = await run();
+    expect(second.drafts).toBe(3);
+    expect(store.posts).toHaveLength(8);
+    expect(store.seen.get("tc_1")).toEqual(new Set(videos.map((v) => v.videoId)));
+  });
+
+  it("stays inside the subrequest budget across channels: duplicate skipped, later channel deferred, snapshots survive", async () => {
+    const store = new MemoryStore();
+    store.channels = [
+      channel("tc_1", "UCAAAA"),
+      channel("tc_2", "UCBBBB"),
+      channel("tc_3", "UCCCCC"),
+      // Duplicate of the first channel in another workspace.
+      { ...channel("tc_4", "UCAAAA"), workspaceId: "ws_2" },
+    ];
+    const videos = Array.from({ length: 8 }, (_, i) => video({ videoId: `v${i + 1}`, views: 1000 + i }));
+    const { fetchImpl } = stubDataApi(videos);
+    const stats: Record<string, { views28d: number; subsGained28d: number }> = {};
+    for (const v of videos) stats[v.videoId] = { views28d: 10, subsGained28d: 1 };
+    const report = await runGrowthJob({
+      store, apiKey: API_KEY, clientId: "cid", clientSecret: "csecret",
+      now: () => NOW, fetchImpl,
+      analyticsFor: () => stubAnalytics(stats),
+      refreshAccessToken: async () => "access-token-1",
+    });
+    expect(report.failed).toBe(0);
+    expect(report.channels).toBe(4);
+    expect(report.snapshots).toBe(2);
+    expect(report.drafts).toBe(8);
+    expect(store.snapshots).toHaveLength(2);
+    expect(store.posts).toHaveLength(8);
+    // First channel: full run, Analytics filled, 5 drafts (the cap).
+    expect(report.details[0]?.snapshotWritten).toBe(true);
+    expect(report.details[0]?.analytics).toBe(true);
+    expect(report.details[0]?.draftsCreated).toBe(5);
+    // Second channel: snapshot written, Analytics skipped by the
+    // budget guard (public stats only), 3 drafts before the reserve.
+    expect(report.details[1]?.snapshotWritten).toBe(true);
+    expect(report.details[1]?.analytics).toBe(false);
+    expect(report.details[1]?.draftsCreated).toBe(3);
+    // Third channel: deferred, not failed — retries next night.
+    expect(report.details[2]?.skipped).toMatch(/deferred/);
+    expect(report.details[2]?.snapshotWritten).toBe(false);
+    expect(report.details[2]?.draftsCreated).toBe(0);
+    // Duplicate row: skipped, not failed, no double drafts.
+    expect(report.details[3]?.skipped).toMatch(/duplicate/);
+    expect(report.details[3]?.snapshotWritten).toBe(false);
+    expect(store.seen.get("tc_1")).toEqual(new Set(["v1", "v2", "v3", "v4", "v5"]));
+    expect(store.seen.get("tc_2")).toEqual(new Set(["v1", "v2", "v3"]));
+    expect(store.seen.get("tc_3")).toBeUndefined();
+  });
+
+  it("snapshot insert failure records its cause", async () => {
+    const store = new MemoryStore();
+    vi.spyOn(store, "insertSnapshot").mockRejectedValue(
+      new Error("Too many subrequests by single Worker invocation"),
+    );
+    const videos = [video({ videoId: "v1", views: 5000 })];
+    const { fetchImpl } = stubDataApi(videos);
+    const report = await runGrowthJob({
+      store, apiKey: API_KEY, now: () => NOW, fetchImpl,
+      analyticsFor: () => stubAnalytics({}), refreshAccessToken: async () => null,
+    });
+    expect(report.failed).toBe(1);
+    expect(report.snapshots).toBe(0);
+    expect(report.details[0]?.error).toContain("Too many subrequests");
   });
 });
