@@ -28,7 +28,11 @@
 // version the providers use, see packages/providers/src/facebook.ts):
 //   GET  /{page-id}?fields=id,name                     Page token
 //   GET  /{ig-user-id}?fields=id,username              IG token
-//   GET  /{page-id}?fields=instagram_business_account  Page token
+//   GET  /{page-id}?fields=instagram_business_account,
+//        connected_instagram_account                   Page token,
+//        retried with the IG token (see checkIgPageLink: Graph
+//        omits the linkage fields for a token without
+//        instagram_basic, which the Page token does not carry)
 // Publishing itself reuses FacebookProvider / InstagramProvider —
 // this module never re-implements a Graph publish call.
 //
@@ -680,6 +684,70 @@ async function fetchIgAccount(
   return { id: body.id, username: body.username ?? body.id };
 }
 
+interface IgLinkFields {
+  instagram_business_account?: { id?: string };
+  connected_instagram_account?: { id?: string };
+}
+
+/**
+ * Page-link check: is this IG account the one linked to the Page?
+ * Reads GET /{page-id}?fields=instagram_business_account,
+ * connected_instagram_account — either field returning the IG id
+ * proves the link (both name the same linked professional account).
+ *
+ * Tries the Page token first, then the IG token. Both attempts are
+ * needed because of Graph field-level permission filtering: the
+ * Page token (pages_* scopes, no instagram_basic) gets a 200 with
+ * the linkage fields silently OMITTED, while the IG system-user
+ * token carries instagram_basic and sees them (verified live
+ * 2026-12-12: Explorer with instagram_basic returned the linked
+ * id; the Page-token read in connect returned neither field and
+ * connect failed not_linked). A failed or erroring attempt never
+ * aborts the check while another token can still prove the link;
+ * only when NO attempt shows the match is the account not linked.
+ * On final mismatch the observed field values (ids/statuses only,
+ * never tokens) are logged for diagnosis.
+ */
+async function checkIgPageLink(
+  fetchImpl: FetchFn,
+  pageId: string,
+  igId: string,
+  attempts: { label: string; token: string }[],
+): Promise<boolean> {
+  const observed: string[] = [];
+  for (const { label, token } of attempts) {
+    try {
+      const res = await fetchImpl(
+        `${GRAPH_HOST}/${encodeURIComponent(pageId)}?fields=instagram_business_account,connected_instagram_account`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) {
+        const graphError = await readGraphError(res);
+        observed.push(
+          `${label}: HTTP ${res.status}${graphError?.code ? ` (Graph code ${graphError.code})` : ""}`,
+        );
+        continue;
+      }
+      const body = (await res.json()) as IgLinkFields;
+      const businessId = body.instagram_business_account?.id;
+      const connectedId = body.connected_instagram_account?.id;
+      if (businessId === igId || connectedId === igId) return true;
+      observed.push(
+        `${label}: instagram_business_account=${businessId ?? "absent"}, ` +
+          `connected_instagram_account=${connectedId ?? "absent"}`,
+      );
+    } catch (err) {
+      observed.push(
+        `${label}: ${err instanceof Error ? err.message : "fetch failed"}`,
+      );
+    }
+  }
+  console.error(
+    `meta IG Page-link check: no match for page ${pageId}, ig ${igId} — ${observed.join("; ")}`,
+  );
+  return false;
+}
+
 export async function handleMetaConnect(
   env: MetaEnv,
   input: {
@@ -704,29 +772,13 @@ export async function handleMetaConnect(
     // Business/Creator account appears as the Page's
     // instagram_business_account, so the link check below is the
     // professional-account proof (a personal account fails it as
-    // not_linked).
-    const linkRes = await d.fetchImpl(
-      `${GRAPH_HOST}/${encodeURIComponent(env.META_PAGE_ID!)}?fields=instagram_business_account`,
-      { headers: { Authorization: `Bearer ${env.META_PAGE_ACCESS_TOKEN!}` } },
-    );
-    if (!linkRes.ok) {
-      const graphError = await readGraphError(linkRes);
-      if (isTokenExpired(linkRes.status, graphError)) {
-        throw new MetaError(
-          400,
-          "Page token expired — generate a new long-lived token",
-          "token_expired",
-        );
-      }
-      throw new MetaError(
-        502,
-        `could not check the Page link (Graph API returned ${linkRes.status})`,
-      );
-    }
-    const linkBody = (await linkRes.json()) as {
-      instagram_business_account?: { id?: string };
-    };
-    if (linkBody.instagram_business_account?.id !== ig.id) {
+    // not_linked). Page token first, IG token as fallback — see
+    // checkIgPageLink for the field-filtering reason.
+    const linked = await checkIgPageLink(d.fetchImpl, env.META_PAGE_ID!, ig.id, [
+      { label: "page-token", token: env.META_PAGE_ACCESS_TOKEN! },
+      { label: "ig-token", token: env.META_IG_ACCESS_TOKEN! },
+    ]);
+    if (!linked) {
       throw new MetaError(
         400,
         "Instagram account is not linked to this Facebook Page",

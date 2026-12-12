@@ -42,10 +42,13 @@
 // {accessToken, accountId}, connect() verifies the IG account
 // directly with GET /{ig-user-id}?fields=id,username. When
 // credentials.pageId is also supplied, the Page link is verified
-// with GET /{page-id}?fields=instagram_business_account — it must
-// return this IG id, else connect fails with a clear "not linked"
-// error. That check uses credentials.pageAccessToken when supplied
-// (the IG system-user token has no pages_* permission).
+// with GET /{page-id}?fields=instagram_business_account,
+// connected_instagram_account — either field must return this IG
+// id, else connect fails with a clear "not linked" error. That
+// check tries credentials.pageAccessToken first, then the IG
+// token: Graph omits the linkage fields for a token without
+// instagram_basic (the Page token), while the IG system-user
+// token carries it. See verifyPageLink.
 // Demo mode: fixtures answer every step; labelled "ডেমো মোড" in UI.
 
 import { BaseProvider, type BaseProviderOptions } from "./base";
@@ -139,30 +142,60 @@ export class InstagramProvider extends BaseProvider {
   /**
    * When credentials.pageId is set, verify the IG account is linked
    * to that Facebook Page: GET /{page-id}?fields=
-   * instagram_business_account must return this IG id. Uses the
-   * Page token when supplied — the IG system-user token carries
-   * instagram_* permissions but no pages_* permission. Skipped when
-   * no pageId is configured.
+   * instagram_business_account,connected_instagram_account must
+   * return this IG id in either field. Tries the Page token first
+   * (when supplied), then the IG token: Graph field-level
+   * permission filtering silently OMITS the linkage fields for a
+   * token without instagram_basic — which the Page token does not
+   * carry — while the IG system-user token does (verified live
+   * 2026-12-12). A failed/erroring attempt never aborts the check
+   * while another token can still prove the link. Skipped when no
+   * pageId is configured.
    */
   private async verifyPageLink(igUserId: string): Promise<void> {
     const pageId = this.credentials.pageId;
     if (!pageId) return;
+    const attempts: { label: string; headers: Record<string, string> }[] = [];
     const pageToken = this.credentials.pageAccessToken;
-    const { body } = await this.requestJson(
-      `${GRAPH_HOST}/${pageId}?fields=instagram_business_account`,
-      {
-        headers: pageToken
-          ? { Authorization: `Bearer ${pageToken}` }
-          : this.authHeaders(),
-      },
-    );
-    const linkedId = (body as { instagram_business_account?: { id?: string } })
-      .instagram_business_account?.id;
-    if (linkedId !== igUserId) {
-      throw new Error(
-        "Instagram account is not linked to this Facebook Page — link the Business/Creator account to the Page in Meta Business Suite first",
-      );
+    if (pageToken) {
+      attempts.push({
+        label: "page-token",
+        headers: { Authorization: `Bearer ${pageToken}` },
+      });
     }
+    if (!pageToken || pageToken !== this.credentials.accessToken) {
+      attempts.push({ label: "ig-token", headers: this.authHeaders() });
+    }
+    const observed: string[] = [];
+    for (const { label, headers } of attempts) {
+      try {
+        const { body } = await this.requestJson(
+          `${GRAPH_HOST}/${pageId}?fields=instagram_business_account,connected_instagram_account`,
+          { headers },
+        );
+        const fields = body as {
+          instagram_business_account?: { id?: string };
+          connected_instagram_account?: { id?: string };
+        };
+        const businessId = fields.instagram_business_account?.id;
+        const connectedId = fields.connected_instagram_account?.id;
+        if (businessId === igUserId || connectedId === igUserId) return;
+        observed.push(
+          `${label}: instagram_business_account=${businessId ?? "absent"}, ` +
+            `connected_instagram_account=${connectedId ?? "absent"}`,
+        );
+      } catch (err) {
+        observed.push(
+          `${label}: ${err instanceof Error ? err.message : "request failed"}`,
+        );
+      }
+    }
+    console.error(
+      `instagram Page-link check: no match for page ${pageId}, ig ${igUserId} — ${observed.join("; ")}`,
+    );
+    throw new Error(
+      "Instagram account is not linked to this Facebook Page — link the Business/Creator account to the Page in Meta Business Suite first",
+    );
   }
 
   /**

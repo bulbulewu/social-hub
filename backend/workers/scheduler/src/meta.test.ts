@@ -1,6 +1,8 @@
 // Meta Graph API handlers tests (scheduler Worker, Workstream B).
 // All network calls are mocked — no Meta Graph API, Supabase, or
-// live provider is ever touched. Test placeholders only ("test-token").
+// live provider is ever touched. Test placeholders only
+// ("page-secret" / "ig-secret", distinct so the stub can tell the
+// Page-link check attempts apart).
 //
 // The fetch stub answers the Supabase auth + membership calls and
 // the direct Graph calls the handlers make. The provider used by the
@@ -42,9 +44,9 @@ const FULL_ENV: MetaEnv = {
   META_APP_ID: "app_1",
   META_APP_SECRET: "secret-1",
   META_PAGE_ID: "page_1",
-  META_PAGE_ACCESS_TOKEN: "test-token",
+  META_PAGE_ACCESS_TOKEN: "page-secret",
   META_IG_USER_ID: "ig_1",
-  META_IG_ACCESS_TOKEN: "test-token",
+  META_IG_ACCESS_TOKEN: "ig-secret",
 };
 
 function jsonResponse(status: number, body: unknown) {
@@ -152,16 +154,35 @@ interface StubOptions {
   igExpired?: boolean;
   /** False = the Page's instagram_business_account is a different id. */
   igLinked?: boolean;
+  /**
+   * Page-link check scenarios (Graph field-level permission
+   * filtering, verified live 2026-12-12): which token's read
+   * proves the link. "page" (default) = Page-token read returns
+   * the match; "ig" = Page-token read omits the linkage fields
+   * (no instagram_basic), IG-token read returns the match;
+   * "connected" = the match appears under
+   * connected_instagram_account only; "none" = neither read shows
+   * a match.
+   */
+  igLinkMatch?: "page" | "ig" | "connected" | "none";
+  /** HTTP status for the Page-token link read (erroring attempt). */
+  igLinkPageStatus?: number;
+  /** HTTP status for the IG-token link read (erroring attempt). */
+  igLinkIgStatus?: number;
   pageTokenValid?: boolean;
   igTokenValid?: boolean;
 }
 
 function stubFetch(options: StubOptions = {}) {
-  const requests: { url: string; method: string }[] = [];
+  const requests: { url: string; method: string; authorization?: string }[] = [];
   const goodJwt = options.goodJwt ?? "good-jwt";
   const fetchImpl = async (input: string, init: RequestInit = {}) => {
-    requests.push({ url: input, method: init.method ?? "GET" });
     const headers = (init.headers ?? {}) as Record<string, string>;
+    requests.push({
+      url: input,
+      method: init.method ?? "GET",
+      authorization: headers.Authorization,
+    });
     if (input === `${SUPABASE_URL}/auth/v1/user`) {
       const auth = headers.Authorization ?? "";
       return auth === `Bearer ${goodJwt}`
@@ -186,16 +207,44 @@ function stubFetch(options: StubOptions = {}) {
         ? jsonResponse(400, { error: { code: 190, message: "expired" } })
         : jsonResponse(200, { id: "page_1" });
     }
-    if (input === `${GRAPH_HOST}/page_1?fields=instagram_business_account`) {
-      if (options.pageExpired) {
+    if (
+      input ===
+      `${GRAPH_HOST}/page_1?fields=instagram_business_account,connected_instagram_account`
+    ) {
+      const isPageToken = headers.Authorization === "Bearer page-secret";
+      if (isPageToken && options.pageExpired) {
         return jsonResponse(400, {
           error: { code: 190, message: "Error validating access token" },
         });
       }
+      const errStatus = isPageToken
+        ? options.igLinkPageStatus
+        : options.igLinkIgStatus;
+      if (errStatus) {
+        return jsonResponse(errStatus, {
+          error: { code: 10, message: "permission denied" },
+        });
+      }
+      const match = options.igLinkMatch ?? "page";
+      if (options.igLinked === false || match === "none") {
+        return jsonResponse(200, {
+          instagram_business_account: { id: "ig_other" },
+        });
+      }
+      if (match === "connected") {
+        return isPageToken
+          ? jsonResponse(200, { connected_instagram_account: { id: "ig_1" } })
+          : jsonResponse(200, {});
+      }
+      if (match === "ig") {
+        // Field filtering: the Page token (no instagram_basic)
+        // sees neither linkage field; the IG token sees the match.
+        return isPageToken
+          ? jsonResponse(200, { id: "page_1" })
+          : jsonResponse(200, { instagram_business_account: { id: "ig_1" } });
+      }
       return jsonResponse(200, {
-        instagram_business_account: {
-          id: options.igLinked === false ? "ig_other" : "ig_1",
-        },
+        instagram_business_account: { id: "ig_1" },
       });
     }
     // Instagram account on graph.facebook.com (Unified Login SUAT;
@@ -262,7 +311,10 @@ function mockProviderHttp(scenario: "fb-ok" | "fb-fail" | "ig-ok"): HttpClient {
         username: "test_ig",
       });
     }
-    if (url === `${GRAPH_HOST}/page_1?fields=instagram_business_account`) {
+    if (
+      url ===
+      `${GRAPH_HOST}/page_1?fields=instagram_business_account,connected_instagram_account`
+    ) {
       return cannedResponse(200, { instagram_business_account: { id: "ig_1" } });
     }
     // Instagram container flow (graph.facebook.com).
@@ -345,7 +397,8 @@ describe("getMetaStatus", () => {
       instagram: { ready: false, liveVerified: false, liveEnabled: true },
     });
     // No secret value ever appears in the body.
-    expect(JSON.stringify(result.body)).not.toContain("test-token");
+    expect(JSON.stringify(result.body)).not.toContain("page-secret");
+    expect(JSON.stringify(result.body)).not.toContain("ig-secret");
     expect(requests.some((r) => r.url.includes("graph.facebook.com"))).toBe(false);
     expect(requests.some((r) => r.url.includes("graph.instagram.com"))).toBe(false);
   });
@@ -546,6 +599,100 @@ describe("handleMetaConnect", () => {
       code: "not_linked",
     });
     expect(store.accounts).toEqual([]);
+  });
+
+  // Page-link check fallback (2026-12-12): Graph omits the linkage
+  // fields for the Page token (no instagram_basic), so the check
+  // retries with the IG token and accepts either linkage field.
+  const LINK_URL = `${GRAPH_HOST}/page_1?fields=instagram_business_account,connected_instagram_account`;
+
+  it("instagram link proven by IG token when Page-token read omits the fields", async () => {
+    const store = new InMemoryMetaStore();
+    const { fetchImpl, requests } = stubFetch({ igLinkMatch: "ig" });
+    const result = await handleMetaConnect(
+      FULL_ENV,
+      { ...AUTH, platform: "instagram" },
+      deps(store, fetchImpl),
+    );
+    expect(result).toEqual({ status: 200, body: { ok: true, displayName: "test_ig" } });
+    expect(store.accounts[0]?.externalAccountId).toBe("ig_1");
+    const linkReads = requests.filter((r) => r.url === LINK_URL);
+    expect(linkReads.map((r) => r.authorization)).toEqual([
+      "Bearer page-secret",
+      "Bearer ig-secret",
+    ]);
+  });
+
+  it("instagram link proven via connected_instagram_account field", async () => {
+    const store = new InMemoryMetaStore();
+    const { fetchImpl } = stubFetch({ igLinkMatch: "connected" });
+    const result = await handleMetaConnect(
+      FULL_ENV,
+      { ...AUTH, platform: "instagram" },
+      deps(store, fetchImpl),
+    );
+    expect(result).toEqual({ status: 200, body: { ok: true, displayName: "test_ig" } });
+    expect(store.accounts[0]?.externalAccountId).toBe("ig_1");
+  });
+
+  it("instagram link: neither token shows a match -> not_linked, observed ids logged", async () => {
+    const store = new InMemoryMetaStore();
+    const { fetchImpl, requests } = stubFetch({ igLinkMatch: "none" });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await handleMetaConnect(
+        FULL_ENV,
+        { ...AUTH, platform: "instagram" },
+        deps(store, fetchImpl),
+      );
+      expect(result.status).toBe(400);
+      expect(result.body).toEqual({
+        ok: false,
+        error: "Instagram account is not linked to this Facebook Page",
+        code: "not_linked",
+      });
+      expect(store.accounts).toEqual([]);
+      // Both tokens were tried before giving up.
+      const linkReads = requests.filter((r) => r.url === LINK_URL);
+      expect(linkReads.map((r) => r.authorization)).toEqual([
+        "Bearer page-secret",
+        "Bearer ig-secret",
+      ]);
+      // Diagnosis log carries observed ids, never token values.
+      const logged = errorSpy.mock.calls.flat().join(" ");
+      expect(logged).toContain("ig_other");
+      expect(logged).not.toContain("page-secret");
+      expect(logged).not.toContain("ig-secret");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("instagram link: Page-token read errors (403) but IG token matches -> success", async () => {
+    const store = new InMemoryMetaStore();
+    const { fetchImpl } = stubFetch({ igLinkMatch: "ig", igLinkPageStatus: 403 });
+    const result = await handleMetaConnect(
+      FULL_ENV,
+      { ...AUTH, platform: "instagram" },
+      deps(store, fetchImpl),
+    );
+    expect(result).toEqual({ status: 200, body: { ok: true, displayName: "test_ig" } });
+    expect(store.accounts[0]?.externalAccountId).toBe("ig_1");
+  });
+
+  it("instagram link: IG-token read errors but Page token matches -> success, no retry needed", async () => {
+    const store = new InMemoryMetaStore();
+    const { fetchImpl, requests } = stubFetch({ igLinkIgStatus: 403 });
+    const result = await handleMetaConnect(
+      FULL_ENV,
+      { ...AUTH, platform: "instagram" },
+      deps(store, fetchImpl),
+    );
+    expect(result).toEqual({ status: 200, body: { ok: true, displayName: "test_ig" } });
+    // Page-token attempt already proved the link: exactly one read.
+    const linkReads = requests.filter((r) => r.url === LINK_URL);
+    expect(linkReads).toHaveLength(1);
+    expect(linkReads[0]?.authorization).toBe("Bearer page-secret");
   });
 
   it("instagram success with the DEFAULT fetch (no injected fetchImpl): no Illegal invocation", async () => {

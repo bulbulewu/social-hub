@@ -4,7 +4,7 @@
 // field, no Instagram Login OAuth).
 // Mocked HTTP only: the container -> poll -> publish flow is asserted
 // request by request. No real Meta API is called.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cannedResponse, createRecordingClient } from "../http";
 import { InstagramProvider, INSTAGRAM_GRAPH_HOST } from "../instagram";
 import { GRAPH_HOST, PAGE_TOKEN_EXPIRED_MESSAGE } from "../facebook";
@@ -200,6 +200,18 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
     pageId?: string;
     pageAccessToken?: string;
     linkedIgId?: string | null;
+    /**
+     * Page-link check scenarios (Graph field filtering, verified
+     * live 2026-12-12): "ig" = Page-token read omits the linkage
+     * fields, IG-token read returns the match; "connected" = match
+     * under connected_instagram_account only; "none" = neither
+     * token's read shows a match.
+     */
+    linkMatch?: "ig" | "connected" | "none";
+    /** HTTP status for the Page-token link read (erroring attempt). */
+    linkPageStatus?: number;
+    /** HTTP status for the IG-token link read (erroring attempt). */
+    linkIgStatus?: number;
   } = {}) {
     const { client, requests } = createRecordingClient((req) => {
       if (req.url.includes("/ig_123?fields=id,username")) {
@@ -207,6 +219,32 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
         return cannedResponse(200, { id: "ig_123", username: "test_ig" });
       }
       if (req.url.includes("/page_1?fields=instagram_business_account")) {
+        const isPageToken = req.headers.Authorization === "Bearer page-token";
+        const errStatus = isPageToken
+          ? overrides.linkPageStatus
+          : overrides.linkIgStatus;
+        if (errStatus) {
+          return cannedResponse(errStatus, {
+            error: { message: "permission denied", code: 10 },
+          });
+        }
+        if (overrides.linkMatch === "none") {
+          return cannedResponse(200, {
+            instagram_business_account: { id: "ig_999" },
+          });
+        }
+        if (overrides.linkMatch === "connected") {
+          return isPageToken
+            ? cannedResponse(200, { connected_instagram_account: { id: "ig_123" } })
+            : cannedResponse(200, {});
+        }
+        if (overrides.linkMatch === "ig") {
+          // Field filtering: Page token (no instagram_basic) sees
+          // neither linkage field; IG token sees the match.
+          return isPageToken
+            ? cannedResponse(200, { id: "page_1" })
+            : cannedResponse(200, { instagram_business_account: { id: "ig_123" } });
+        }
         const linked = overrides.linkedIgId;
         return linked === null
           ? cannedResponse(200, {})
@@ -285,6 +323,75 @@ describe("InstagramProvider server-token connect (Workstream A)", () => {
     const res = await provider.connect();
     expect(res.ok).toBe(false);
     expect(res.error?.message).toContain("not linked to this Facebook Page");
+  });
+
+  // Page-link fallback (2026-12-12): Graph omits the linkage
+  // fields for the Page token (no instagram_basic), so the check
+  // retries with the IG token and accepts either linkage field.
+  it("link proven by IG token when Page-token read omits the fields", async () => {
+    const { provider, requests } = serverTokenProvider({
+      pageId: "page_1",
+      pageAccessToken: "page-token",
+      linkMatch: "ig",
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
+    const linkReads = requests.filter((r) =>
+      r.url.includes("/page_1?fields=instagram_business_account"),
+    );
+    expect(linkReads.map((r) => r.headers.Authorization)).toEqual([
+      "Bearer page-token",
+      "Bearer ig-token",
+    ]);
+    expect(
+      linkReads.every((r) => r.url.includes("connected_instagram_account")),
+    ).toBe(true);
+  });
+
+  it("link proven via connected_instagram_account field", async () => {
+    const { provider } = serverTokenProvider({
+      pageId: "page_1",
+      pageAccessToken: "page-token",
+      linkMatch: "connected",
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
+  });
+
+  it("rejects when neither token's read shows a match", async () => {
+    const { provider, requests } = serverTokenProvider({
+      pageId: "page_1",
+      pageAccessToken: "page-token",
+      linkMatch: "none",
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await provider.connect();
+      expect(res.ok).toBe(false);
+      expect(res.error?.message).toContain("not linked to this Facebook Page");
+      const linkReads = requests.filter((r) =>
+        r.url.includes("/page_1?fields=instagram_business_account"),
+      );
+      expect(linkReads.map((r) => r.headers.Authorization)).toEqual([
+        "Bearer page-token",
+        "Bearer ig-token",
+      ]);
+      // Diagnosis log carries observed ids.
+      expect(errorSpy.mock.calls.flat().join(" ")).toContain("ig_999");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("link proven by IG token when Page-token read errors (403)", async () => {
+    const { provider } = serverTokenProvider({
+      pageId: "page_1",
+      pageAccessToken: "page-token",
+      linkMatch: "ig",
+      linkPageStatus: 403,
+    });
+    const res = await provider.connect();
+    expect(res.ok).toBe(true);
   });
 
   it("maps an expired token (Graph code 190) to auth with the exact message", async () => {

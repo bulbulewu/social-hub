@@ -62,15 +62,16 @@ export interface ProviderCredentials {
   appPassword?: string;
   /** Instagram only: the Facebook Page id the IG Professional account
    *  is linked to. When set, Instagram connect() verifies the link
-   *  (GET /{page-id}?fields=instagram_business_account) and refuses
-   *  an unlinked account. */
+   *  (GET /{page-id}?fields=instagram_business_account,
+   *  connected_instagram_account) and refuses an unlinked account. */
   pageId?: string;
-  /** Instagram only: Page access token used ONLY for the Page-link
-   *  check above. The IG system-user token carries instagram_*
-   *  permissions but no pages_* permission, so reading the Page's
-   *  instagram_business_account field needs the Page token. When
-   *  unset, the check falls back to accessToken. Server-side only,
-   *  never in the client. */
+  /** Instagram only: Page access token tried FIRST for the Page-link
+   *  check above, with the IG accessToken as fallback. Graph omits
+   *  the linkage fields for a token without instagram_basic — which
+   *  the Page token does not carry and the IG system-user token
+   *  does — so both tokens get a chance to prove the link. When
+   *  unset, only accessToken is tried. Server-side only, never in
+   *  the client. */
   pageAccessToken?: string;
   /** Google Business Profile only: the location resource name posts go
    *  to, e.g. "accounts/123/locations/456". When unset, the adapter
