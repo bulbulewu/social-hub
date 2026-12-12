@@ -16,7 +16,7 @@ import {
   UPDATE_POLL_MINUTES,
 } from "../src/lib/update-check";
 
-const APP_VERSION = "0.2.9";
+const APP_VERSION = "0.3.0";
 const MENU_ID = "social-hub-share";
 
 interface SharePayload {

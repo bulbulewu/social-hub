@@ -1,6 +1,32 @@
 {
-  "latest": "0.2.9",
+  "latest": "0.3.0",
   "releases": [
+    {
+      "date": "2026-12-12",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/Social.Hub_0.3.0_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/Social.Hub_0.3.0_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/Social.Hub_0.3.0_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/Social.Hub_0.3.0_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.3.0/social-hub-extension-v0.3.0.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.3.0 — Facebook ও Instagram এখন Live, Blogger যুক্ত",
+      "title_en": "Social Hub v0.3.0 — Facebook & Instagram now Live, Blogger added",
+      "type": "app",
+      "version": "0.3.0",
+      "what_changed_bn": "Facebook Page (মজার ধামাকা) আর Instagram (@mojar_dhamaka_bd) এখন সত্যিই Live — Connect সম্পন্ন, টেস্ট পোস্ট প্রকাশিত ও যাচাই করা, Live সুইচ চালু; সময়সূচির পোস্ট এখন আসলেই প্রকাশ হবে। Blogger ১৮তম প্ল্যাটফর্ম হিসেবে যুক্ত ও Connect করা। আরও: YouTube Growth-এর রাতের snapshot ঠিক করা হয়েছে, আর Settings-এ Live থাকলে কার্ডে সবুজ 'Live mode' ব্যাজ দেখাবে (আগে ভুল করে 'Demo mode' দেখাত)।",
+      "what_changed_en": "The Facebook Page (Mojar Dhamaka) and Instagram (@mojar_dhamaka_bd) are now truly Live — connected, test posts published and verified, Live switch on; scheduled posts now really publish. Blogger added and connected as the 18th platform. Also: the nightly YouTube Growth snapshot is fixed, and Settings cards now show a green 'Live mode' badge when live (previously they wrongly read 'Demo mode').",
+      "what_to_do_bn": [
+        "কিছু করতে হবে না — Facebook/Instagram-এর Live অবস্থা Settings-এ দেখে নিতে পারেন।",
+        "Android-এ নতুন APK আগেরটির ওপরেই ইনস্টল হবে।"
+      ],
+      "what_to_do_en": [
+        "Nothing to do — you can check the Facebook/Instagram Live status in Settings.",
+        "On Android, the new APK installs over the previous one."
+      ]
+    },
     {
       "date": "2026-12-11",
       "download": {

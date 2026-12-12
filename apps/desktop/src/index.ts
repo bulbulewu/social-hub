@@ -26,7 +26,7 @@ export const UPDATER_ENDPOINT_TEMPLATE =
 export const DESKTOP_CONFIG = {
   productName: "Social Hub",
   identifier: "com.socialhub.app",
-  version: "0.2.9",
+  version: "0.3.0",
   frontendDist: "../../apps/web/dist",
   deepLinkScheme: DEEP_LINK_SCHEME,
   oauthCallbackUrl: OAUTH_CALLBACK_URL,
