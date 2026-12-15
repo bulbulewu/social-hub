@@ -17,6 +17,7 @@ import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@soc
 import { buildScheduleConfirmSummary, resolveScheduleAction } from "../lib/scheduleConfirm";
 import { metaEffectiveLive, useMetaStatus, type MetaPlatform } from "../lib/metaStatus";
 import { publishedUrlForTarget } from "../lib/publishedUrl";
+import { CANCELLED_LABEL, statusAfterMove } from "../lib/calendarPosts";
 import { EmptyState, Modal } from "../components/ui";
 import { BulkBar } from "../components/BulkBar";
 import { PausedBanner } from "../components/PausedBanner";
@@ -283,9 +284,28 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     // updates the post being edited — never a duplicate.
     const action = resolveScheduleAction(editingPost?.id ?? null, true);
     if (action === "update" && editingPost) {
+      // Re-scheduling a draft / failed / cancelled post must move it
+      // out of draft (and clear the cancelled label), or the
+      // scheduler would never publish it. Published history keeps
+      // its status.
+      const nextStatus =
+        editingPost.status === "published"
+          ? editingPost.status
+          : scheduledAt
+            ? statusAfterMove(editingPost, { approvalRequired, canApprove })
+            : "draft";
       await updatePost(
         editingPost.id,
-        { body: body.trim(), media, scheduledAt, youtubePrivacy, isEvergreen, recycleIntervalDays },
+        {
+          body: body.trim(),
+          media,
+          scheduledAt,
+          status: nextStatus,
+          labels: (editingPost.labels ?? []).filter((l) => l !== CANCELLED_LABEL),
+          youtubePrivacy,
+          isEvergreen,
+          recycleIntervalDays,
+        },
         selected,
       );
       setNotice(strings.composer.postUpdated);

@@ -125,6 +125,13 @@ export interface Post {
   recycleIntervalDays?: number | null;
   evergreenPaused?: boolean | null;
   lastPublishedAt?: string | null;
+  /**
+   * posts.labels (migration 0022). A cancelled schedule keeps its
+   * history as a draft with the "cancelled" label, so the calendar
+   * can refuse to drag it back (v0.4.0 Phase 2). Absent on rows
+   * loaded before 0022 was applied.
+   */
+  labels?: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

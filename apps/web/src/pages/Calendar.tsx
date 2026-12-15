@@ -3,14 +3,24 @@
 // to reschedule (keeps the post's time of day), click a chip to edit it
 // in the Composer. Posts persist in localStorage (demo) / Supabase
 // (live) through the posts store, so they survive a reload.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSettings } from "../lib/settings";
 import { usePosts } from "../lib/posts";
 import { BulkBar } from "../components/BulkBar";
 import { EmptyState } from "../components/ui";
 import { DEMO_PLATFORM_LABELS, type Post, type PostStatus } from "../lib/demo";
 import { evergreenPosts, nextRecycleAtForPost } from "../lib/evergreen";
-import { formatInZone, utcToZonedParts, zonedDayKey, zonedWallToUtc } from "../lib/timezone";
+import {
+  canCancelPost,
+  canMovePost,
+  groupPostsByDay,
+  isCancelledPost,
+  postLinkPreview,
+  type MoveRefusal,
+} from "../lib/calendarPosts";
+import { useAuth } from "../lib/auth";
+import { Modal } from "../components/ui";
+import { formatInZone, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
 import type { PageId } from "../lib/pages";
 
 const CHIP_STYLES: Record<PostStatus, string> = {
@@ -46,16 +56,19 @@ function Chip({
   post,
   selected,
   onToggleSelect,
-  onEdit,
+  onOpen,
 }: {
   post: Post;
   selected: boolean;
   onToggleSelect: () => void;
-  onEdit: () => void;
+  onOpen: () => void;
 }) {
   const { strings } = useSettings();
   const { timezone, canEdit } = usePosts();
   const time = post.scheduledAt ? utcToZonedParts(post.scheduledAt, timezone).time : null;
+  const movable = canEdit && canMovePost(post).ok;
+  const link = postLinkPreview(post);
+  const cancelled = isCancelledPost(post);
   return (
     <div className="flex items-start gap-1">
       {canEdit && (
@@ -69,14 +82,20 @@ function Chip({
       )}
       <button
         type="button"
-        draggable
+        draggable={movable}
         onDragStart={(e) => {
+          if (!movable) {
+            e.preventDefault();
+            return;
+          }
           e.dataTransfer.setData("text/plain", post.id);
           e.dataTransfer.effectAllowed = "move";
         }}
-        onClick={onEdit}
+        onClick={onOpen}
         title={`${strings.calendar.clickToEdit} — ${strings.postStatus[post.status]}`}
-        className={`w-full cursor-grab rounded-md px-1.5 py-1 text-left text-xs active:cursor-grabbing ${CHIP_STYLES[post.status]}`}
+        className={`w-full rounded-md px-1.5 py-1 text-left text-xs ${
+          movable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
+        } ${CHIP_STYLES[post.status]}`}
       >
         <span className="block truncate font-medium">
           {time ? `${time} ` : ""}
@@ -84,7 +103,10 @@ function Chip({
         </span>
         <span className="block truncate opacity-75">
           {post.targets.map((t) => DEMO_PLATFORM_LABELS[t.platform]).join(", ")}
+          {" · "}
+          {cancelled ? strings.calendar.cancelledBadge : strings.postStatus[post.status]}
         </span>
+        {link && <span className="block truncate opacity-75">🔗 {link}</span>}
       </button>
     </div>
   );
@@ -92,11 +114,14 @@ function Chip({
 
 export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { strings, lang } = useSettings();
+  const { currentWorkspace } = useAuth();
+  const workspaceId = currentWorkspace?.id ?? null;
   const {
     posts,
     timezone,
     setEditingPostId,
     reschedulePost,
+    cancelScheduledPost,
     canEdit,
     workspaceEvergreenPaused,
     setWorkspaceEvergreenPaused,
@@ -105,8 +130,27 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
   const [view, setView] = useState<"week" | "month">("month");
   const [cursor, setCursor] = useState(() => new Date());
   const [notice, setNotice] = useState("");
+  const [noticeIsError, setNoticeIsError] = useState(false);
   // Phase 11 bulk operations: selected post ids for the BulkBar.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // v0.4.0 Phase 2: click a chip -> detail panel (edit time by
+  // keyboard, edit in Composer, or cancel with confirmation).
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailDate, setDetailDate] = useState("");
+  const [detailTime, setDetailTime] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Workspace switch: clear selection/detail/notice so nothing from
+  // the previous workspace can be acted on in the new one.
+  useEffect(() => {
+    setSelectedIds([]);
+    setDetailId(null);
+    setConfirmCancel(false);
+    setNotice("");
+    setNoticeIsError(false);
+  }, [workspaceId]);
+
   const selectedPosts = useMemo(
     () => posts.filter((p) => selectedIds.includes(p.id)),
     [posts, selectedIds],
@@ -115,34 +159,65 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const today = useMemo(() => new Date(), []);
 
-  const byDay = useMemo(() => {
-    const map = new Map<string, Post[]>();
-    for (const post of posts) {
-      if (!post.scheduledAt) continue;
-      const key = zonedDayKey(post.scheduledAt, timezone);
-      const list = map.get(key) ?? [];
-      list.push(post);
-      map.set(key, list);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) =>
-        (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? ""),
-      );
-    }
-    return map;
-  }, [posts, timezone]);
+  const byDay = useMemo(
+    () => groupPostsByDay(posts, workspaceId, timezone),
+    [posts, workspaceId, timezone],
+  );
 
   const unscheduled = useMemo(
     () => posts.filter((p) => !p.scheduledAt),
+    [posts],
+  );
+  const scheduledCount = useMemo(
+    () => posts.filter((p) => p.scheduledAt).length,
     [posts],
   );
 
   // Phase 11 evergreen: published posts that recycle every N days.
   const evergreen = useMemo(() => evergreenPosts(posts), [posts]);
 
+  const detailPost = useMemo(
+    () => posts.find((p) => p.id === detailId) ?? null,
+    [posts, detailId],
+  );
+
+  const refusalText = (reason?: MoveRefusal): string => {
+    switch (reason) {
+      case "published":
+        return strings.calendar.cannotMovePublished;
+      case "publishing":
+        return strings.calendar.cannotMovePublishing;
+      case "cancelled":
+        return strings.calendar.cannotMoveCancelled;
+      case "past":
+        return strings.calendar.cannotMovePast;
+      default:
+        return strings.calendar.moveFailed;
+    }
+  };
+
+  const showNotice = (text: string, isError = false) => {
+    setNotice(text);
+    setNoticeIsError(isError);
+  };
+
   const editPost = (post: Post) => {
+    setDetailId(null);
     setEditingPostId(post.id);
     onNavigate("composer");
+  };
+
+  const openDetail = (post: Post) => {
+    setDetailId(post.id);
+    setConfirmCancel(false);
+    if (post.scheduledAt) {
+      const parts = utcToZonedParts(post.scheduledAt, timezone);
+      setDetailDate(parts.date);
+      setDetailTime(parts.time);
+    } else {
+      setDetailDate("");
+      setDetailTime("09:00");
+    }
   };
 
   const dropOnDay = async (e: React.DragEvent, day: Date) => {
@@ -150,12 +225,62 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
     const postId = e.dataTransfer.getData("text/plain");
     const post = posts.find((p) => p.id === postId);
     if (!post) return;
+    const guard = canMovePost(post);
+    if (!guard.ok) {
+      showNotice(refusalText(guard.reason), true);
+      return;
+    }
     const time = post.scheduledAt
       ? utcToZonedParts(post.scheduledAt, timezone).time
       : "09:00";
     const dateStr = dayKey(day, timezone);
-    await reschedulePost(post.id, zonedWallToUtc(dateStr, time, timezone));
-    setNotice(strings.calendar.rescheduled);
+    const result = await reschedulePost(
+      post.id,
+      zonedWallToUtc(dateStr, time, timezone),
+    );
+    if (result.ok) showNotice(strings.calendar.rescheduled);
+    else showNotice(refusalText(result.reason), true);
+  };
+
+  const saveDetailTime = async () => {
+    if (!detailPost || !detailDate || !detailTime) return;
+    setBusy(true);
+    try {
+      const result = await reschedulePost(
+        detailPost.id,
+        zonedWallToUtc(detailDate, detailTime, timezone),
+      );
+      if (result.ok) {
+        showNotice(strings.calendar.rescheduled);
+        setDetailId(null);
+      } else {
+        showNotice(refusalText(result.reason), true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doCancel = async () => {
+    if (!detailPost) return;
+    setBusy(true);
+    try {
+      const result = await cancelScheduledPost(detailPost.id);
+      setConfirmCancel(false);
+      if (result.ok) {
+        showNotice(strings.calendar.cancelled);
+        setDetailId(null);
+      } else {
+        showNotice(
+          result.reason === "error"
+            ? strings.calendar.cancelFailed
+            : refusalText(result.reason),
+          true,
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const weekDays =
@@ -218,7 +343,7 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
               post={p}
               selected={selectedIds.includes(p.id)}
               onToggleSelect={() => toggleSelect(p.id)}
-              onEdit={() => editPost(p)}
+              onOpen={() => openDetail(p)}
             />
           ))}
         </div>
@@ -233,6 +358,10 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.calendar.title}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">{strings.calendar.subtitle}</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{strings.calendar.dragHint}</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {strings.calendar.timezone}: {timezone}
+            {currentWorkspace ? ` · ${currentWorkspace.name}` : ""}
+          </p>
         </div>
         <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700" role="group">
           {(["week", "month"] as const).map((v) => (
@@ -322,8 +451,20 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           </>
         )}
         {notice && (
-          <p role="status" className="mt-3 text-sm text-green-700 dark:text-green-300">
+          <p
+            role={noticeIsError ? "alert" : "status"}
+            className={`mt-3 text-sm ${
+              noticeIsError
+                ? "text-red-700 dark:text-red-300"
+                : "text-green-700 dark:text-green-300"
+            }`}
+          >
             {notice}
+          </p>
+        )}
+        {scheduledCount === 0 && posts.length > 0 && (
+          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+            {strings.calendar.noScheduled}
           </p>
         )}
       </section>
@@ -343,7 +484,7 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
                   post={p}
                   selected={selectedIds.includes(p.id)}
                   onToggleSelect={() => toggleSelect(p.id)}
-                  onEdit={() => editPost(p)}
+                  onOpen={() => openDetail(p)}
                 />
               </div>
             ))}
@@ -424,6 +565,140 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
           </ul>
         )}
       </section>
+
+
+      {detailPost && (
+        <Modal
+          title={strings.calendar.detailTitle}
+          onClose={() => {
+            setDetailId(null);
+            setConfirmCancel(false);
+          }}
+        >
+          <div className="space-y-3 text-sm text-slate-700 dark:text-slate-200">
+            <p className="whitespace-pre-wrap break-words">{detailPost.body}</p>
+            {postLinkPreview(detailPost) && (
+              <p className="break-all">
+                {strings.calendar.link}:{" "}
+                <a
+                  href={postLinkPreview(detailPost) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-700 underline dark:text-blue-300"
+                >
+                  {postLinkPreview(detailPost)}
+                </a>
+              </p>
+            )}
+            <p>
+              {strings.calendar.platforms}:{" "}
+              {detailPost.targets
+                .map((t) => DEMO_PLATFORM_LABELS[t.platform])
+                .join(", ") || "—"}
+            </p>
+            <p>
+              {strings.calendar.status}:{" "}
+              {isCancelledPost(detailPost)
+                ? strings.calendar.cancelledBadge
+                : strings.postStatus[detailPost.status]}
+              {detailPost.scheduledAt
+                ? ` · ${formatInZone(detailPost.scheduledAt, timezone, lang)} (${timezone})`
+                : ""}
+            </p>
+
+            {!canMovePost(detailPost).ok && (
+              <p role="alert" className="text-amber-700 dark:text-amber-300">
+                {refusalText(canMovePost(detailPost).reason)}
+              </p>
+            )}
+
+            {canEdit && canMovePost(detailPost).ok && !confirmCancel && (
+              <div>
+                <p className="mb-1 font-medium">{strings.calendar.changeTime}</p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="date"
+                    value={detailDate}
+                    onChange={(e) => setDetailDate(e.target.value)}
+                    aria-label={strings.calendar.changeTime}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <input
+                    type="time"
+                    value={detailTime}
+                    onChange={(e) => setDetailTime(e.target.value)}
+                    aria-label={strings.calendar.changeTime}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void saveDetailTime()}
+                    disabled={busy || !detailDate || !detailTime}
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {strings.calendar.saveTime}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {confirmCancel ? (
+              <div className="rounded-lg border border-red-300 bg-red-50 p-3 dark:border-red-700 dark:bg-red-950">
+                <p className="font-medium text-red-900 dark:text-red-100">
+                  {strings.calendar.cancelConfirmTitle}
+                </p>
+                <p className="mt-1 text-red-800 dark:text-red-200">
+                  {strings.calendar.cancelConfirmBody}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void doCancel()}
+                    disabled={busy}
+                    className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {strings.calendar.cancelConfirmYes}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancel(false)}
+                    disabled={busy}
+                    className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 disabled:opacity-50"
+                  >
+                    {strings.calendar.cancelConfirmNo}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => editPost(detailPost)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600"
+                >
+                  {strings.calendar.editInComposer}
+                </button>
+                {canEdit && canCancelPost(detailPost).ok && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancel(true)}
+                    className="rounded-lg border border-red-300 px-4 py-2 text-sm text-red-700 dark:border-red-700 dark:text-red-300"
+                  >
+                    {strings.calendar.cancelSchedule}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailId(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600"
+                >
+                  {strings.calendar.close}
+                </button>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
 
       {posts.length === 0 && (
         <EmptyState

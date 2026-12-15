@@ -6,22 +6,18 @@
 // fetches — CORS — the Worker does the live fetching in production).
 // Live mode: the same feed configs are read by the RSS Worker
 // (backend/workers/rss) from the rss_feeds table.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_DAILY_CAP,
-  csvTemplate,
-  parseCsv,
-  rowsToScheduledPosts,
   parseRss,
   processRssItems,
   DEFAULT_RSS_TEMPLATE,
   type AutoReplyMode,
   type AutomationRule,
-  type CsvParseResult,
   type RssFeedConfig,
   type RuleAction,
 } from "@social-hub/core";
-import { DEMO_PLATFORMS, newId, type DemoPlatform, type PostMediaItem } from "../lib/demo";
+import { DEMO_PLATFORMS, type DemoPlatform } from "../lib/demo";
 import { useAuth } from "../lib/auth";
 import { usePosts } from "../lib/posts";
 import { useSettings } from "../lib/settings";
@@ -29,6 +25,7 @@ import { useInbox } from "../lib/inbox";
 import { useAi } from "../lib/ai";
 import { appMode } from "../lib/supabase";
 import { Card } from "../components/ui";
+import { BulkScheduleImport } from "../components/BulkScheduleImport";
 import {
   browserStorage as rssStorage,
   createRssFeedToStore,
@@ -51,9 +48,8 @@ function loadSeen(): Record<string, string[]> {
 export function AutomationsPage() {
   const { strings } = useSettings();
   const { currentWorkspace } = useAuth();
-  const { createPost, approvalRequired } = usePosts();
+  const { createPost } = usePosts();
   const { rules, runs, addRule, toggleRule, deleteRule, setRuleMode } = useInbox();
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // RSS feeds are per workspace (lib/rssFeeds.ts): the list is
   // reloaded on every workspace switch, and a feed added here is
@@ -124,58 +120,6 @@ export function AutomationsPage() {
     setRuleAi(false);
     setRuleMsg(strings.rules.saved);
   };
-
-  // -- Bulk CSV ------------------------------------------------------------
-  const [csvResult, setCsvResult] = useState<CsvParseResult | null>(null);
-  const [csvMsg, setCsvMsg] = useState("");
-
-  const onCsvFile = async (file: File) => {
-    const text = await file.text();
-    setCsvResult(parseCsv(text));
-    setCsvMsg("");
-  };
-
-  const downloadTemplate = () => {
-    const blob = new Blob([csvTemplate()], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "social-hub-template.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const importCsv = async () => {
-    if (!csvResult) return;
-    const drafts = rowsToScheduledPosts(csvResult.validRows);
-    let imported = 0;
-    for (const d of drafts) {
-      const media: PostMediaItem[] = d.media.map((m) => ({
-        id: newId("media"),
-        name: m.url.split("/").pop() ?? "media",
-        kind: m.kind,
-        size: 0,
-        dataUrl: m.kind === "image" ? m.url : undefined,
-        storagePath: m.kind === "video" ? m.url : undefined,
-      }));
-      const post = await createPost(
-        { body: d.body, platforms: d.platforms, media, scheduledAt: d.scheduledAt },
-        approvalRequired,
-      );
-      if (post) imported += 1;
-    }
-    setCsvMsg(`${strings.bulk.imported}: ${imported}`);
-  };
-
-  const errorByLine = useMemo(() => {
-    const map = new Map<number, string[]>();
-    for (const e of csvResult?.errors ?? []) {
-      const list = map.get(e.line) ?? [];
-      list.push(e.message);
-      map.set(e.line, list);
-    }
-    return map;
-  }, [csvResult]);
 
   // -- RSS ------------------------------------------------------------------
   const [feeds, setFeeds] = useState<StoredFeed[]>(() =>
@@ -285,92 +229,7 @@ export function AutomationsPage() {
         <p className="text-sm text-slate-500 dark:text-slate-400">{strings.automations.subtitle}</p>
       </div>
 
-      <Card title={strings.bulk.title} subtitle={strings.bulk.subtitle}>
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{strings.bulk.columns}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".csv,text/csv"
-            className="hidden"
-            aria-label={strings.bulk.upload}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void onCsvFile(f);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            {strings.bulk.upload}
-          </button>
-          <button
-            type="button"
-            onClick={downloadTemplate}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-600 dark:text-slate-200"
-          >
-            {strings.bulk.downloadTemplate}
-          </button>
-        </div>
-        {csvResult && (
-          <div className="mt-4">
-            <p className="text-sm text-slate-700 dark:text-slate-200">
-              {strings.bulk.validRows}: {csvResult.validRows.length} · {strings.bulk.errorRows}:{" "}
-              {new Set(csvResult.errors.map((e) => e.line)).size}
-            </p>
-            {csvResult.headerErrors.length > 0 && (
-              <p role="alert" className="mt-1 text-sm text-red-700 dark:text-red-300">
-                {csvResult.headerErrors.join(" ")}
-              </p>
-            )}
-            <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-700">
-                    <th className="px-2 py-1">{strings.bulk.row}</th>
-                    <th className="px-2 py-1">date/time</th>
-                    <th className="px-2 py-1">platforms</th>
-                    <th className="px-2 py-1">text</th>
-                    <th className="px-2 py-1">{strings.bulk.errors}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {csvResult.rows.slice(0, 50).map((row) => (
-                    <tr key={row.line} className="border-b border-slate-100 dark:border-slate-800">
-                      <td className="px-2 py-1">{row.line}</td>
-                      <td className="px-2 py-1">
-                        {row.date} {row.time}
-                      </td>
-                      <td className="px-2 py-1">{row.platforms}</td>
-                      <td className="max-w-48 truncate px-2 py-1">{row.text}</td>
-                      <td className="px-2 py-1 text-red-700 dark:text-red-300">
-                        {(errorByLine.get(row.line) ?? []).join(" ")}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <button
-              type="button"
-              onClick={() => void importCsv()}
-              disabled={csvResult.validRows.length === 0}
-              className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {strings.bulk.import} ({csvResult.validRows.length})
-            </button>
-            {csvMsg && (
-              <p role="status" className="mt-2 text-sm text-green-700 dark:text-green-300">
-                {csvMsg}
-              </p>
-            )}
-          </div>
-        )}
-        {!csvResult && <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{strings.bulk.empty}</p>}
-      </Card>
+      <BulkScheduleImport />
 
       <Card title={strings.rss.title} subtitle={strings.rss.subtitle}>
         <div className="mt-3 space-y-2">

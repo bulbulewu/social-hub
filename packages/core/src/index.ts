@@ -21,6 +21,32 @@ export type {
   ScheduledPostDraft,
 } from "./bulk";
 export {
+  MAX_BULK_SCHEDULE_ROWS,
+  bulkRowBody,
+  bulkScheduleCsvTemplate,
+  effectivePlatforms,
+  extractLinks,
+  findBulkDuplicates,
+  isValidBulkDate,
+  isValidBulkLink,
+  isValidBulkTime,
+  parseBulkCsv,
+  parseBulkPaste,
+  planBulkSchedule,
+  validateBulkRows,
+} from "./bulkSchedule";
+export type {
+  BulkDuplicateWarning,
+  BulkParseResult,
+  BulkRowError,
+  BulkRowErrorCode,
+  BulkSchedulePlan,
+  BulkScheduleRow,
+  DuplicateMode,
+  ExistingPostLike,
+  PlannedBulkPost,
+} from "./bulkSchedule";
+export {
   BULK_UNDO_WINDOW_MS,
   PUBLISH_LOCK_STALE_MS,
   applyBulkDelete,

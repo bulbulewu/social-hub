@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -35,6 +36,13 @@ import {
 } from "./demo";
 import { DEFAULT_TIMEZONE } from "./timezone";
 import { planTargetRebuild } from "./targetRebuild";
+import {
+  CANCELLED_LABEL,
+  canCancelPost,
+  checkMove,
+  statusAfterMove,
+  type MoveCheck,
+} from "./calendarPosts";
 import {
   browserDemoStorage,
   migrateLegacyDemoKey,
@@ -254,6 +262,22 @@ export interface CreatePostInput {
   isEvergreen?: boolean;
   recycleIntervalDays?: number | null;
   evergreenPaused?: boolean;
+  /**
+   * Exact accounts to target (v0.4.0 Phase 2 bulk schedule). When
+   * present, live targets are created ONLY for these account ids
+   * (validated against the current workspace's active accounts) —
+   * never for another workspace's or an unselected account.
+   */
+  targetAccounts?: { accountId: string; platform: DemoPlatform }[];
+}
+
+export interface CreatePostResult {
+  post: Post | null;
+  /** Platforms that really got a post_targets row. */
+  createdTargetPlatforms: DemoPlatform[];
+  /** Requested platforms with no usable account / failed target. */
+  missingPlatforms: DemoPlatform[];
+  error?: string;
 }
 
 export interface PostsState {
@@ -277,12 +301,21 @@ export interface PostsState {
   /** Phase 11: pause / resume recycling for one evergreen post. */
   setEvergreenPaused: (id: string, paused: boolean) => Promise<void>;
   createPost: (input: CreatePostInput, submitForApproval: boolean) => Promise<Post | null>;
-  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>, platforms?: DemoPlatform[]) => Promise<void>;
+  /** Like createPost, but reports target creation honestly (bulk). */
+  createPostWithResult: (
+    input: CreatePostInput,
+    submitForApproval: boolean,
+    opts?: { requireTargets?: boolean; skipRefresh?: boolean },
+  ) => Promise<CreatePostResult>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>, platforms?: DemoPlatform[]) => Promise<void>;
   deletePost: (id: string) => Promise<void>;
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
   rejectPost: (id: string) => Promise<void>;
-  reschedulePost: (id: string, scheduledAt: string) => Promise<void>;
+  /** Guarded reschedule (calendar drag / time edit) with rollback. */
+  reschedulePost: (id: string, scheduledAt: string) => Promise<MoveCheck>;
+  /** Cancel a schedule: back to draft + "cancelled" label, history kept. */
+  cancelScheduledPost: (id: string) => Promise<MoveCheck>;
   /** Phase 11 bulk operations (snapshot + 1-hour undo). */
   bulkOperations: BulkOperation[];
   /** Latest operation whose undo is still open, or null. */
@@ -313,6 +346,7 @@ interface SupabasePostRow {
   recycle_interval_days: number | null;
   evergreen_paused: boolean | null;
   last_published_at: string | null;
+  labels?: string[] | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -351,6 +385,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const [workspaceEvergreenPaused, setWorkspaceEvergreenPausedState] = useState(false);
 
   const workspaceId = currentWorkspace?.id ?? null;
+  // Latest workspace id for async race guards: a slow load for
+  // workspace A must never overwrite workspace B after a switch.
+  const workspaceRef = useRef(workspaceId);
+  workspaceRef.current = workspaceId;
   const role: Role = currentWorkspace?.role ?? "viewer";
   const canApprove = role === "owner" || role === "approver";
   const canEdit = role === "owner" || role === "editor" || role === "approver";
@@ -401,6 +439,16 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     setTimezoneState(loadTimezoneFor(storage, workspaceId, owner));
   }, [workspaceId]);
 
+  // Workspace switch: clear every per-workspace list immediately so
+  // the previous workspace's posts never flash (or leak) in the new
+  // one while its load is in flight (v0.4.0 Phase 2).
+  useEffect(() => {
+    setPosts([]);
+    setBulkOperations([]);
+    setEditingPostId(null);
+    setWorkspaceEvergreenPausedState(false);
+  }, [workspaceId]);
+
   // -- Live (Supabase) loaders -------------------------------------------
   const loadLivePosts = useCallback(async (wsId: string): Promise<Post[]> => {
     if (!supabase) return [];
@@ -431,6 +479,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       recycleIntervalDays: r.recycle_interval_days ?? null,
       evergreenPaused: r.evergreen_paused ?? false,
       lastPublishedAt: r.last_published_at ?? null,
+      labels: Array.isArray(r.labels) ? r.labels : [],
       createdBy: r.created_by,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -487,7 +536,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (appMode === "live") {
-      setPosts(await loadLivePosts(workspaceId));
+      const loaded = await loadLivePosts(workspaceId);
+      if (workspaceRef.current !== workspaceId) return; // switched mid-load
+      setPosts(loaded);
       // Phase 11: workspace evergreen master toggle.
       if (supabase) {
         const { data } = await supabase
@@ -499,7 +550,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           Boolean((data as { evergreen_paused?: boolean | null } | null)?.evergreen_paused),
         );
       }
-      setBulkOperations(pruneExpiredOperations(await loadLiveBulkOperations(workspaceId)));
+      const ops = pruneExpiredOperations(await loadLiveBulkOperations(workspaceId));
+      if (workspaceRef.current !== workspaceId) return;
+      setBulkOperations(ops);
       return;
     }
     // Persist the one-time orphan assignment so legacy posts stop
@@ -514,7 +567,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     setBulkOperations(ops);
     persistDemoBulkOperations(workspaceId, ops);
     } finally {
-      setLoading(false);
+      if (workspaceRef.current === workspaceId) setLoading(false);
     }
   }, [workspaceId, loadLivePosts, loadLiveBulkOperations]);
 
@@ -548,9 +601,16 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   );
 
   // -- Mutations ------------------------------------------------------------
-  const createPost = useCallback(
-    async (input: CreatePostInput, submitForApproval: boolean): Promise<Post | null> => {
-      if (!workspaceId || !user) return null;
+  const createPostWithResult = useCallback(
+    async (
+      input: CreatePostInput,
+      submitForApproval: boolean,
+      opts?: { requireTargets?: boolean; skipRefresh?: boolean },
+    ): Promise<CreatePostResult> => {
+      const requested = [...new Set(input.platforms)];
+      if (!workspaceId || !user) {
+        return { post: null, createdTargetPlatforms: [], missingPlatforms: requested, error: "no_workspace" };
+      }
       const now = new Date().toISOString();
       // Live mode must use a real UUID: posts.id is a UUID column and
       // posts.workspace_id is a UUID foreign key — local "post_..." ids
@@ -562,11 +622,16 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         : input.scheduledAt
           ? "scheduled"
           : "draft";
-      const targets: PostTarget[] = input.platforms.map((platform) => ({
+      const targets: PostTarget[] = (
+        input.targetAccounts && input.targetAccounts.length > 0
+          ? input.targetAccounts
+          : requested.map((platform) => ({ accountId: "", platform }))
+      ).map((t) => ({
         id: newId("target"),
         postId: id,
-        platform,
-        status: "pending",
+        platform: t.platform,
+        socialAccountId: t.accountId || undefined,
+        status: "pending" as const,
       }));
       const post: Post = {
         id,
@@ -580,6 +645,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         recycleIntervalDays: input.recycleIntervalDays ?? null,
         evergreenPaused: input.evergreenPaused ?? false,
         lastPublishedAt: null,
+        labels: [...NEW_POST_LABELS],
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -589,8 +655,6 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         // Migration 0022 adds posts.labels; until it is applied the
         // insert falls back to a row without labels (see
         // insertPostRowWithLabelsFallback) instead of failing.
-        // Capture the narrowed client: TS cannot narrow `supabase`
-        // inside the insert callback below.
         const db = supabase;
         const { error } = await insertPostRowWithLabelsFallback(
           async (row) => db.from("posts").insert(row),
@@ -608,34 +672,84 @@ export function PostsProvider({ children }: { children: ReactNode }) {
             createdBy: user.id,
           }),
         );
-        if (error) return null;
-        // Targets need a connected social account per platform (Phase 3
-        // connects real accounts). Until one exists the post is stored
-        // without targets; they are created when an account connects.
-        const { data: accounts } = await supabase
+        if (error) {
+          return {
+            post: null,
+            createdTargetPlatforms: [],
+            missingPlatforms: requested,
+            error: error.message ?? "insert_failed",
+          };
+        }
+        // Targets need a connected social account in THIS workspace.
+        // With targetAccounts (bulk schedule) only those exact account
+        // ids are used, re-validated against the workspace's active
+        // rows — an account from another workspace can never slip in.
+        const { data: accounts, error: accountsError } = await supabase
           .from("social_accounts")
           .select("id, provider")
           .eq("workspace_id", workspaceId)
           .eq("status", "active");
-        const rows = ((accounts ?? []) as { id: string; provider: string }[])
-          .filter((a) => input.platforms.includes(a.provider as DemoPlatform))
-          .map((a) => ({ post_id: id, social_account_id: a.id, status: "pending" }));
+        const active = ((accounts ?? []) as { id: string; provider: string }[]);
+        const wanted = input.targetAccounts && input.targetAccounts.length > 0
+          ? active.filter((a) =>
+              input.targetAccounts!.some(
+                (t) => t.accountId === a.id && t.platform === a.provider,
+              ),
+            )
+          : active.filter((a) => requested.includes(a.provider as DemoPlatform));
+        const rows = wanted.map((a) => ({
+          post_id: id,
+          social_account_id: a.id,
+          status: "pending",
+        }));
+        let targetError: string | undefined;
         if (rows.length > 0) {
-          await supabase.from("post_targets").insert(rows);
+          const { error: insertError } = await supabase
+            .from("post_targets")
+            .insert(rows);
+          if (insertError) targetError = insertError.message;
         }
-        await refresh();
-        return post;
+        const created = targetError
+          ? []
+          : [...new Set(wanted.map((a) => a.provider as DemoPlatform))];
+        const missing = requested.filter((pl) => !created.includes(pl));
+        if (opts?.requireTargets && created.length === 0 && requested.length > 0) {
+          // Bulk schedule must never leave a "scheduled" post with no
+          // target that silently never publishes: remove the orphan
+          // and report the row as failed instead.
+          await supabase.from("posts").delete().eq("id", id).eq("workspace_id", workspaceId);
+          if (!opts.skipRefresh) await refresh();
+          return {
+            post: null,
+            createdTargetPlatforms: [],
+            missingPlatforms: requested,
+            error: targetError ?? accountsError?.message ?? "no_target_account",
+          };
+        }
+        if (!opts?.skipRefresh) await refresh();
+        return {
+          post: { ...post, targets: post.targets.filter((t) => created.includes(t.platform)) },
+          createdTargetPlatforms: created,
+          missingPlatforms: missing,
+          error: targetError ?? accountsError?.message,
+        };
       }
       applyLocal((prev) => [post, ...prev]);
-      return post;
+      return { post, createdTargetPlatforms: requested, missingPlatforms: [] };
     },
     [workspaceId, user, approvalRequired, applyLocal, refresh],
+  );
+
+  const createPost = useCallback(
+    async (input: CreatePostInput, submitForApproval: boolean): Promise<Post | null> =>
+      (await createPostWithResult(input, submitForApproval)).post,
+    [createPostWithResult],
   );
 
   const updatePost = useCallback(
     async (
       id: string,
-      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>,
       platforms?: DemoPlatform[],
     ): Promise<void> => {
       if (appMode === "live" && supabase) {
@@ -643,13 +757,22 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         if (patch.body !== undefined) row.body = patch.body;
         if (patch.media !== undefined) row.media = patch.media;
         if (patch.scheduledAt !== undefined) row.scheduled_at = patch.scheduledAt;
+        if (patch.status !== undefined) row.status = patch.status;
+        if (patch.labels !== undefined) row.labels = patch.labels;
         if (patch.youtubePrivacy !== undefined) row.youtube_privacy = patch.youtubePrivacy;
         if (patch.isEvergreen !== undefined) row.is_evergreen = patch.isEvergreen;
         if (patch.recycleIntervalDays !== undefined) {
           row.recycle_interval_days = patch.recycleIntervalDays ?? 30;
         }
         if (patch.evergreenPaused !== undefined) row.evergreen_paused = patch.evergreenPaused;
-        await supabase.from("posts").update(row).eq("id", id);
+        const db = supabase;
+        const runUpdate = (r: Record<string, unknown>) =>
+          db.from("posts").update(r).eq("id", id).eq("workspace_id", workspaceId ?? "");
+        const { error: updateError } = await runUpdate(row);
+        if (updateError && isMissingColumnError(updateError, "labels")) {
+          const { labels: _dropped, ...withoutLabels } = row;
+          await runUpdate(withoutLabels);
+        }
         if (platforms !== undefined) {
           // Rebuild targets for the new platform set — but KEEP rows
           // for platforms that are still selected, so an edit after a
@@ -728,7 +851,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         await supabase
           .from("posts")
           .update({ status, updated_at: new Date().toISOString() })
-          .eq("id", id);
+          .eq("id", id)
+          .eq("workspace_id", workspaceId ?? "");
         await refresh();
         return;
       }
@@ -738,19 +862,19 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         ),
       );
     },
-    [applyLocal, refresh],
+    [workspaceId, applyLocal, refresh],
   );
 
   const deletePost = useCallback(
     async (id: string): Promise<void> => {
       if (appMode === "live" && supabase) {
-        await supabase.from("posts").delete().eq("id", id);
+        await supabase.from("posts").delete().eq("id", id).eq("workspace_id", workspaceId ?? "");
         await refresh();
         return;
       }
       applyLocal((prev) => prev.filter((p) => p.id !== id));
     },
-    [applyLocal, refresh],
+    [workspaceId, applyLocal, refresh],
   );
 
   const submitForApproval = useCallback(
@@ -773,25 +897,102 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     [setStatus],
   );
 
+  // Calendar drag / time-edit (v0.4.0 Phase 2): guarded in the data
+  // layer as well as the UI — published / publishing / cancelled
+  // posts and past times are refused, only the current workspace's
+  // row can change, and a failed live update rolls back via refresh.
   const reschedulePost = useCallback(
-    async (id: string, scheduledAt: string): Promise<void> => {
-      if (appMode === "live" && supabase) {
-        await supabase
-          .from("posts")
-          .update({ scheduled_at: scheduledAt, updated_at: new Date().toISOString() })
-          .eq("id", id);
-        await refresh();
-        return;
+    async (id: string, scheduledAt: string): Promise<MoveCheck> => {
+      const post = posts.find((p) => p.id === id);
+      if (!post) return { ok: false, reason: "not_found" };
+      if (!workspaceId || post.workspaceId !== workspaceId) {
+        return { ok: false, reason: "wrong_workspace" };
       }
+      const check = checkMove(post, scheduledAt);
+      if (!check.ok) return check;
+      const status = statusAfterMove(post, { approvalRequired, canApprove });
+      // Optimistic: the chip lands on the new day immediately.
       applyLocal((prev) =>
         prev.map((p) =>
           p.id === id
-            ? { ...p, scheduledAt, updatedAt: new Date().toISOString() }
+            ? { ...p, scheduledAt, status, updatedAt: new Date().toISOString() }
             : p,
         ),
       );
+      if (appMode === "live" && supabase) {
+        const { data, error } = await supabase
+          .from("posts")
+          .update({ scheduled_at: scheduledAt, status, updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("workspace_id", workspaceId)
+          .in("status", ["draft", "scheduled", "pending_approval", "failed"])
+          .select("id");
+        if (error || !data || data.length === 0) {
+          await refresh(); // rollback the optimistic move
+          return { ok: false, reason: "error" };
+        }
+        await refresh();
+      }
+      return { ok: true };
     },
-    [applyLocal, refresh],
+    [posts, workspaceId, approvalRequired, canApprove, applyLocal, refresh],
+  );
+
+  // Cancel a schedule (v0.4.0 Phase 2): the post returns to draft
+  // with scheduled_at cleared and a "cancelled" label (history and
+  // targets are kept; published posts can never be cancelled). The
+  // label write falls back gracefully before migration 0022.
+  const cancelScheduledPost = useCallback(
+    async (id: string): Promise<MoveCheck> => {
+      const post = posts.find((p) => p.id === id);
+      if (!post) return { ok: false, reason: "not_found" };
+      if (!workspaceId || post.workspaceId !== workspaceId) {
+        return { ok: false, reason: "wrong_workspace" };
+      }
+      const check = canCancelPost(post);
+      if (!check.ok) return check;
+      const labels = [...new Set([...(post.labels ?? []), CANCELLED_LABEL])];
+      applyLocal((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                status: "draft" as PostStatus,
+                scheduledAt: null,
+                labels,
+                updatedAt: new Date().toISOString(),
+              }
+            : p,
+        ),
+      );
+      if (appMode === "live" && supabase) {
+        const db = supabase;
+        const runCancel = (row: Record<string, unknown>) =>
+          db
+            .from("posts")
+            .update(row)
+            .eq("id", id)
+            .eq("workspace_id", workspaceId)
+            .in("status", ["draft", "scheduled", "pending_approval", "failed"])
+            .select("id");
+        const base = {
+          status: "draft",
+          scheduled_at: null,
+          updated_at: new Date().toISOString(),
+        };
+        let { data, error } = await runCancel({ ...base, labels });
+        if (error && isMissingColumnError(error, "labels")) {
+          ({ data, error } = await runCancel(base));
+        }
+        if (error || !data || data.length === 0) {
+          await refresh(); // rollback
+          return { ok: false, reason: "error" };
+        }
+        await refresh();
+      }
+      return { ok: true };
+    },
+    [posts, workspaceId, applyLocal, refresh],
   );
 
   // Phase 11 evergreen: pause / resume recycling for one post, and the
@@ -979,12 +1180,14 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       setWorkspaceEvergreenPaused,
       setEvergreenPaused,
       createPost,
+      createPostWithResult,
       updatePost,
       deletePost,
       submitForApproval,
       approvePost,
       rejectPost,
       reschedulePost,
+      cancelScheduledPost,
       bulkReschedule,
       bulkDelete,
       undoBulk,
@@ -1006,12 +1209,14 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       setWorkspaceEvergreenPaused,
       setEvergreenPaused,
       createPost,
+      createPostWithResult,
       updatePost,
       deletePost,
       submitForApproval,
       approvePost,
       rejectPost,
       reschedulePost,
+      cancelScheduledPost,
       bulkReschedule,
       bulkDelete,
       undoBulk,

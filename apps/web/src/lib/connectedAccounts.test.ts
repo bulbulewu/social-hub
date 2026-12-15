@@ -170,6 +170,7 @@ describe("E: verified connected count (Dashboard)", () => {
       provider: "facebook",
       displayName: "Voice of Deen Dastaan",
       externalAccountId: "page_voice",
+      accountId: null,
     });
     // Live switch off -> not counted as live.
     status.facebook.liveEnabled = false;
@@ -183,6 +184,6 @@ describe("E: verified connected count (Dashboard)", () => {
     const loaded = await loadConnectedAccounts(db, "ws_voice");
     expect(loaded.facebook?.displayName).toBe("Voice of Deen Dastaan");
     expect(db.calls).toContain("eq:workspace_id=ws_voice");
-    expect(db.calls).toContain("select:provider, display_name, external_account_id");
+    expect(db.calls).toContain("select:id, provider, display_name, external_account_id");
   });
 });

@@ -3524,3 +3524,72 @@ live-verified; Voice of Deen Dastaan workspace held an active FB
   identity shown, disconnect the wrong মজার ধামাকা link from the
   Voice workspace, then connect Voice's own Page/IG with the
   confirmation dialog. No version bump/tag in this phase.
+
+## v0.4.0 Phase 2 — calendar + bulk schedule (2026-12-15)
+
+Spec item 6. No new migration, no Worker change, no version bump.
+
+- **Calendar:** month + week views, current workspace only, local
+  timezone (workspace setting, default Asia/Dhaka) shown on the page;
+  chips carry time, platform(s), status, text and link preview.
+  Drag a scheduled/draft/pending/failed post to another day to
+  reschedule (time of day kept); click a chip for the detail panel —
+  keyboard date+time edit, Edit in Composer, or Cancel schedule with
+  a confirmation dialog. Published posts, posts being published
+  right now (fresh scheduler lock), cancelled posts and past times
+  are refused with an honest Bangla/English message — guarded in the
+  UI (`lib/calendarPosts.ts`) AND in the data layer
+  (`posts.tsx reschedulePost/cancelScheduledPost`: workspace-scoped
+  update, optimistic move with rollback via refresh on failure).
+  Cancel = draft + `scheduled_at=null` + `cancelled` label (labels
+  write falls back gracefully before migration 0022); history and
+  targets are kept, published history can never be cancelled away,
+  and a cancelled post cannot be dragged back (re-schedule via the
+  Composer, which clears the label and restores scheduled/pending
+  status). Drafts dragged onto a day become scheduled (or pending
+  approval when approval is required and the mover cannot approve).
+  Workspace switch clears posts/selection/detail/notice immediately
+  and a slow load for the old workspace can never overwrite the new
+  one. Honest empty state when nothing is scheduled.
+- **Bulk schedule (Automations):** paste one post per line
+  (`YYYY-MM-DD HH:mm | text | link`, link optional, format shown in
+  the UI) or upload CSV `date,time,text,link` (legacy
+  timezone/platforms/media_url columns still accepted; quoted commas
+  and newlines handled). Preview shows ALL rows before anything is
+  saved; rows are editable (date/time/text/link) and removable;
+  Cancel saves nothing; scheduling needs the explicit Confirm.
+  Accounts are selected from the CURRENT workspace's connected
+  account list (name + id shown; multiple accounts per platform
+  supported; Facebook/Instagram only when per-workspace
+  live-verified, otherwise shown disabled as unverified; demo mode
+  platforms labelled demo). Targets are created for the exact
+  selected account ids, re-validated server-side against the
+  workspace's active rows — another workspace's account can never be
+  targeted. A row whose targets cannot be created is reported
+  failed and its orphan post removed (no fake "scheduled"); partial
+  platform failures are reported per row. Duplicate warning for the
+  same link+platform already scheduled/published/pending in this
+  workspace or repeated in the batch, naming row, platform and the
+  existing post status; default Skip duplicates (drops only the
+  duplicate platforms), Override schedules anyway. Past/invalid
+  date/time/link rejected per row; links preserved exactly; hard
+  limit 100 rows per import with a clear error. Approval-required
+  workspaces send bulk posts for approval (owner/approver schedules
+  directly). Workspace switch clears paste/preview/selection/results.
+- **Core:** `packages/core/src/bulkSchedule.ts` (paste/CSV parsers,
+  validation, duplicate detection, schedule plan) — pure and shared.
+- **Verification (mocked, no live publishing):** Acceptance F in
+  `packages/core/src/__tests__/bulkSchedule.test.ts` (bulk 3
+  preview→schedule with workspace-scoped targets, duplicate
+  skip/override incl. partial-platform skip, CSV quoted/invalid,
+  paste parser, workspace isolation, limit) and
+  `apps/web/src/lib/calendarPosts.test.ts` (Dhaka day/time mapping,
+  drag guards incl. published/publishing/cancelled/past, cancel-one
+  of three, data-layer wiring pins). Full suite 1,359 passed, 12
+  skipped, 0 failed (exit 1 only from the known pre-existing
+  `nativeAuth` canvas environment error); typecheck all packages;
+  web build passes.
+- **Still owed:** migration 0023 (Phase 1) not yet applied — Phase 2
+  code needs no migration and is backward-compatible before it.
+  Vercel auto-deploys the web app on push to main; no Worker deploy
+  needed (no Worker code changed). No live test posts were made.
