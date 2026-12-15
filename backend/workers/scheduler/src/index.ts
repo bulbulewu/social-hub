@@ -33,9 +33,13 @@
 //
 // Minimal Worker types are declared locally so this package needs no
 // @cloudflare/workers-types dependency.
-import { createDefaultRegistry, ProviderRegistry } from "@social-hub/providers";
+import { createDefaultRegistry } from "@social-hub/providers";
 import { createWebhookNotifier } from "@social-hub/core";
-import { runScheduler, type SchedulerReport } from "./scheduler";
+import {
+  AccountProviderLookup,
+  runScheduler,
+  type SchedulerReport,
+} from "./scheduler";
 import { SupabaseStore } from "./supabaseStore";
 import { activateDueQueues } from "./queues";
 import { handleWebhookTest } from "./webhookTest";
@@ -47,12 +51,19 @@ import {
 import { handleYouTubeGrowthPreview } from "./growthPreview";
 import {
   getMetaStatus,
+  handleMetaClaim,
+  handleMetaClaimPreview,
   handleMetaConnect,
+  handleMetaDisconnect,
+  handleMetaExpectedName,
   handleMetaLive,
+  handleMetaPreview,
   handleMetaTestPost,
   isMetaPlatform,
-  registerMetaPlatform,
+  loadMetaProvidersForDue,
+  type MetaCredentialsInput,
 } from "./meta";
+import { handleAccountDisconnect } from "./accountDisconnect";
 import {
   CONNECT_PLATFORMS,
   connectPlatformProvider,
@@ -88,13 +99,15 @@ export interface Env {
   GOOGLE_BUSINESS_CLIENT_SECRET?: string;
   THREADS_CLIENT_ID?: string;
   THREADS_APP_SECRET?: string;
-  // Meta Graph API (meta.ts, Workstream B). The user's own Meta app:
-  // the Page token + IG token are long-lived server tokens — they
-  // live ONLY as Worker secrets, never in the browser or repo. No
-  // Meta app exists yet (developer phone verification in progress),
-  // so these are unset until the user supplies them.
+  // Meta Graph API (meta.ts). App-level secrets only: each
+  // workspace's Page/IG token is stored encrypted in Supabase
+  // (migration 0023) under META_TOKEN_ENCRYPTION_KEY. The legacy
+  // global META_PAGE_* / META_IG_* secrets remain only for the
+  // one-time claim seed of the already-verified workspace and can
+  // be removed once that seed has run.
   META_APP_ID?: string;
   META_APP_SECRET?: string;
+  META_TOKEN_ENCRYPTION_KEY?: string;
   META_PAGE_ID?: string;
   META_PAGE_ACCESS_TOKEN?: string;
   META_IG_USER_ID?: string;
@@ -127,6 +140,7 @@ function json(body: unknown, status = 200, extraHeaders: Record<string, string> 
 // no Access-Control-Allow-Origin header.
 const ALLOWED_ORIGINS = new Set([
   "https://social-hub-murex-psi.vercel.app",
+  "https://social-hub.bulbulhub.com",
   "http://localhost:3000",
   "http://localhost:5173",
 ]);
@@ -200,23 +214,23 @@ export async function runOnce(env: Env, dryRun: boolean): Promise<SchedulerRepor
 export async function buildRegistry(
   env: Env,
   store: SupabaseStore,
-): Promise<ProviderRegistry> {
+): Promise<AccountProviderLookup> {
+  const registry = new AccountProviderLookup();
   if (env.ALLOW_MOCK_PUBLISH === "true") {
-    // Local testing only: mocks must be connected first, exactly like
-    // the scheduler harness does (MockProvider refuses to publish
-    // while not connected).
-    const registry = createDefaultRegistry();
-    for (const provider of registry.list()) await provider.connect();
+    // Local testing only: mocks are platform-wide fallbacks (no
+    // real credentials exist in this mode), connected first exactly
+    // like the scheduler harness does.
+    for (const provider of createDefaultRegistry().list()) {
+      await provider.connect();
+      registry.registerFallback(provider);
+    }
     return registry;
   }
-  const registry = new ProviderRegistry();
-  let due: { platform: string; workspaceId: string }[] = [];
+  let due: { platform: string; workspaceId: string; accountId: string }[] = [];
   try {
     due = await store.listDue(new Date().toISOString());
     // Kill switch (Phase 11): never connect a provider for a paused
-    // workspace — no wasted quota or rate limit. This is only an
-    // optimisation: runScheduler re-checks the flag and is the real
-    // gate, so a failure here fails open to the old behaviour.
+    // workspace. Optimisation only: runScheduler re-checks the flag.
     try {
       const paused = new Set(await store.listPausedWorkspaceIds());
       due = due.filter((t) => !paused.has(t.workspaceId));
@@ -231,14 +245,20 @@ export async function buildRegistry(
     return registry;
   }
   const duePlatforms = new Set(due.map((t) => t.platform));
-  // YouTube — unchanged (see youtubeOAuth.ts).
+  const dueAccountIds = (platform: string) =>
+    new Set(due.filter((t) => t.platform === platform).map((t) => t.accountId));
+  // YouTube: register ONLY the due targets' own channels, keyed by
+  // social account — a post can never publish through another
+  // workspace's channel.
   if (duePlatforms.has("youtube")) {
     try {
       const tokens = await loadYouTubeTokens(env);
+      const wanted = dueAccountIds("youtube");
       for (const token of tokens.values()) {
+        if (!wanted.has(token.accountId)) continue;
         const provider = await connectYouTubeProvider(env, token).catch(() => null);
         if (provider) {
-          registry.register(provider);
+          registry.registerAccount(token.accountId, provider);
         } else {
           console.error(
             `scheduler: YouTube channel ${token.channelId} could not connect — its targets stay pending`,
@@ -252,23 +272,30 @@ export async function buildRegistry(
       );
     }
   }
-  // The Phase 10 platforms + X — same pattern, one platform at a time.
+  // The Phase 10 platforms + X — same account-scoped pattern.
   for (const platform of CONNECT_PLATFORMS) {
     if (!duePlatforms.has(platform)) continue;
-    await registerPlatform(env, registry, platform);
+    await registerPlatform(env, registry, platform, dueAccountIds(platform));
   }
-  // Meta (Facebook Page + Instagram, Workstream B): server-token
-  // providers from Worker env only (see meta.ts). A platform whose
-  // provider cannot connect stays unregistered, so its targets stay
-  // pending — never failed for our own token problem.
-  for (const platform of ["facebook", "instagram"] as const) {
-    if (!duePlatforms.has(platform)) continue;
-    const provider = await registerMetaPlatform(env, platform).catch(() => null);
-    if (provider) {
-      registry.register(provider);
-    } else {
+  // Meta (Facebook Page + Instagram): per-workspace encrypted
+  // connections resolved by the post's workspace + account
+  // (meta.ts loadMetaProvidersForDue). No connection in that
+  // workspace = no provider = target stays pending, never the
+  // global Page.
+  const metaDue = due.filter(
+    (t): t is { platform: "facebook" | "instagram"; workspaceId: string; accountId: string } =>
+      t.platform === "facebook" || t.platform === "instagram",
+  );
+  if (metaDue.length > 0) {
+    try {
+      const providers = await loadMetaProvidersForDue(env, metaDue);
+      for (const [key, provider] of providers) {
+        registry.registerAccount(key.slice(0, key.lastIndexOf(":")), provider);
+      }
+    } catch (err) {
       console.error(
-        `scheduler: meta ${platform} could not connect — its targets stay pending`,
+        "scheduler: could not resolve Meta providers:",
+        err instanceof Error ? err.message : err,
       );
     }
   }
@@ -277,8 +304,9 @@ export async function buildRegistry(
 
 async function registerPlatform(
   env: Env,
-  registry: ProviderRegistry,
+  registry: AccountProviderLookup,
   platform: ConnectPlatformId,
+  wantedAccountIds: Set<string>,
 ): Promise<void> {
   let tokens;
   try {
@@ -291,11 +319,12 @@ async function registerPlatform(
     return;
   }
   for (const token of tokens.values()) {
+    if (!wantedAccountIds.has(token.accountId)) continue;
     const provider = await connectPlatformProvider(env, platform, token).catch(
       () => null,
     );
     if (provider) {
-      registry.register(provider);
+      registry.registerAccount(token.accountId, provider);
     } else {
       console.error(
         `scheduler: ${platform} account ${token.accountId} could not connect — its targets stay pending`,
@@ -439,10 +468,13 @@ export default {
         } catch {
           return json({ error: "invalid JSON body" }, 400, cors);
         }
-        const { workspaceId, credentials } = (body ?? {}) as {
-          workspaceId?: unknown;
-          credentials?: unknown;
-        };
+        const { workspaceId, credentials, preview, confirmedExternalAccountId } =
+          (body ?? {}) as {
+            workspaceId?: unknown;
+            credentials?: unknown;
+            preview?: unknown;
+            confirmedExternalAccountId?: unknown;
+          };
         if (
           typeof workspaceId !== "string" ||
           !workspaceId ||
@@ -459,6 +491,11 @@ export default {
           workspaceId,
           credentials: credentials as Record<string, unknown>,
           authHeader: request.headers.get("Authorization"),
+          ...(preview === true ? { preview: true } : {}),
+          ...(typeof confirmedExternalAccountId === "string" &&
+          confirmedExternalAccountId
+            ? { confirmedExternalAccountId }
+            : {}),
         });
         return json(result.body, result.status, cors);
       }
@@ -507,17 +544,52 @@ export default {
       );
       return json(result.body, result.status, cors);
     }
-    // Meta Graph API (meta.ts, Workstream B).
-    // POST /meta/status — {workspaceId} + Bearer JWT ->
-    //   {ok, meta: {booleans only}, facebook: {...}, instagram: {...}}.
-    // POST /meta/connect — {workspaceId, platform} + Bearer JWT ->
-    //   {ok, displayName} or {error, code} (setup_incomplete /
-    //   token_expired / not_linked).
-    // POST /meta/test-post — {workspaceId, platform} + Bearer JWT ->
-    //   {ok, externalId, url?} or {error} (publishes one real test post).
-    // POST /meta/live — {workspaceId, platform, live} + Bearer JWT ->
-    //   {ok, liveEnabled} or {error, code: "not_verified"}.
-    // Unknown platform -> 400. Tokens are never returned.
+    // Disconnect a connected account from one workspace (v0.4.0
+    // Phase 1). POST /accounts/disconnect {workspaceId, provider} +
+    // Bearer JWT. Facebook/Instagram also delete the encrypted
+    // per-workspace Meta row; other platforms delete their stored
+    // token rows. Only this workspace is ever touched.
+    if (request.method === "POST" && url.pathname === "/accounts/disconnect") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const { workspaceId, provider } = (body ?? {}) as {
+        workspaceId?: unknown;
+        provider?: unknown;
+      };
+      if (
+        typeof workspaceId !== "string" ||
+        !workspaceId ||
+        typeof provider !== "string" ||
+        !provider
+      ) {
+        return json({ error: "workspaceId and provider are required" }, 400, cors);
+      }
+      const authHeader = request.headers.get("Authorization");
+      const result =
+        provider === "facebook" || provider === "instagram"
+          ? await handleMetaDisconnect(env, { workspaceId, platform: provider, authHeader })
+          : await handleAccountDisconnect(env, { workspaceId, provider, authHeader });
+      return json(result.body, result.status, cors);
+    }
+    // Meta Graph API (meta.ts, per-workspace since v0.4.0 Phase 1).
+    // POST /meta/status — {workspaceId} -> identity + honest state.
+    // POST /meta/preview — {workspaceId, platform, credentials} ->
+    //   identity for the confirmation dialog; saves nothing.
+    // POST /meta/connect — {workspaceId, platform, credentials,
+    //   confirmedExternalAccountId} -> saves THIS workspace's
+    //   encrypted connection; never publishes.
+    // POST /meta/disconnect — {workspaceId, platform}.
+    // POST /meta/claim-preview + /meta/claim — one-time legacy
+    //   claim for the already-verified workspace (owner only).
+    // POST /meta/expected-name — {workspaceId, platform,
+    //   expectedDisplayName}.
+    // POST /meta/test-post — explicit real test post.
+    // POST /meta/live — {workspaceId, platform, live}.
+    // Tokens/ciphertext are never returned.
     if (request.method === "POST" && url.pathname.startsWith("/meta/")) {
       const action = url.pathname.slice("/meta/".length);
       let body: unknown;
@@ -526,10 +598,20 @@ export default {
       } catch {
         return json({ error: "invalid JSON body" }, 400, cors);
       }
-      const { workspaceId, platform, live } = (body ?? {}) as {
+      const {
+        workspaceId,
+        platform,
+        live,
+        credentials,
+        confirmedExternalAccountId,
+        expectedDisplayName,
+      } = (body ?? {}) as {
         workspaceId?: unknown;
         platform?: unknown;
         live?: unknown;
+        credentials?: unknown;
+        confirmedExternalAccountId?: unknown;
+        expectedDisplayName?: unknown;
       };
       if (typeof workspaceId !== "string" || !workspaceId) {
         return json({ error: "workspaceId is required" }, 400, cors);
@@ -546,10 +628,64 @@ export default {
           cors,
         );
       }
+      const creds =
+        credentials && typeof credentials === "object"
+          ? (credentials as MetaCredentialsInput)
+          : undefined;
+      const confirmed =
+        typeof confirmedExternalAccountId === "string" && confirmedExternalAccountId
+          ? confirmedExternalAccountId
+          : undefined;
+      if (action === "preview") {
+        const result = await handleMetaPreview(env, {
+          workspaceId,
+          platform,
+          credentials: creds,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
       if (action === "connect") {
         const result = await handleMetaConnect(env, {
           workspaceId,
           platform,
+          credentials: creds,
+          confirmedExternalAccountId: confirmed,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "disconnect") {
+        const result = await handleMetaDisconnect(env, {
+          workspaceId,
+          platform,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "claim-preview") {
+        const result = await handleMetaClaimPreview(env, {
+          workspaceId,
+          platform,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "claim") {
+        const result = await handleMetaClaim(env, {
+          workspaceId,
+          platform,
+          confirmedExternalAccountId: confirmed,
+          authHeader,
+        });
+        return json(result.body, result.status, cors);
+      }
+      if (action === "expected-name") {
+        const result = await handleMetaExpectedName(env, {
+          workspaceId,
+          platform,
+          expectedDisplayName:
+            typeof expectedDisplayName === "string" ? expectedDisplayName : null,
           authHeader,
         });
         return json(result.body, result.status, cors);

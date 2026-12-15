@@ -365,7 +365,11 @@ async function storeConnection(
     accountId = existing[0]!.id;
     await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
       method: "PATCH",
-      body: JSON.stringify({ display_name: data.accountName, status: "active" }),
+      body: JSON.stringify({
+        display_name: data.accountName,
+        external_account_id: data.accountExternalId,
+        status: "active",
+      }),
     });
   } else {
     const created = await sbRest<{ id: string }[]>(
@@ -379,6 +383,7 @@ async function storeConnection(
           workspace_id: workspaceId,
           provider: platform,
           display_name: data.accountName,
+          external_account_id: data.accountExternalId,
           status: "active",
         }),
       },
@@ -1584,6 +1589,14 @@ export async function handlePlatformVerify(
     workspaceId: string;
     credentials: Record<string, unknown>;
     authHeader: string | null;
+    /** Identity-check step (v0.4.0 Phase 1): verify against the
+     *  platform and return the account name/id, saving NOTHING.
+     *  The UI shows a confirmation naming account + workspace;
+     *  Cancel saves nothing. */
+    preview?: boolean;
+    /** The external account id the user confirmed from preview.
+     *  When present it must still match, or nothing is saved. */
+    confirmedExternalAccountId?: string;
   },
   fetchImpl: FetchFn = fetch,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -1601,6 +1614,35 @@ export async function handlePlatformVerify(
     }
     await verifySession(supabaseUrl, serviceKey, fetchImpl, workspaceId, authHeader);
     const connection = await verifyCredentials(platform, credentials, fetchImpl);
+    if (input.preview) {
+      const workspaces = await sbRest<{ name: string }[]>(
+        supabaseUrl,
+        serviceKey,
+        fetchImpl,
+        `workspaces?select=name&id=eq.${encodeURIComponent(workspaceId)}`,
+      );
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          preview: true,
+          displayName: connection.accountName,
+          accountName: connection.accountName,
+          externalAccountId: connection.accountExternalId,
+          workspaceName: workspaces[0]?.name ?? null,
+        },
+      };
+    }
+    if (
+      input.confirmedExternalAccountId &&
+      input.confirmedExternalAccountId !== connection.accountExternalId
+    ) {
+      throw new CallbackError(
+        409,
+        "Account changed since confirmation — nothing was saved",
+        "identity_changed",
+      );
+    }
     const { accountId } = await storeConnection(
       supabaseUrl,
       serviceKey,
@@ -1616,6 +1658,7 @@ export async function handlePlatformVerify(
         displayName: connection.accountName,
         accountName: connection.accountName,
         accountId,
+        externalAccountId: connection.accountExternalId,
       },
     };
   } catch (err) {

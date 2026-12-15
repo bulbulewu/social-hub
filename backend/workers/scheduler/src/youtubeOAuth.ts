@@ -316,7 +316,11 @@ async function runCallback(
     tokenRowId = reuse.tokenRowId;
     await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
       method: "PATCH",
-      body: JSON.stringify({ display_name: channelTitle, status: "active" }),
+      body: JSON.stringify({
+        display_name: channelTitle,
+        external_account_id: channelId,
+        status: "active",
+      }),
     });
     await sbRest(
       supabaseUrl,
@@ -345,6 +349,7 @@ async function runCallback(
           workspace_id: workspaceId,
           provider: "youtube",
           display_name: channelTitle,
+          external_account_id: channelId,
           status: "active",
         }),
       },

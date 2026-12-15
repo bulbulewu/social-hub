@@ -104,6 +104,9 @@ function stubFetch(options: StubOptions = {}) {
       const members = options.members ?? ["user_1"];
       return jsonResponse(200, members.map((user_id) => ({ user_id })));
     }
+    if (input.includes("/rest/v1/workspaces?")) {
+      return jsonResponse(200, [{ name: "Test Workspace" }]);
+    }
     if (input.includes("/rest/v1/social_accounts")) {
       if (method === "GET") return jsonResponse(200, options.accounts ?? []);
       return jsonResponse(200, [{ id: "acc_1" }]);
@@ -819,6 +822,7 @@ describe("handlePlatformVerify", () => {
       displayName: "@alicebot",
       accountName: "@alicebot",
       accountId: "acc_1",
+      externalAccountId: "777",
     });
     expect(JSON.stringify(res.body)).not.toContain("123:bot-token");
     const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
@@ -826,6 +830,47 @@ describe("handlePlatformVerify", () => {
     expect(stored.access_token).toBe("123:bot-token");
     expect(stored.account_id).toBe("777");
     expect(stored.extra).toEqual({ chatId: "@alicechan" });
+  });
+
+  it("preview: returns identity + workspace and stores NOTHING (cancel saves nothing)", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformVerify(
+      ENV,
+      "telegram",
+      {
+        ...VERIFY_INPUT({ botToken: "123:bot-token", chatId: "@alicechan" }),
+        preview: true,
+      },
+      fetchImpl,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      ok: true,
+      preview: true,
+      displayName: "@alicebot",
+      externalAccountId: "777",
+    });
+    expect(tokenPost(requests)).toBeUndefined();
+    expect(
+      requests.some(
+        (r) => r.url.includes("/social_accounts") && r.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
+  it("confirmed identity mismatch -> 409, nothing stored", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformVerify(
+      ENV,
+      "telegram",
+      {
+        ...VERIFY_INPUT({ botToken: "123:bot-token", chatId: "@alicechan" }),
+        confirmedExternalAccountId: "999",
+      },
+      fetchImpl,
+    );
+    expect(res.status).toBe(409);
+    expect(tokenPost(requests)).toBeUndefined();
   });
 
   it("bluesky: opens a session, resolves the profile and stores the session tokens", async () => {

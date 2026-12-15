@@ -162,7 +162,60 @@ export interface SchedulerReport {
 }
 
 export interface ProviderLookup {
-  get(platform: PlatformId): SocialProvider | undefined;
+  /** Resolve the provider for one target. `target` carries the
+   *  post's workspace + social account so per-workspace credentials
+   *  can never leak across workspaces (v0.4.0 Phase 1). Lookups
+   *  that ignore it (mock registry in tests) keep working. */
+  get(
+    platform: PlatformId,
+    target?: { workspaceId: string; accountId: string },
+  ): SocialProvider | undefined;
+}
+
+/**
+ * Account-scoped provider lookup used by the real Worker: one
+ * provider per (social account, platform), built from THAT
+ * account's own stored credentials. A target whose account has no
+ * provider resolves to undefined and stays pending — it can never
+ * publish through another workspace's account. Platform-wide
+ * fallback providers exist only for ALLOW_MOCK_PUBLISH local
+ * testing, where there are no real credentials at all.
+ */
+export class AccountProviderLookup implements ProviderLookup {
+  private readonly byAccount = new Map<string, SocialProvider>();
+  private readonly fallback = new Map<PlatformId, SocialProvider>();
+
+  registerAccount(accountId: string, provider: SocialProvider): void {
+    this.byAccount.set(`${accountId}:${provider.id}`, provider);
+  }
+
+  /** Mock/local-testing only — never register a real credentialed
+   *  provider here, it would serve every workspace. */
+  registerFallback(provider: SocialProvider): void {
+    this.fallback.set(provider.id, provider);
+  }
+
+  get(
+    platform: PlatformId,
+    target?: { workspaceId: string; accountId: string },
+  ): SocialProvider | undefined {
+    if (target) {
+      return (
+        this.byAccount.get(`${target.accountId}:${platform}`) ??
+        this.fallback.get(platform)
+      );
+    }
+    // Inspection only (tests/diagnostics): any provider for the
+    // platform. The scheduler always passes the target.
+    return (
+      this.fallback.get(platform) ??
+      [...this.byAccount.values()].find((p) => p.id === platform)
+    );
+  }
+
+  has(platform: PlatformId): boolean {
+    return this.get(platform) !== undefined;
+  }
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -318,10 +371,12 @@ export async function runScheduler(
       continue;
     }
 
-    const provider = providers.get(target.platform);
+    const provider = providers.get(target.platform, target);
     if (!provider) {
-      // No adapter for this platform yet (real adapters land in Phase 3).
-      // Leave the target pending — never mark it failed for our own gap.
+      // No provider for THIS target's account (not connected in
+      // this workspace, token problem, or adapter missing). Leave
+      // the target pending — never mark it failed for our own gap,
+      // and never publish through another workspace's account.
       entry.outcome = "skipped";
       entry.error = `no provider registered for ${target.platform}`;
       report.skipped += 1;
