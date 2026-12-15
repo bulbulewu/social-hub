@@ -1,24 +1,19 @@
-// Meta (Facebook + Instagram) Graph API status/connect helpers (web app side).
+// Meta (Facebook + Instagram) per-workspace connection helpers
+// (web app side, v0.4.0 Phase 1).
 //
-// Meta is NOT OAuth like YouTube/X/TikTok and NOT a typed-credential
-// platform — there is no authorize URL and no token the user types
-// here. The Page long-lived token, IG user id and IG token live ONLY
-// as scheduler Worker secrets; the web app asks the Worker for a
-// boolean-only status (which secrets exist, which tokens are still
-// valid) and for the per-platform live state. No secret VALUE is ever
-// returned here, stored here, or shown in the UI — only names and
-// booleans. Until the user supplies the Worker secrets, every Meta
-// status is Not done and Connect stays disabled — a Live state is
-// never faked.
+// Each workspace connects its OWN Page / IG account: the owner
+// types that workspace's Page id + token (or IG id + token) in
+// Settings, the Worker verifies the identity against Graph
+// (/meta/preview, saves nothing), the UI asks "Connect Facebook
+// Page: <name> (<id>) to workspace <workspace>?", and only on
+// Confirm does /meta/connect store it — encrypted server-side.
+// Cancel saves nothing. Connect never sends a test post; that is
+// a separate explicit button with its own confirmation.
 //
-// Endpoints (implemented by the scheduler Worker):
-//   POST {SCHEDULER_WORKER_URL}/meta/status   {workspaceId}
-//   POST {SCHEDULER_WORKER_URL}/meta/connect  {workspaceId, platform}
-//   POST {SCHEDULER_WORKER_URL}/meta/test-post {workspaceId, platform}
-//   POST {SCHEDULER_WORKER_URL}/meta/live     {workspaceId, platform, live}
-// All calls carry the signed-in user's Supabase JWT as Bearer auth,
-// following the exchangeYouTubeCode result pattern ({ok, error?,
-// errorCode?, missing?}).
+// Status is workspace-scoped: identity (name + id), verified
+// (live Graph read with this workspace's token), and live state.
+// Another workspace's connection never counts here. Tokens and
+// ciphertext are never returned to the browser.
 import { useCallback, useEffect, useState } from "react";
 import { SCHEDULER_WORKER_URL } from "./youtubeConnect";
 import { supabase } from "./supabase";
@@ -27,11 +22,14 @@ export type MetaPlatform = "facebook" | "instagram";
 
 export const META_PLATFORMS: readonly MetaPlatform[] = ["facebook", "instagram"];
 
-/** Which secrets exist / which tokens are still valid — booleans only,
- *  never values. Field names match the Worker's /meta/status contract. */
+/** App-level server setup booleans — never values. pageId/pageToken/
+ *  igUserId/igToken describe the legacy global secrets (claim seed
+ *  only); pageTokenValid/igTokenValid now mean THIS workspace's
+ *  stored token passed a live Graph read. */
 export interface MetaSecretPresence {
   appId: boolean;
   appSecret: boolean;
+  encryptionKey: boolean;
   pageId: boolean;
   pageToken: boolean;
   igUserId: boolean;
@@ -42,18 +40,48 @@ export interface MetaSecretPresence {
 
 export type MetaSecretKey = keyof MetaSecretPresence;
 
-/** Per-platform live state from the Worker. `ready` = the required
- *  secrets for that platform are present. */
+/** Per-workspace, per-platform connection state. */
 export interface MetaPlatformStatus {
+  /** connected && verified (live Graph read just succeeded). */
   ready: boolean;
+  connected: boolean;
+  verified: boolean;
+  displayName: string | null;
+  externalAccountId: string | null;
   liveVerified: boolean;
   liveEnabled: boolean;
+  /** This workspace may claim the legacy global connection. */
+  claimAvailable: boolean;
+  /** Old shared-setup link with no per-workspace row (wrong-Page
+   *  cleanup case): shown with a Disconnect offer, never counted
+   *  as connected/live. */
+  legacyConnected: boolean;
+  legacyDisplayName: string | null;
+  legacyExternalAccountId: string | null;
+  expectedDisplayName: string | null;
+  nameMismatch: boolean;
 }
 
 export interface MetaStatus {
+  workspaceName: string | null;
+  migrationRequired: boolean;
   meta: MetaSecretPresence;
   facebook: MetaPlatformStatus;
   instagram: MetaPlatformStatus;
+}
+
+export interface MetaCredentialsInput {
+  accountId: string;
+  accessToken: string;
+  linkedPageId?: string;
+  pageAccessToken?: string;
+}
+
+export interface MetaIdentity {
+  displayName: string;
+  externalAccountId: string;
+  linkedPageId: string | null;
+  workspaceName: string | null;
 }
 
 export type MetaResult<T extends object = object> =
@@ -61,23 +89,43 @@ export type MetaResult<T extends object = object> =
   | {
       ok: false;
       error: string;
-      /** Stable machine-readable reason from the Worker. */
       errorCode?: string;
-      /** Secret names still missing (connect errors). */
       missing?: string[];
     };
 
 export type MetaStatusResult = MetaResult<{ status: MetaStatus }>;
-export type MetaConnectResult = MetaResult<{ displayName?: string }>;
-export type MetaTestPostResult = MetaResult<{ externalId: string; url?: string }>;
+export type MetaIdentityResult = MetaResult<{ identity: MetaIdentity }>;
+export type MetaTestPostResult = MetaResult<{
+  externalId: string;
+  url?: string;
+  displayName?: string;
+  externalAccountId?: string;
+}>;
 export type MetaLiveResult = MetaResult<{ liveEnabled: boolean }>;
 
-/** All-false status: what the UI shows when the Worker has no Meta
- *  secrets yet (or the status could not be read). */
+const EMPTY_PLATFORM: MetaPlatformStatus = {
+  ready: false,
+  connected: false,
+  verified: false,
+  displayName: null,
+  externalAccountId: null,
+  liveVerified: false,
+  liveEnabled: false,
+  claimAvailable: false,
+  legacyConnected: false,
+  legacyDisplayName: null,
+  legacyExternalAccountId: null,
+  expectedDisplayName: null,
+  nameMismatch: false,
+};
+
 export const EMPTY_META_STATUS: MetaStatus = {
+  workspaceName: null,
+  migrationRequired: false,
   meta: {
     appId: false,
     appSecret: false,
+    encryptionKey: false,
     pageId: false,
     pageToken: false,
     igUserId: false,
@@ -85,12 +133,16 @@ export const EMPTY_META_STATUS: MetaStatus = {
     pageTokenValid: false,
     igTokenValid: false,
   },
-  facebook: { ready: false, liveVerified: false, liveEnabled: false },
-  instagram: { ready: false, liveVerified: false, liveEnabled: false },
+  facebook: { ...EMPTY_PLATFORM },
+  instagram: { ...EMPTY_PLATFORM },
 };
 
 function toBool(value: unknown): boolean {
   return value === true;
+}
+
+function toStr(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
 }
 
 function normalizeStatus(body: Record<string, unknown>): MetaStatus {
@@ -99,14 +151,27 @@ function normalizeStatus(body: Record<string, unknown>): MetaStatus {
     const p = (body[key] ?? {}) as Record<string, unknown>;
     return {
       ready: toBool(p.ready),
+      connected: toBool(p.connected),
+      verified: toBool(p.verified),
+      displayName: toStr(p.displayName),
+      externalAccountId: toStr(p.externalAccountId),
       liveVerified: toBool(p.liveVerified),
       liveEnabled: toBool(p.liveEnabled),
+      claimAvailable: toBool(p.claimAvailable),
+      legacyConnected: toBool(p.legacyConnected),
+      legacyDisplayName: toStr(p.legacyDisplayName),
+      legacyExternalAccountId: toStr(p.legacyExternalAccountId),
+      expectedDisplayName: toStr(p.expectedDisplayName),
+      nameMismatch: toBool(p.nameMismatch),
     };
   };
   return {
+    workspaceName: toStr(body.workspaceName),
+    migrationRequired: toBool(body.migrationRequired),
     meta: {
       appId: toBool(meta.appId),
       appSecret: toBool(meta.appSecret),
+      encryptionKey: toBool(meta.encryptionKey),
       pageId: toBool(meta.pageId),
       pageToken: toBool(meta.pageToken),
       igUserId: toBool(meta.igUserId),
@@ -152,13 +217,11 @@ async function postMeta<T extends object>(
   return { ok: true, ...(body as unknown as T) };
 }
 
-/** Boolean-only Meta status for one workspace. Never returns a
- *  secret value — normalizeStatus coerces every field to boolean. */
 export async function fetchMetaStatus(
   workspaceId: string,
   accessToken: string,
 ): Promise<MetaStatusResult> {
-  const res = await postMeta<{ meta?: unknown; facebook?: unknown; instagram?: unknown }>(
+  const res = await postMeta<Record<string, unknown>>(
     "/meta/status",
     workspaceId,
     accessToken,
@@ -167,45 +230,129 @@ export async function fetchMetaStatus(
   return { ok: true, status: normalizeStatus(res as unknown as Record<string, unknown>) };
 }
 
-/** Verify a Meta platform's Worker secrets and record the connected
- *  account name (displayName only — no token ever comes back). */
+function toIdentity(res: Record<string, unknown>): MetaIdentity | null {
+  const displayName = toStr(res.displayName);
+  const externalAccountId = toStr(res.externalAccountId);
+  if (!displayName || !externalAccountId) return null;
+  return {
+    displayName,
+    externalAccountId,
+    linkedPageId: toStr(res.linkedPageId),
+    workspaceName: toStr(res.workspaceName),
+  };
+}
+
+/** Step 1 of connect: verify typed credentials, get the identity
+ *  for the confirmation dialog. Saves nothing. */
+export async function previewMetaConnection(
+  workspaceId: string,
+  platform: MetaPlatform,
+  credentials: MetaCredentialsInput,
+  accessToken: string,
+): Promise<MetaIdentityResult> {
+  const res = await postMeta<Record<string, unknown>>(
+    "/meta/preview",
+    workspaceId,
+    accessToken,
+    { platform, credentials },
+  );
+  if (!res.ok) return res;
+  const identity = toIdentity(res as unknown as Record<string, unknown>);
+  return identity ? { ok: true, identity } : { ok: false, error: "bad-response" };
+}
+
+/** Step 2: the user confirmed the identity — save this workspace's
+ *  encrypted connection. Never publishes anything. */
 export async function connectMeta(
   workspaceId: string,
   platform: MetaPlatform,
+  credentials: MetaCredentialsInput,
+  confirmedExternalAccountId: string,
   accessToken: string,
-): Promise<MetaConnectResult> {
-  const res = await postMeta<{ displayName?: string }>(
+): Promise<MetaIdentityResult> {
+  const res = await postMeta<Record<string, unknown>>(
     "/meta/connect",
+    workspaceId,
+    accessToken,
+    { platform, credentials, confirmedExternalAccountId },
+  );
+  if (!res.ok) return res;
+  const identity = toIdentity(res as unknown as Record<string, unknown>);
+  return identity ? { ok: true, identity } : { ok: false, error: "bad-response" };
+}
+
+export async function disconnectMeta(
+  workspaceId: string,
+  platform: MetaPlatform,
+  accessToken: string,
+): Promise<MetaResult> {
+  return postMeta("/meta/disconnect", workspaceId, accessToken, { platform });
+}
+
+/** One-time legacy claim (already-verified workspace, owner only):
+ *  preview identity, then confirm. */
+export async function previewMetaClaim(
+  workspaceId: string,
+  platform: MetaPlatform,
+  accessToken: string,
+): Promise<MetaIdentityResult> {
+  const res = await postMeta<Record<string, unknown>>(
+    "/meta/claim-preview",
     workspaceId,
     accessToken,
     { platform },
   );
   if (!res.ok) return res;
-  return {
-    ok: true,
-    displayName: typeof res.displayName === "string" ? res.displayName : undefined,
-  };
+  const identity = toIdentity(res as unknown as Record<string, unknown>);
+  return identity ? { ok: true, identity } : { ok: false, error: "bad-response" };
 }
 
-/** Publish one real test post through the Worker (Settings only).
- *  On success the real post id comes back, plus the public link when
- *  the platform returned one — the Worker's `url` is optional
- *  (Instagram's permalink is best-effort and may be absent), so a
- *  missing link must NOT turn a published test post into a failure.
- *  On failure the exact Worker error comes back. The Worker enforces
- *  setup-incomplete itself — the UI pre-checks `ready` first so the
- *  user sees which items are missing without a round trip. */
+export async function claimMeta(
+  workspaceId: string,
+  platform: MetaPlatform,
+  confirmedExternalAccountId: string,
+  accessToken: string,
+): Promise<MetaIdentityResult> {
+  const res = await postMeta<Record<string, unknown>>(
+    "/meta/claim",
+    workspaceId,
+    accessToken,
+    { platform, confirmedExternalAccountId },
+  );
+  if (!res.ok) return res;
+  const identity = toIdentity(res as unknown as Record<string, unknown>);
+  return identity ? { ok: true, identity } : { ok: false, error: "bad-response" };
+}
+
+export async function setMetaExpectedName(
+  workspaceId: string,
+  platform: MetaPlatform,
+  expectedDisplayName: string | null,
+  accessToken: string,
+): Promise<MetaResult<{ nameMismatch: boolean }>> {
+  const res = await postMeta<{ nameMismatch?: unknown }>(
+    "/meta/expected-name",
+    workspaceId,
+    accessToken,
+    { platform, expectedDisplayName },
+  );
+  if (!res.ok) return res;
+  return { ok: true, nameMismatch: toBool(res.nameMismatch) };
+}
+
+/** Explicit test post (separate button + confirmation in the UI).
+ *  Returns the real platform post id + link, or the exact error. */
 export async function sendMetaTestPost(
   workspaceId: string,
   platform: MetaPlatform,
   accessToken: string,
 ): Promise<MetaTestPostResult> {
-  const res = await postMeta<{ externalId?: string; url?: string }>(
-    "/meta/test-post",
-    workspaceId,
-    accessToken,
-    { platform },
-  );
+  const res = await postMeta<{
+    externalId?: string;
+    url?: string;
+    displayName?: string;
+    externalAccountId?: string;
+  }>("/meta/test-post", workspaceId, accessToken, { platform });
   if (!res.ok) return res;
   if (typeof res.externalId !== "string") {
     return { ok: false, error: "bad-response" };
@@ -214,13 +361,11 @@ export async function sendMetaTestPost(
     ok: true,
     externalId: res.externalId,
     url: typeof res.url === "string" ? res.url : undefined,
+    displayName: toStr(res.displayName) ?? undefined,
+    externalAccountId: toStr(res.externalAccountId) ?? undefined,
   };
 }
 
-/** Flip a platform's live switch. Turning live ON requires a
- *  verified test post (the Worker enforces this); turning OFF is
- *  always allowed. The UI refreshes the status afterwards — the
- *  effective Live state is ready && liveVerified && liveEnabled. */
 export async function setMetaLive(
   workspaceId: string,
   platform: MetaPlatform,
@@ -237,17 +382,25 @@ export async function setMetaLive(
   return { ok: true, liveEnabled: toBool(res.liveEnabled) };
 }
 
-// -- Setup helpers (pure, names only — no values) ------------------------
+// -- Pure helpers ---------------------------------------------------------
 
-/** Secret names (never values) a platform needs before Connect works. */
-export function requiredMetaSecrets(platform: MetaPlatform): MetaSecretKey[] {
-  return platform === "facebook"
-    ? ["appId", "appSecret", "pageId", "pageToken"]
-    : ["appId", "appSecret", "igUserId", "igToken"];
+/** Fill {name} / {id} / {workspace} / {platform} placeholders in an
+ *  i18n confirmation template. */
+export function fillConfirmation(
+  template: string,
+  values: Record<string, string>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? values[key]! : match,
+  );
 }
 
-/** Required secrets still missing for a platform. With no status
- *  (demo mode, or the Worker not reached) everything is missing. */
+/** App-level server secrets a Meta connect needs (names only).
+ *  Page/IG credentials are per-workspace, typed in Settings. */
+export function requiredMetaSecrets(_platform: MetaPlatform): MetaSecretKey[] {
+  return ["appId", "appSecret", "encryptionKey"];
+}
+
 export function missingMetaSecrets(
   platform: MetaPlatform,
   status: MetaStatus | null,
@@ -256,20 +409,16 @@ export function missingMetaSecrets(
   return requiredMetaSecrets(platform).filter((key) => !status.meta[key]);
 }
 
-/** Effective Live for a platform: ready AND test-post verified AND
- *  the live switch on. Anything else is Demo — never faked. */
+/** Effective Live: THIS workspace has a verified connection (live
+ *  Graph read with its own token) and the live switch is on.
+ *  Connected-but-unverified, legacy-only, or another workspace's
+ *  connection never counts — the Demo badge stays. */
 export function metaEffectiveLive(platform: MetaPlatform, status: MetaStatus | null): boolean {
   if (!status) return false;
   const p = status[platform];
-  return p.ready && p.liveVerified && p.liveEnabled;
+  return p.connected && p.verified && p.liveEnabled;
 }
 
-/** Settings platform-card header badge state for a Meta platform:
- *  "live" only when effectively Live (ready + test-post verified +
- *  live switch on); connected-but-unverified, live-disabled, not
- *  ready, or no status yet all read "demo". The header badge must
- *  never claim Demo while posts really publish, nor Live before a
- *  verified test post. */
 export function metaBadgeState(
   platform: MetaPlatform,
   status: MetaStatus | null,
@@ -277,16 +426,12 @@ export function metaBadgeState(
   return metaEffectiveLive(platform, status) ? "live" : "demo";
 }
 
-/** The Settings "Meta setup" checklist, from the status booleans:
- *  - app: the Meta app exists (id + secret present as Worker secrets).
- *  - permissions: the permissions + App Review step worked — the only
- *    observable proof the Worker can report is that both tokens are
- *    still valid (a page token with pages_manage_posts and an IG token
- *    with instagram_content_publish only exist once the app
- *    has those permissions). There is no separate review-status field
- *    in the /meta/status contract.
- *  - secrets: the Page token, IG user id and IG token are all in
- *    Worker secrets. */
+/** Settings "Meta setup" checklist:
+ *  - app: Meta app id + secret present as Worker secrets.
+ *  - permissions: a workspace token verified live (proof the app
+ *    permissions work), or a legacy token still present.
+ *  - secrets: encryption key set and migration 0023 applied, so
+ *    per-workspace tokens can be stored. */
 export function metaSetupChecklist(status: MetaStatus | null): {
   app: boolean;
   permissions: boolean;
@@ -295,16 +440,19 @@ export function metaSetupChecklist(status: MetaStatus | null): {
   if (!status) return { app: false, permissions: false, secrets: false };
   return {
     app: status.meta.appId && status.meta.appSecret,
-    permissions: status.meta.pageTokenValid && status.meta.igTokenValid,
-    secrets: status.meta.pageId && status.meta.pageToken && status.meta.igUserId && status.meta.igToken,
+    permissions:
+      status.facebook.verified ||
+      status.instagram.verified ||
+      status.meta.pageToken ||
+      status.meta.igToken,
+    secrets: status.meta.encryptionKey && !status.migrationRequired,
   };
 }
 
 // -- React hook ------------------------------------------------------------
 
-/** Live Meta status for the current workspace. In demo mode (no
- *  Supabase session) the status stays null — every item Not done and
- *  Connect disabled — until the user supplies the Worker secrets. */
+/** Live Meta status for the current workspace. Clears immediately
+ *  on workspace switch so workspace A's identity never shows in B. */
 export function useMetaStatus(workspaceId: string | null): {
   status: MetaStatus | null;
   loading: boolean;
@@ -340,6 +488,7 @@ export function useMetaStatus(workspaceId: string | null): {
   }, [workspaceId]);
 
   useEffect(() => {
+    setStatus(null);
     void refresh();
   }, [refresh]);
 

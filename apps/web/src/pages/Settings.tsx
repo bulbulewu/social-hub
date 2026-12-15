@@ -16,24 +16,31 @@ import {
   YouTubeQuotaTracker,
 } from "@social-hub/providers";
 import { useAuth } from "../lib/auth";
-import { useConnectedAccounts } from "../lib/connectedAccounts";
+import {
+  disconnectAccount,
+  useConnectedAccounts,
+} from "../lib/connectedAccounts";
 import { useSettings } from "../lib/settings";
 import { appMode, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { youtubeAuthorizeUrl, youtubeClientId } from "../lib/youtubeConnect";
 import {
+  claimMeta,
   connectMeta,
+  disconnectMeta,
+  fillConfirmation,
   metaBadgeState,
-  metaEffectiveLive,
   metaSetupChecklist,
-  missingMetaSecrets,
-  requiredMetaSecrets,
+  previewMetaClaim,
+  previewMetaConnection,
   sendMetaTestPost,
+  setMetaExpectedName,
   setMetaLive,
   useMetaStatus,
+  type MetaCredentialsInput,
+  type MetaIdentity,
   type MetaPlatform,
-  type MetaSecretKey,
-  type MetaStatus,
 } from "../lib/metaStatus";
+import { MetaPlatformCard, type MetaTestResult } from "../components/MetaPlatformCard";
 import {
   OAUTH_PLATFORMS,
   TOKEN_PLATFORMS,
@@ -169,197 +176,6 @@ function UsageSection({ workspaceId }: { workspaceId: string | null }) {
   );
 }
 
-type MetaSecretLabelKey =
-  | "secretAppId"
-  | "secretAppSecret"
-  | "secretPageId"
-  | "secretPageToken"
-  | "secretIgUserId"
-  | "secretIgToken";
-
-/** i18n label for each secret name — names only, values are never shown. */
-const META_SECRET_LABEL_KEY: Record<MetaSecretKey, MetaSecretLabelKey> = {
-  appId: "secretAppId",
-  appSecret: "secretAppSecret",
-  pageId: "secretPageId",
-  pageToken: "secretPageToken",
-  igUserId: "secretIgUserId",
-  igToken: "secretIgToken",
-  pageTokenValid: "secretPageToken",
-  igTokenValid: "secretIgToken",
-};
-
-export interface MetaTestResult {
-  ok: boolean;
-  externalId?: string;
-  url?: string;
-  error?: string;
-}
-
-/** Facebook / Instagram platform card (Meta Graph API workstream).
- *  Unlike the OAuth + token platforms, Meta has no authorize URL and
- *  no credential the user types here: the Page token, IG user id and
- *  IG token live only as scheduler Worker secrets, and this card
- *  shows only booleans (which secrets exist, which tokens are valid)
- *  plus the per-platform live state. Connect stays disabled until
- *  that platform's secrets are present, and the Demo/Live switch only
- *  turns Live on after a test post verified the platform. */
-function MetaPlatformCard({
-  platform,
-  metaStatus,
-  connectedName,
-  busy,
-  testResult,
-  notice,
-  onConnect,
-  onToggleLive,
-  onTestPost,
-}: {
-  platform: MetaPlatform;
-  metaStatus: MetaStatus | null;
-  connectedName: string | null;
-  busy: boolean;
-  testResult: MetaTestResult | null;
-  notice: string;
-  onConnect: () => void;
-  onToggleLive: (next: boolean) => void;
-  onTestPost: () => void;
-}) {
-  const { strings } = useSettings();
-  const meta = strings.providers.meta;
-  const required = requiredMetaSecrets(platform);
-  const missing = missingMetaSecrets(platform, metaStatus);
-  const missingLabels = missing.map((key) => meta[META_SECRET_LABEL_KEY[key]]);
-  const platformStatus = metaStatus?.[platform];
-  const live = metaEffectiveLive(platform, metaStatus);
-  const liveVerified = platformStatus?.liveVerified ?? false;
-  // Turning Live ON needs a verified test post; turning OFF is always
-  // allowed whenever the platform is Live.
-  const liveDisabled = busy || (!live && !liveVerified);
-  return (
-    <div className="mt-2 space-y-2">
-      {connectedName && (
-        <p className="text-xs font-medium text-green-700 dark:text-green-300">
-          {PLATFORM_NAMES[platform]} {strings.providers.connected}: {connectedName}
-        </p>
-      )}
-      <ul className="space-y-0.5">
-        {required.map((key) => {
-          const present = metaStatus ? metaStatus.meta[key] : false;
-          return (
-            <li
-              key={key}
-              className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
-            >
-              <span
-                aria-hidden="true"
-                className={present ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}
-              >
-                ●
-              </span>
-              {meta[META_SECRET_LABEL_KEY[key]]}
-            </li>
-          );
-        })}
-      </ul>
-      <div>
-        <button
-          type="button"
-          onClick={onConnect}
-          disabled={missing.length > 0 || busy}
-          title={
-            missing.length > 0
-              ? meta.missingSetup.replace("{missing}", missingLabels.join(", "))
-              : undefined
-          }
-          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
-        >
-          {connectedName
-            ? strings.providers.reconnect
-            : `${strings.providers.connect} — ${PLATFORM_NAMES[platform]}`}
-        </button>
-        {missing.length > 0 && (
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {meta.missingSetup.replace("{missing}", missingLabels.join(", "))}
-          </p>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
-          <input
-            type="checkbox"
-            checked={live}
-            disabled={liveDisabled}
-            onChange={(e) => onToggleLive(e.target.checked)}
-          />
-          {live ? meta.liveLabel : meta.demoLabel}
-        </label>
-        <span
-          className={
-            live
-              ? "text-xs font-medium text-green-700 dark:text-green-300"
-              : "text-xs text-slate-500 dark:text-slate-400"
-          }
-        >
-          {live ? meta.liveOn : meta.liveOff}
-        </span>
-      </div>
-      {!live && !liveVerified && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{meta.liveNeedsTest}</p>
-      )}
-      <div>
-        <button
-          type="button"
-          onClick={onTestPost}
-          disabled={busy}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          {busy ? meta.testPostSending : meta.testPost}
-        </button>
-        {testResult && testResult.ok && (
-          <p role="status" className="mt-1 text-xs text-green-700 dark:text-green-300">
-            {meta.testPostSuccess.replace("{externalId}", testResult.externalId ?? "")}{" "}
-            {testResult.url && (
-              <a
-                href={testResult.url}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-              >
-                {strings.composer.viewLive}
-              </a>
-            )}
-          </p>
-        )}
-        {testResult && !testResult.ok && testResult.error && (
-          <p role="alert" className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
-            {testResult.error}
-          </p>
-        )}
-      </div>
-      {platform === "facebook" &&
-        metaStatus?.meta.pageToken &&
-        !metaStatus.meta.pageTokenValid && (
-          <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
-            {meta.tokenExpiredPage}
-          </p>
-        )}
-      {platform === "instagram" &&
-        metaStatus?.meta.igToken &&
-        !metaStatus.meta.igTokenValid && (
-          <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
-            {meta.tokenExpiredIg}
-          </p>
-        )}
-      {notice && (
-        <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
-          {notice}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export function SettingsPage() {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
   const { user, mode, members, inviteMember, currentWorkspace, setPublishingPaused } = useAuth();
@@ -398,7 +214,13 @@ export function SettingsPage() {
   // the Dashboard via lib/connectedAccounts — one source of truth
   // (social_accounts), so both pages always agree. The tokens
   // themselves are never readable here (migration 0006).
-  const { connectedNames, markConnected } = useConnectedAccounts();
+  const {
+    connectedNames,
+    connectedDetails,
+    markConnected,
+    markDisconnected,
+    refresh: refreshConnected,
+  } = useConnectedAccounts();
   const ytChannel = connectedNames["youtube"] ?? null;
 
   const connectYouTube = () => {
@@ -418,15 +240,18 @@ export function SettingsPage() {
     if (url) window.location.href = url;
   };
 
-  const onTokenConnected = (platform: TokenPlatformId, displayName: string) => {
-    markConnected(platform, displayName);
+  const onTokenConnected = (
+    platform: TokenPlatformId,
+    displayName: string,
+    externalAccountId?: string | null,
+  ) => {
+    markConnected(platform, displayName, externalAccountId);
   };
 
-  // Meta (Facebook + Instagram) Graph API — Workstream C. The status
-  // comes from the scheduler Worker as booleans only; in demo mode
-  // (no Supabase session) it stays null, so every item shows Not done
-  // and Connect stays disabled until the user supplies the Worker
-  // secrets. No token value is ever held or shown here.
+  // Meta (Facebook + Instagram) per-workspace connections
+  // (v0.4.0 Phase 1): preview identity -> confirm -> encrypted
+  // server-side save for THIS workspace. Connect never publishes;
+  // the test post is explicit with its own confirmation in the card.
   const {
     status: metaStatus,
     loading: metaLoading,
@@ -434,9 +259,15 @@ export function SettingsPage() {
     refresh: refreshMetaStatus,
   } = useMetaStatus(currentWorkspace?.id ?? null);
   const metaChecklist = metaSetupChecklist(metaStatus);
-  const [metaBusy, setMetaBusy] = useState<MetaPlatform | null>(null);
+  const [metaBusy, setMetaBusy] = useState<{
+    platform: MetaPlatform;
+    action: string;
+  } | null>(null);
   const [metaTest, setMetaTest] = useState<Partial<Record<MetaPlatform, MetaTestResult>>>({});
   const [metaNotice, setMetaNotice] = useState<Partial<Record<MetaPlatform, string>>>({});
+  const [disconnectBusy, setDisconnectBusy] = useState<string | null>(null);
+  const [disconnectConfirm, setDisconnectConfirm] = useState<string | null>(null);
+  const [disconnectNotice, setDisconnectNotice] = useState("");
 
   const getMetaAccessToken = async (): Promise<string | null> => {
     if (!supabase) return null;
@@ -448,79 +279,186 @@ export function SettingsPage() {
     setMetaNotice((prev) => ({ ...prev, [platform]: message }));
   };
 
-  const connectMetaPlatform = async (platform: MetaPlatform) => {
-    if (!currentWorkspace) return;
+  const metaCall = async <T,>(
+    platform: MetaPlatform,
+    action: string,
+    fn: (accessToken: string) => Promise<T | null>,
+  ): Promise<T | null> => {
+    if (!currentWorkspace) return null;
     const accessToken = await getMetaAccessToken();
     if (!accessToken) {
       setMetaPlatformNotice(platform, strings.providers.meta.needsSignin);
-      return;
+      return null;
     }
-    setMetaBusy(platform);
+    setMetaBusy({ platform, action });
     setMetaPlatformNotice(platform, "");
-    const res = await connectMeta(currentWorkspace.id, platform, accessToken);
-    setMetaBusy(null);
-    if (res.ok) {
-      markConnected(platform, res.displayName ?? PLATFORM_NAMES[platform]);
-      await refreshMetaStatus();
-      return;
+    try {
+      return await fn(accessToken);
+    } finally {
+      setMetaBusy(null);
     }
-    setMetaPlatformNotice(platform, res.error);
   };
+
+  const previewMeta = (platform: MetaPlatform) =>
+    (credentials: MetaCredentialsInput): Promise<MetaIdentity | null> =>
+      metaCall(platform, "preview", async (accessToken) => {
+        const res = await previewMetaConnection(
+          currentWorkspace!.id,
+          platform,
+          credentials,
+          accessToken,
+        );
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return null;
+        }
+        return res.identity;
+      });
+
+  const connectMetaPlatform = (platform: MetaPlatform) =>
+    async (
+      credentials: MetaCredentialsInput,
+      identity: MetaIdentity,
+    ): Promise<boolean> => {
+      const done = await metaCall(platform, "connect", async (accessToken) => {
+        const res = await connectMeta(
+          currentWorkspace!.id,
+          platform,
+          credentials,
+          identity.externalAccountId,
+          accessToken,
+        );
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return false;
+        }
+        markConnected(platform, res.identity.displayName, res.identity.externalAccountId);
+        await refreshMetaStatus();
+        await refreshConnected();
+        return true;
+      });
+      return done ?? false;
+    };
+
+  const claimPreviewMeta = (platform: MetaPlatform) =>
+    (): Promise<MetaIdentity | null> =>
+      metaCall(platform, "claim-preview", async (accessToken) => {
+        const res = await previewMetaClaim(currentWorkspace!.id, platform, accessToken);
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return null;
+        }
+        return res.identity;
+      });
+
+  const claimMetaPlatform = (platform: MetaPlatform) =>
+    async (identity: MetaIdentity): Promise<boolean> => {
+      const done = await metaCall(platform, "claim", async (accessToken) => {
+        const res = await claimMeta(
+          currentWorkspace!.id,
+          platform,
+          identity.externalAccountId,
+          accessToken,
+        );
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return false;
+        }
+        markConnected(platform, res.identity.displayName, res.identity.externalAccountId);
+        await refreshMetaStatus();
+        await refreshConnected();
+        return true;
+      });
+      return done ?? false;
+    };
+
+  const disconnectMetaPlatform = (platform: MetaPlatform) =>
+    async (): Promise<boolean> => {
+      const done = await metaCall(platform, "disconnect", async (accessToken) => {
+        const res = await disconnectMeta(currentWorkspace!.id, platform, accessToken);
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return false;
+        }
+        markDisconnected(platform);
+        setMetaTest((prev) => ({ ...prev, [platform]: undefined }));
+        await refreshMetaStatus();
+        await refreshConnected();
+        return true;
+      });
+      return done ?? false;
+    };
 
   const toggleMetaLive = async (platform: MetaPlatform, next: boolean) => {
-    if (!currentWorkspace) return;
-    const accessToken = await getMetaAccessToken();
-    if (!accessToken) {
-      setMetaPlatformNotice(platform, strings.providers.meta.needsSignin);
-      return;
-    }
-    setMetaBusy(platform);
-    const res = await setMetaLive(currentWorkspace.id, platform, next, accessToken);
-    setMetaBusy(null);
-    if (res.ok) {
+    await metaCall(platform, "live", async (accessToken) => {
+      const res = await setMetaLive(currentWorkspace!.id, platform, next, accessToken);
+      if (!res.ok) {
+        setMetaPlatformNotice(platform, res.error);
+        return false;
+      }
       await refreshMetaStatus();
-      return;
-    }
-    setMetaPlatformNotice(platform, res.error);
+      return true;
+    });
   };
 
+  const expectedNameMeta = (platform: MetaPlatform) =>
+    (expected: string | null) => {
+      void metaCall(platform, "expected-name", async (accessToken) => {
+        const res = await setMetaExpectedName(
+          currentWorkspace!.id,
+          platform,
+          expected,
+          accessToken,
+        );
+        if (!res.ok) {
+          setMetaPlatformNotice(platform, res.error);
+          return false;
+        }
+        await refreshMetaStatus();
+        return true;
+      });
+    };
+
   const sendMetaTestPostFor = async (platform: MetaPlatform) => {
-    if (!currentWorkspace) return;
-    // Pre-check (the Worker enforces this too): when the platform is
-    // not ready, report exactly which setup items are missing instead
-    // of sending a request that cannot succeed.
-    const missing = missingMetaSecrets(platform, metaStatus);
-    const ready = metaStatus?.[platform].ready ?? false;
-    if (!ready || missing.length > 0) {
+    if (!metaStatus?.[platform].connected) {
       setMetaTest((prev) => ({
         ...prev,
-        [platform]: {
-          ok: false,
-          error: strings.providers.meta.missingSetup.replace(
-            "{missing}",
-            missing.map((key) => strings.providers.meta[META_SECRET_LABEL_KEY[key]]).join(", "),
-          ),
-        },
+        [platform]: { ok: false, error: strings.providers.meta.testPostNeedsConnect },
       }));
       return;
     }
+    await metaCall(platform, "test-post", async (accessToken) => {
+      const res = await sendMetaTestPost(currentWorkspace!.id, platform, accessToken);
+      setMetaTest((prev) => ({
+        ...prev,
+        [platform]: res.ok
+          ? { ok: true, externalId: res.externalId, url: res.url }
+          : { ok: false, error: res.error },
+      }));
+      if (res.ok) await refreshMetaStatus();
+      return res.ok;
+    });
+  };
+
+  // Disconnect any connected platform from THIS workspace only.
+  const disconnectPlatform = async (provider: string) => {
+    if (!currentWorkspace) return;
     const accessToken = await getMetaAccessToken();
     if (!accessToken) {
-      setMetaTest((prev) => ({
-        ...prev,
-        [platform]: { ok: false, error: strings.providers.meta.needsSignin },
-      }));
+      setDisconnectNotice(strings.providers.meta.needsSignin);
       return;
     }
-    setMetaBusy(platform);
-    const res = await sendMetaTestPost(currentWorkspace.id, platform, accessToken);
-    setMetaBusy(null);
-    setMetaTest((prev) => ({
-      ...prev,
-      [platform]: res.ok
-        ? { ok: true, externalId: res.externalId, url: res.url }
-        : { ok: false, error: res.error },
-    }));
+    setDisconnectBusy(provider);
+    setDisconnectNotice("");
+    const res = await disconnectAccount(currentWorkspace.id, provider, accessToken);
+    setDisconnectBusy(null);
+    if (!res.ok) {
+      setDisconnectNotice(res.error);
+      return;
+    }
+    markDisconnected(provider);
+    setDisconnectConfirm(null);
+    await refreshConnected();
   };
 
   const accessLabel = (level: string) =>
@@ -1467,6 +1405,11 @@ export function SettingsPage() {
       </Card>
 
       <Card title={strings.providers.title} subtitle={strings.providers.subtitle}>
+        {disconnectNotice && (
+          <p role="alert" className="mt-2 text-xs font-medium text-red-700 dark:text-red-300">
+            {disconnectNotice}
+          </p>
+        )}
         <ul className="mt-3 space-y-4">
           {PLATFORM_IDS.map((id) => {
             const access = PROVIDER_ACCESS[id];
@@ -1476,13 +1419,14 @@ export function SettingsPage() {
             const oauthPlatform = id as OAuthPlatformId;
             const tokenPlatform = id as TokenPlatformId;
             const oauthClientId = isOAuth ? platformClientId(oauthPlatform) : undefined;
-            // Meta cards: the header badge follows the real live state
-            // (ready + test-post verified + Live switch on), not a
-            // permanent "Demo mode". Other platforms keep the static
-            // demo badge.
+            // Honest badge (v0.4.0 Phase 1): Meta is Live only with
+            // THIS workspace's verified connection + live switch;
+            // other platforms are Live only with an active verified
+            // connection in this workspace. Otherwise Demo.
             const badgeLive =
-              (id === "facebook" || id === "instagram") &&
-              metaBadgeState(id, metaStatus) === "live";
+              id === "facebook" || id === "instagram"
+                ? metaBadgeState(id, metaStatus) === "live"
+                : Boolean(connectedDetails[id]);
             return (
               <li key={id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1522,7 +1466,11 @@ export function SettingsPage() {
                   <div className="mt-2 space-y-1">
                     {ytChannel && (
                       <p className="text-xs font-medium text-green-700 dark:text-green-300">
-                        {strings.providers.youtubeConnected}: {ytChannel}
+                        {fillConfirmation(strings.providers.connectedIdentity, {
+                          platform: "YouTube",
+                          name: ytChannel,
+                          id: connectedDetails["youtube"]?.externalAccountId ?? "",
+                        })}
                       </p>
                     )}
                     <button
@@ -1555,19 +1503,28 @@ export function SettingsPage() {
                   <MetaPlatformCard
                     platform={id}
                     metaStatus={metaStatus}
-                    connectedName={connectedNames[id] ?? null}
-                    busy={metaBusy === id}
+                    workspaceName={currentWorkspace?.name ?? null}
+                    busyAction={metaBusy?.platform === id ? metaBusy.action : null}
                     testResult={metaTest[id] ?? null}
                     notice={metaNotice[id] ?? ""}
-                    onConnect={() => void connectMetaPlatform(id)}
+                    onPreview={previewMeta(id)}
+                    onConnect={connectMetaPlatform(id)}
+                    onClaimPreview={claimPreviewMeta(id)}
+                    onClaim={claimMetaPlatform(id)}
+                    onDisconnect={disconnectMetaPlatform(id)}
                     onToggleLive={(next) => void toggleMetaLive(id, next)}
                     onTestPost={() => void sendMetaTestPostFor(id)}
+                    onExpectedName={expectedNameMeta(id)}
                   />
                 ) : isOAuth || isToken ? (
                   <div className="mt-2 space-y-2">
                     {connectedNames[id] && (
                       <p className="text-xs font-medium text-green-700 dark:text-green-300">
-                        {PLATFORM_NAMES[id]} {strings.providers.connected}: {connectedNames[id]}
+                        {fillConfirmation(strings.providers.connectedIdentity, {
+                          platform: PLATFORM_NAMES[id],
+                          name: connectedNames[id],
+                          id: connectedDetails[id]?.externalAccountId ?? "",
+                        })}
                       </p>
                     )}
                     {isOAuth && (
@@ -1605,7 +1562,10 @@ export function SettingsPage() {
                       <TokenConnectForm
                         platform={tokenPlatform}
                         workspaceId={currentWorkspace?.id ?? null}
-                        onConnected={(name) => onTokenConnected(tokenPlatform, name)}
+                        workspaceName={currentWorkspace?.name ?? null}
+                        onConnected={(name, externalId) =>
+                          onTokenConnected(tokenPlatform, name, externalId)
+                        }
                       />
                     )}
                   </div>
@@ -1618,6 +1578,52 @@ export function SettingsPage() {
                   >
                     {strings.providers.connect} — {strings.providers.needsKey}
                   </button>
+                )}
+                {id !== "facebook" && id !== "instagram" && connectedDetails[id] && (
+                  <div className="mt-3">
+                    {disconnectConfirm === id ? (
+                      <div
+                        role="alertdialog"
+                        className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950"
+                      >
+                        <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
+                          {fillConfirmation(strings.providers.disconnectConfirm, {
+                            name: connectedDetails[id].displayName,
+                            id: connectedDetails[id].externalAccountId ?? "",
+                            workspace: currentWorkspace?.name ?? "",
+                          })}
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={disconnectBusy === id}
+                            onClick={() => void disconnectPlatform(id)}
+                            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {disconnectBusy === id
+                              ? strings.providers.disconnecting
+                              : strings.providers.confirm}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disconnectBusy === id}
+                            onClick={() => setDisconnectConfirm(null)}
+                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium dark:border-slate-600"
+                          >
+                            {strings.providers.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDisconnectConfirm(id)}
+                        className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950"
+                      >
+                        {strings.providers.disconnect}
+                      </button>
+                    )}
+                  </div>
                 )}
                 {id === "youtube" && (
                   <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">

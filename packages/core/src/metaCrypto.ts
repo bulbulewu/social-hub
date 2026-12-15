@@ -18,7 +18,7 @@
 // Key format: 32 random bytes as 64 hex chars (what the deploy
 // script generates) or as base64 / base64url. Anything else is
 // rejected — a short passphrase is never silently stretched.
-import type { MetaPlatform } from "./meta";
+type MetaPlatform = "facebook" | "instagram";
 
 export const META_TOKEN_KEY_VERSION = 1;
 

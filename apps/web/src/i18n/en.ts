@@ -148,6 +148,7 @@ export const en: Strings = {
     pendingApproval: "Pending approval",
     published: "Published",
     connectedAccounts: "Connected accounts",
+    connectedListTitle: "Connected accounts in this workspace",
     quickActions: "Quick actions",
     recentActivity: "Recent activity",
     noActivity: "No activity yet.",
@@ -1272,6 +1273,15 @@ export const en: Strings = {
     youtubeAnalyticsHint:
       "Reconnecting also grants the Analytics permission, so watch hours show in the Growth section.",
     connected: "Connected",
+    disconnect: "Disconnect",
+    disconnecting: "Disconnecting…",
+    disconnectConfirm:
+      "Disconnect {name} ({id}) from workspace {workspace}? Scheduled posts for this account will stop publishing. Other workspaces are not affected.",
+    cancel: "Cancel",
+    confirm: "Confirm",
+    connectConfirm:
+      "Connect {platform} account: {name} ({id}) to workspace {workspace}?",
+    connectedIdentity: "{platform} connected: {name} ({id})",
     youtubeNeedsWorkspace: "Create a workspace first",
     connectDisabled: "Finish setup first — cannot connect yet",
     setupSteps: "Setup steps",
@@ -1286,12 +1296,12 @@ export const en: Strings = {
       facebook: [
         "Create your own app in Meta for Developers.",
         "Request the pages_manage_posts permission and submit App Review.",
-        "Put the Page's long-lived token in a Worker secret (never in code).",
+        "In Settings below, enter this workspace's Page ID + long-lived token and confirm the Page identity.",
       ],
       instagram: [
         "Switch the Instagram account to Business/Creator and link it to a Facebook Page.",
         "Request instagram_content_publish in the same Meta app.",
-        "Put the IG user id and token in a Worker secret.",
+        "In Settings below, enter this workspace's IG user ID + token and confirm the account identity.",
       ],
       youtube: [
         "Create a Google Cloud project and enable YouTube Data API v3.",
@@ -1439,6 +1449,10 @@ export const en: Strings = {
       woocommerceConsumerSecret: "Consumer Secret",
       woocommerceProductId: "Product ID (optional — updates an existing product when set)",
       vimeoPersonalAccessToken: "Personal access token",
+      checkIdentity: "Check account identity",
+      checkingIdentity: "Checking identity…",
+      identityNote:
+        "Nothing is saved yet — confirm this is the right account for this workspace.",
       storedNote: "It goes only to the Worker — it is never saved in the browser or on this device.",
     },
     // Meta (Facebook + Instagram) Graph API — Workstream C. The Worker
@@ -1447,11 +1461,11 @@ export const en: Strings = {
     meta: {
       setupTitle: "Meta setup",
       setupSubtitle:
-        "Status of the Meta app and Worker secrets for live Facebook and Instagram posting. Token values are never shown — only whether each item exists.",
+        "Meta app setup for per-workspace Facebook and Instagram connections. Each workspace connects its own Page/account in Settings below; tokens are encrypted server-side and never shown.",
       stepApp: "Create your own app in Meta for Developers",
       stepPermissions:
         "Request pages_manage_posts and instagram_content_publish and submit App Review",
-      stepSecrets: "Put the Page long-lived token, IG user id and IG token in Worker secrets",
+      stepSecrets: "Set the token encryption key on the server and apply database migration 0023",
       done: "Done",
       notDone: "Not done",
       checking: "Checking…",
@@ -1471,9 +1485,43 @@ export const en: Strings = {
       demoLabel: "Demo",
       liveOn: "Live — posts will really publish",
       liveOff: "Demo — demo only, nothing is really posted",
-      liveNeedsTest: "Verify with a test post before going live.",
+      liveNeedsTest: "Connect and verify this workspace's account first.",
       tokenExpiredPage: "Page token expired — generate a new long-lived token",
       tokenExpiredIg: "Instagram token expired — generate a new token",
+      secretEncryptionKey: "Token encryption key (server)",
+      pageIdField: "Facebook Page ID (this workspace's Page)",
+      pageTokenField: "Page long-lived token",
+      igUserIdField: "Instagram user ID (this workspace's account)",
+      igTokenField: "Instagram token",
+      linkedPageIdField: "Linked Facebook Page ID",
+      linkedPageTokenField: "Page token for link check (optional)",
+      checkIdentity: "Check account identity",
+      checkingIdentity: "Checking identity…",
+      identityNote:
+        "Nothing is saved yet and no test post is sent. Confirm the account first.",
+      storedNote:
+        "The token is encrypted and stored server-side for this workspace only — never in the browser, never shown again.",
+      connectConfirmFacebook:
+        "Connect Facebook Page: {name} ({id}) to workspace {workspace}?",
+      connectConfirmInstagram:
+        "Connect Instagram account: {name} ({id}) to workspace {workspace}?",
+      claimTitle: "Existing verified connection found",
+      claimBody:
+        "This workspace already verified {name} ({id}) with a test post. Claim it as this workspace's own encrypted connection.",
+      claimButton: "Claim this connection",
+      legacyWarning:
+        "This account ({name} {id}) was linked by the old shared setup and is not verified for this workspace. If it is the wrong Page, disconnect it here — other workspaces are not affected.",
+      migrationRequired:
+        "Database migration 0023 is not applied yet — per-workspace connections cannot be saved until it is applied in the Supabase SQL editor.",
+      expectedNameLabel: "Expected account name (optional)",
+      expectedNameSave: "Save expected name",
+      nameMismatchWarning:
+        'Connected name "{name}" does not match your expected name "{expected}". If this is the wrong account, disconnect it.',
+      testPostConfirm:
+        "Send a real test post to {name} ({id}) in workspace {workspace}?",
+      testPostNeedsConnect:
+        "Connect this workspace's account first — a test post is never sent during Connect.",
+      notConnected: "Not connected in this workspace yet.",
     },
   },
   bulk: {

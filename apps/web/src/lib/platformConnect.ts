@@ -300,6 +300,8 @@ export interface PlatformExchangeResult {
   ok: boolean;
   /** Account display name from the Worker (accountName or displayName). */
   displayName?: string;
+  externalAccountId?: string;
+  workspaceName?: string | null;
   error?: string;
   /** Stable machine-readable reason from the Worker. */
   errorCode?: string;
@@ -352,6 +354,9 @@ export interface PlatformVerifyResult {
   ok: boolean;
   /** Account display name from the Worker (displayName or accountName). */
   displayName?: string;
+  /** Platform-side account id from the identity check. */
+  externalAccountId?: string;
+  workspaceName?: string | null;
   error?: string;
   /** Stable machine-readable reason from the Worker. */
   errorCode?: string;
@@ -367,15 +372,31 @@ export async function verifyPlatformCredentials<P extends TokenPlatformId>(
     workspaceId: string;
     accessToken: string;
     credentials: TokenCredentialsMap[P];
+    /** Identity-check step: verify + return identity, save nothing. */
+    preview?: boolean;
+    /** External id the user confirmed from the preview. */
+    confirmedExternalAccountId?: string;
   },
 ): Promise<PlatformVerifyResult> {
   const res = await postToWorker(
     `/oauth/${platform}/verify`,
     input.accessToken,
-    { workspaceId: input.workspaceId, credentials: input.credentials },
+    {
+      workspaceId: input.workspaceId,
+      credentials: input.credentials,
+      ...(input.preview ? { preview: true } : {}),
+      ...(input.confirmedExternalAccountId
+        ? { confirmedExternalAccountId: input.confirmedExternalAccountId }
+        : {}),
+    },
   );
   if (!res.ok) return { ok: false, error: res.error, errorCode: res.errorCode };
-  return { ok: true, displayName: res.displayName };
+  return {
+    ok: true,
+    displayName: res.displayName,
+    externalAccountId: res.externalAccountId,
+    workspaceName: res.workspaceName,
+  };
 }
 
 async function postToWorker(
@@ -399,6 +420,8 @@ async function postToWorker(
   const parsed = (await res.json().catch(() => ({}))) as {
     accountName?: string;
     displayName?: string;
+    externalAccountId?: string;
+    workspaceName?: string | null;
     error?: string;
     code?: string;
   };
@@ -411,5 +434,7 @@ async function postToWorker(
   return {
     ok: true,
     displayName: parsed.displayName ?? parsed.accountName,
+    externalAccountId: parsed.externalAccountId,
+    workspaceName: parsed.workspaceName,
   };
 }

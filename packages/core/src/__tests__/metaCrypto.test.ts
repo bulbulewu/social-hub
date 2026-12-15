@@ -6,7 +6,7 @@ import {
   decryptMetaToken,
   encryptMetaToken,
   parseEncryptionKey,
-} from "./metaCrypto";
+} from "../metaCrypto";
 
 const KEY = "ab".repeat(32);
 const OTHER_KEY = "cd".repeat(32);

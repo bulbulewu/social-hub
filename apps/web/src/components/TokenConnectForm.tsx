@@ -6,6 +6,8 @@
 // it lives only in React state while the form is open and is cleared
 // on success. No localStorage, no .env value, no token in any log.
 import { useState } from "react";
+import { PLATFORM_NAMES } from "@social-hub/providers";
+import { fillConfirmation } from "../lib/metaStatus";
 import { useSettings } from "../lib/settings";
 import { supabase } from "../lib/supabase";
 import {
@@ -73,11 +75,13 @@ function fieldsFor(
 export function TokenConnectForm({
   platform,
   workspaceId,
+  workspaceName,
   onConnected,
 }: {
   platform: TokenPlatformId;
   workspaceId: string | null;
-  onConnected: (displayName: string) => void;
+  workspaceName: string | null;
+  onConnected: (displayName: string, externalAccountId?: string | null) => void;
 }) {
   const { strings } = useSettings();
   const t = strings.providers.tokenConnect;
@@ -86,6 +90,13 @@ export function TokenConnectForm({
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  // Identity awaiting user confirmation — nothing is saved until
+  // Confirm; Cancel discards it (v0.4.0 Phase 1).
+  const [pending, setPending] = useState<{
+    displayName: string;
+    externalAccountId: string;
+    workspaceName: string | null;
+  } | null>(null);
 
   const setValue = (key: string, value: string) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -96,8 +107,17 @@ export function TokenConnectForm({
   );
   const disabled = !workspaceId || !supabase || verifying;
 
-  const verify = async () => {
-    if (!workspaceId || !supabase || missingRequired) return;
+  const readCredentials = () =>
+    Object.fromEntries(
+      Object.entries(values)
+        .map(([k, v]) => [k, v.trim()])
+        .filter(([, v]) => v !== ""),
+    ) as TokenCredentialsMap[typeof platform];
+
+  const withToken = async (
+    fn: (accessToken: string) => Promise<void>,
+  ): Promise<void> => {
+    if (!workspaceId || !supabase) return;
     setVerifying(true);
     setError("");
     setMessage("");
@@ -108,27 +128,49 @@ export function TokenConnectForm({
       setError(t.needsSignin);
       return;
     }
-    const credentials = Object.fromEntries(
-      Object.entries(values)
-        .map(([k, v]) => [k, v.trim()])
-        .filter(([, v]) => v !== ""),
-    ) as TokenCredentialsMap[typeof platform];
-    const res = await verifyPlatformCredentials(platform, {
-      workspaceId,
-      accessToken,
-      credentials,
-    });
+    await fn(accessToken);
     setVerifying(false);
-    if (res.ok) {
-      // Clear the typed credential from memory at once — it must
-      // never linger in the form after a successful verify.
-      setValues({});
-      setMessage(t.verified);
-      onConnected(res.displayName ?? "");
-    } else {
-      setError(res.error ?? t.failed);
-    }
   };
+
+  // Step 1: identity check only — the Worker saves nothing.
+  const checkIdentity = () =>
+    withToken(async (accessToken) => {
+      const res = await verifyPlatformCredentials(platform, {
+        workspaceId: workspaceId!,
+        accessToken,
+        credentials: readCredentials(),
+        preview: true,
+      });
+      if (res.ok && res.displayName && res.externalAccountId) {
+        setPending({
+          displayName: res.displayName,
+          externalAccountId: res.externalAccountId,
+          workspaceName: res.workspaceName ?? workspaceName,
+        });
+      } else {
+        setError(res.error ?? t.failed);
+      }
+    });
+
+  // Step 2: user confirmed the identity — now save.
+  const confirmConnect = () =>
+    withToken(async (accessToken) => {
+      if (!pending) return;
+      const res = await verifyPlatformCredentials(platform, {
+        workspaceId: workspaceId!,
+        accessToken,
+        credentials: readCredentials(),
+        confirmedExternalAccountId: pending.externalAccountId,
+      });
+      if (res.ok) {
+        setValues({});
+        setPending(null);
+        setMessage(t.verified);
+        onConnected(res.displayName ?? pending.displayName, res.externalAccountId);
+      } else {
+        setError(res.error ?? t.failed);
+      }
+    });
 
   return (
     <div className="mt-2 space-y-2">
@@ -150,10 +192,46 @@ export function TokenConnectForm({
           />
         </div>
       ))}
+      {pending && (
+        <div
+          role="alertdialog"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950"
+        >
+          <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
+            {fillConfirmation(strings.providers.connectConfirm, {
+              platform: PLATFORM_NAMES[platform],
+              name: pending.displayName,
+              id: pending.externalAccountId,
+              workspace: pending.workspaceName ?? workspaceName ?? "",
+            })}
+          </p>
+          <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
+            {t.identityNote}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={() => void confirmConnect()}
+              disabled={verifying}
+              className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {strings.providers.confirm}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPending(null)}
+              disabled={verifying}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium dark:border-slate-600"
+            >
+              {strings.providers.cancel}
+            </button>
+          </div>
+        </div>
+      )}
       <button
         type="button"
-        onClick={() => void verify()}
-        disabled={disabled || missingRequired}
+        onClick={() => void checkIdentity()}
+        disabled={disabled || missingRequired || pending !== null}
         title={
           !workspaceId
             ? strings.providers.youtubeNeedsWorkspace
@@ -163,7 +241,7 @@ export function TokenConnectForm({
         }
         className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
       >
-        {verifying ? t.verifying : t.verify}
+        {verifying ? t.checkingIdentity : t.checkIdentity}
       </button>
       {message && (
         <p role="status" className="text-xs font-medium text-green-700 dark:text-green-300">

@@ -5,9 +5,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  countVerifiedConnected,
   loadConnectedAccountNames,
+  loadConnectedAccounts,
+  verifiedConnectedAccounts,
   type ConnectedAccountsDb,
 } from "./connectedAccounts";
+import { EMPTY_META_STATUS, type MetaStatus } from "./metaStatus";
 
 type Row = { provider: string | null; display_name: string | null };
 
@@ -53,11 +57,12 @@ describe("first-load loading state (live bug 2026-12-05)", () => {
       new URL("./connectedAccounts.ts", import.meta.url),
       "utf-8",
     );
-    expect(src).toContain("return { connectedNames, markConnected, loading }");
+    expect(src).toContain("markDisconnected");
+    expect(src).toContain("setConnectedDetails({});");
     expect(src).toContain("setLoading(true)");
     expect(src).toContain("setLoading(false)");
     // A failed load must still clear loading (never spin forever).
-    expect(src).toContain(".catch(() => {");
+    expect(src).toContain("} finally {");
   });
 
   it("usePosts exposes `loading`, cleared in a finally in refresh()", () => {
@@ -73,7 +78,9 @@ describe("first-load loading state (live bug 2026-12-05)", () => {
       new URL("../pages/Dashboard.tsx", import.meta.url),
       "utf-8",
     );
-    expect(src).toContain("const loading = accountsLoading || postsLoading;");
+    expect(src).toContain(
+      "const loading = accountsLoading || postsLoading || metaLoading;",
+    );
     // Loading state instead of the banner while data is in flight…
     expect(src).toContain("{strings.common.loading}");
     // …and the banner only once loading has finished with 0 accounts.
@@ -121,5 +128,61 @@ describe("loadConnectedAccountNames", () => {
     await expect(loadConnectedAccountNames(db, "ws-1")).resolves.toEqual({});
     const empty = fakeDb([]);
     await expect(loadConnectedAccountNames(empty, "ws-1")).resolves.toEqual({});
+  });
+});
+
+describe("E: verified connected count (Dashboard)", () => {
+  const details = {
+    youtube: { provider: "youtube", displayName: "মজার ধামাকা", externalAccountId: "ch_1" },
+    facebook: { provider: "facebook", displayName: "মজার ধামাকা", externalAccountId: "page_mojar" },
+    instagram: { provider: "instagram", displayName: "mojar_dhamaka_bd", externalAccountId: "ig_mojar" },
+  };
+
+  it("empty workspace shows 0, no demo numbers", () => {
+    expect(countVerifiedConnected({}, null)).toBe(0);
+    expect(countVerifiedConnected({}, EMPTY_META_STATUS)).toBe(0);
+    expect(verifiedConnectedAccounts({}, null)).toEqual([]);
+  });
+
+  it("legacy/unverified Meta rows do not count; other platforms do", () => {
+    // No Worker status (or legacy-only): only YouTube counts.
+    expect(countVerifiedConnected(details, null)).toBe(1);
+    const legacy = structuredClone(EMPTY_META_STATUS) as MetaStatus;
+    legacy.facebook.legacyConnected = true;
+    legacy.facebook.legacyDisplayName = "মজার ধামাকা";
+    expect(countVerifiedConnected(details, legacy)).toBe(1);
+  });
+
+  it("verified live Meta connections count with live identity name+id", () => {
+    const status = structuredClone(EMPTY_META_STATUS) as MetaStatus;
+    status.facebook = {
+      ...status.facebook,
+      connected: true,
+      verified: true,
+      ready: true,
+      liveEnabled: true,
+      displayName: "Voice of Deen Dastaan",
+      externalAccountId: "page_voice",
+    };
+    const list = verifiedConnectedAccounts(details, status);
+    expect(list).toHaveLength(2);
+    expect(list.find((a) => a.provider === "facebook")).toEqual({
+      provider: "facebook",
+      displayName: "Voice of Deen Dastaan",
+      externalAccountId: "page_voice",
+    });
+    // Live switch off -> not counted as live.
+    status.facebook.liveEnabled = false;
+    expect(countVerifiedConnected(details, status)).toBe(1);
+  });
+
+  it("loadConnectedAccounts is workspace-scoped and returns ids", async () => {
+    const db = fakeDb([
+      { provider: "facebook", display_name: "Voice of Deen Dastaan" },
+    ]) as ConnectedAccountsDb & { calls: string[] };
+    const loaded = await loadConnectedAccounts(db, "ws_voice");
+    expect(loaded.facebook?.displayName).toBe("Voice of Deen Dastaan");
+    expect(db.calls).toContain("eq:workspace_id=ws_voice");
+    expect(db.calls).toContain("select:provider, display_name, external_account_id");
   });
 });

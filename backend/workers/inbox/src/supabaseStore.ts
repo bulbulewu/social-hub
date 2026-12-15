@@ -100,9 +100,24 @@ export class SupabaseInboxStore implements InboxStore, WebhookStore {
     externalAccountId: string,
   ): Promise<string | null> {
     const rows = await this.rest<{ workspace_id: string }[]>(
-      `social_accounts?select=workspace_id&provider=eq.${provider}&external_account_id=eq.${encodeURIComponent(externalAccountId)}&limit=1`,
+      `social_accounts?select=workspace_id&provider=eq.${provider}&external_account_id=eq.${encodeURIComponent(externalAccountId)}&status=eq.active`,
     );
-    return rows[0]?.workspace_id ?? null;
+    const workspaceIds = [...new Set(rows.map((r) => r.workspace_id))];
+    if (workspaceIds.length <= 1) return workspaceIds[0] ?? null;
+    // Same external account linked in several workspaces (the old
+    // shared-setup bug): route only to the workspace that verified
+    // it with a test post; ambiguous = fail closed, never guess.
+    try {
+      const verified = await this.rest<{ workspace_id: string }[]>(
+        `platform_live_status?select=workspace_id&platform=eq.${provider}` +
+          `&live_verified=eq.true&workspace_id=in.(${workspaceIds.join(",")})`,
+      );
+      const verifiedIds = [...new Set(verified.map((r) => r.workspace_id))];
+      if (verifiedIds.length === 1) return verifiedIds[0]!;
+    } catch {
+      // Fall through to ambiguous.
+    }
+    return null;
   }
 
   async insertMessage(msg: IncomingComment): Promise<boolean> {

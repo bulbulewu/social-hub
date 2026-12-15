@@ -3,7 +3,12 @@ import { effectiveWorkspaceName, type WorkspaceBranding } from "@social-hub/medi
 import { useSettings } from "../lib/settings";
 import { useAuth } from "../lib/auth";
 import { loadWorkspaceBranding, useBranding } from "../lib/branding";
-import { useConnectedAccounts } from "../lib/connectedAccounts";
+import {
+  useConnectedAccounts,
+  verifiedConnectedAccounts,
+} from "../lib/connectedAccounts";
+import { useMetaStatus } from "../lib/metaStatus";
+import { PLATFORM_NAMES } from "@social-hub/providers";
 import { usePosts } from "../lib/posts";
 import { PausedBanner } from "../components/PausedBanner";
 import { YouTubeGrowth } from "../components/YouTubeGrowth";
@@ -33,18 +38,23 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   const scheduled = posts.filter((p) => p.status === "scheduled").length;
   const pending = posts.filter((p) => p.status === "pending_approval").length;
   const published = posts.filter((p) => p.status === "published").length;
-  // Connected accounts: the REAL count from social_accounts (the
-  // same source Settings reads), not a hardcoded 0. In demo mode
-  // there is no Supabase, so the hook returns {} and the count is
-  // honestly 0 with the "Demo data" label; live it shows "Live".
-  const { connectedNames, loading: accountsLoading } = useConnectedAccounts();
-  const connectedCount = Object.keys(connectedNames).length;
+  // Connected accounts: verified-live connections in THIS workspace
+  // only (v0.4.0 Phase 1). Facebook/Instagram count only with a
+  // per-workspace verified connection from the Worker — a legacy
+  // shared-setup row or another workspace's Page never counts.
+  // Empty workspace = 0, honestly, with no demo numbers.
+  const { connectedDetails, loading: accountsLoading } = useConnectedAccounts();
+  const { status: metaStatus, loading: metaLoading } = useMetaStatus(
+    currentWorkspace?.id ?? null,
+  );
+  const verifiedAccounts = verifiedConnectedAccounts(connectedDetails, metaStatus);
+  const connectedCount = verifiedAccounts.length;
   // First-load loading state (live bug 2026-12-05): before the posts
   // + connected-accounts queries settle, the Dashboard must NOT
   // render all-zero counts and the "No accounts connected yet" banner
   // — both are wrong until the data has actually arrived. While
   // loading, show a loading state and "…" in the count cards instead.
-  const loading = accountsLoading || postsLoading;
+  const loading = accountsLoading || postsLoading || metaLoading;
   const recent = [...posts]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
@@ -103,11 +113,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
         <p className="text-sm text-slate-500 dark:text-slate-400">{strings.dashboard.subtitle}</p>
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Card title={strings.dashboard.scheduledPosts} value={loading ? "…" : String(scheduled)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.pendingApproval} value={loading ? "…" : String(pending)} subtitle={strings.demoDataLabel} />
-        <Card title={strings.dashboard.published} value={loading ? "…" : String(published)} subtitle={strings.demoDataLabel} />
+        <Card title={strings.dashboard.scheduledPosts} value={loading ? "…" : String(scheduled)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
+        <Card title={strings.dashboard.pendingApproval} value={loading ? "…" : String(pending)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
+        <Card title={strings.dashboard.published} value={loading ? "…" : String(published)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
         <Card title={strings.dashboard.connectedAccounts} value={loading ? "…" : String(connectedCount)} subtitle={mode === "demo" ? strings.demoDataLabel : strings.liveModeLabel} />
       </div>
+      {!loading && verifiedAccounts.length > 0 && (
+        <Card title={strings.dashboard.connectedListTitle}>
+          <ul className="mt-2 space-y-1 text-sm">
+            {verifiedAccounts.map((account) => (
+              <li key={account.provider} className="text-slate-700 dark:text-slate-200">
+                {(PLATFORM_NAMES as Record<string, string>)[account.provider] ??
+                  account.provider}
+                : {account.displayName}
+                {account.externalAccountId ? ` (${account.externalAccountId})` : ""}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card title={strings.dashboard.quickActions}>
         <div className="mt-3 flex flex-wrap gap-2">
           <button

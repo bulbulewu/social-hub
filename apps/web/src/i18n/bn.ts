@@ -149,6 +149,7 @@ export const bn = {
     pendingApproval: "অ্যাপ্রুভালের অপেক্ষায়",
     published: "প্রকাশিত",
     connectedAccounts: "যুক্ত অ্যাকাউন্ট",
+    connectedListTitle: "এই ওয়ার্কস্পেসে যুক্ত অ্যাকাউন্ট",
     quickActions: "দ্রুত কাজ",
     recentActivity: "সাম্প্রতিক কার্যক্রম",
     noActivity: "এখনো কোনো কার্যক্রম নেই।",
@@ -1270,6 +1271,15 @@ export const bn = {
     youtubeAnalyticsHint:
       "আবার কানেক্ট করলে Analytics অনুমতিও মিলবে — Growth সেকশনে ওয়াচ আওয়ার দেখা যাবে।",
     connected: "যুক্ত আছে",
+    disconnect: "সংযোগ বিচ্ছিন্ন করুন",
+    disconnecting: "সংযোগ বিচ্ছিন্ন করা হচ্ছে…",
+    disconnectConfirm:
+      "ওয়ার্কস্পেস {workspace} থেকে {name} ({id})-এর সংযোগ বিচ্ছিন্ন করবেন? এই অ্যাকাউন্টের শিডিউল করা পোস্ট আর প্রকাশ হবে না। অন্য ওয়ার্কস্পেসে কোনো প্রভাব পড়বে না।",
+    cancel: "বাতিল",
+    confirm: "নিশ্চিত করুন",
+    connectConfirm:
+      "{platform} অ্যাকাউন্ট যুক্ত করবেন: {name} ({id}) — ওয়ার্কস্পেস {workspace}-এ?",
+    connectedIdentity: "{platform} যুক্ত আছে: {name} ({id})",
     youtubeNeedsWorkspace: "প্রথমে একটি workspace বানান",
     connectDisabled: "সেটআপ শেষ না হলে যুক্ত করা যাবে না",
     setupSteps: "সেটআপের ধাপ",
@@ -1284,12 +1294,12 @@ export const bn = {
       facebook: [
         "Meta for Developers-এ নিজের অ্যাপ বানান।",
         "pages_manage_posts অনুমতি চান ও App Review জমা দিন।",
-        "Page-এর লং-লিভড টোকেন Worker secret-এ বসান (কোডে নয়)।",
+        "নিচে Settings-এ এই ওয়ার্কস্পেসের Page ID ও লং-লিভড টোকেন দিয়ে Page-এর পরিচয় নিশ্চিত করুন।",
       ],
       instagram: [
         "Instagram অ্যাকাউন্ট Business/Creator করুন ও Facebook Page-এর সাথে যুক্ত করুন।",
         "একই Meta অ্যাপে instagram_content_publish অনুমতি নিন।",
-        "IG User ID ও টোকেন Worker secret-এ বসান।",
+        "নিচে Settings-এ এই ওয়ার্কস্পেসের IG User ID ও টোকেন দিয়ে অ্যাকাউন্টের পরিচয় নিশ্চিত করুন।",
       ],
       youtube: [
         "Google Cloud-এ প্রজেক্ট বানিয়ে YouTube Data API v3 চালু করুন।",
@@ -1437,6 +1447,10 @@ export const bn = {
       woocommerceConsumerSecret: "Consumer Secret",
       woocommerceProductId: "Product ID (ঐচ্ছিক — থাকলে পুরোনো প্রোডাক্ট আপডেট হবে)",
       vimeoPersonalAccessToken: "Personal access token",
+      checkIdentity: "অ্যাকাউন্টের পরিচয় যাচাই করুন",
+      checkingIdentity: "পরিচয় যাচাই করা হচ্ছে…",
+      identityNote:
+        "এখনো কিছুই সংরক্ষণ হয়নি — এই ওয়ার্কস্পেসের জন্য এটাই সঠিক অ্যাকাউন্ট কিনা নিশ্চিত করুন।",
       storedNote: "তথ্যটি শুধু Worker-এ যাবে — ব্রাউজারে বা এই ডিভাইসে সংরক্ষণ করা হবে না।",
     },
     // Meta (Facebook + Instagram) Graph API — Workstream C. The Worker
@@ -1445,11 +1459,11 @@ export const bn = {
     meta: {
       setupTitle: "Meta সেটআপ",
       setupSubtitle:
-        "Facebook ও Instagram-এ লাইভ পোস্টের জন্য Meta অ্যাপ ও Worker secret-এর অবস্থা। টোকেনের মান কখনো দেখানো হয় না — শুধু আছে কি নেই।",
+        "প্রতি-ওয়ার্কস্পেস Facebook ও Instagram সংযোগের জন্য Meta অ্যাপ সেটআপ। প্রতিটি ওয়ার্কস্পেস নিচে Settings থেকে নিজের Page/অ্যাকাউন্ট যুক্ত করে; টোকেন সার্ভারে এনক্রিপ্ট থাকে, কখনো দেখানো হয় না।",
       stepApp: "Meta for Developers-এ নিজের অ্যাপ বানান",
       stepPermissions:
         "pages_manage_posts ও instagram_content_publish অনুমতি চান ও App Review জমা দিন",
-      stepSecrets: "Page-এর লং-লিভড টোকেন, IG User ID ও IG টোকেন Worker secret-এ বসান",
+      stepSecrets: "সার্ভারে টোকেন এনক্রিপশন কী বসান ও ডেটাবেস migration 0023 প্রয়োগ করুন",
       done: "হয়েছে",
       notDone: "হয়নি",
       checking: "যাচাই করা হচ্ছে…",
@@ -1469,9 +1483,43 @@ export const bn = {
       demoLabel: "ডেমো",
       liveOn: "লাইভ — পোস্ট সত্যিই প্রকাশ হবে",
       liveOff: "ডেমো — শুধু ডেমো, আসল পোস্ট যাবে না",
-      liveNeedsTest: "লাইভ করতে আগে টেস্ট পোস্ট দিয়ে যাচাই করুন।",
+      liveNeedsTest: "আগে এই ওয়ার্কস্পেসের অ্যাকাউন্ট যুক্ত ও যাচাই করুন।",
       tokenExpiredPage: "Page টোকেনের মেয়াদ শেষ — নতুন লং-লিভড টোকেন বানান",
       tokenExpiredIg: "Instagram টোকেনের মেয়াদ শেষ — নতুন টোকেন বানান",
+      secretEncryptionKey: "টোকেন এনক্রিপশন কী (সার্ভার)",
+      pageIdField: "Facebook Page ID (এই ওয়ার্কস্পেসের Page)",
+      pageTokenField: "Page-এর লং-লিভড টোকেন",
+      igUserIdField: "Instagram User ID (এই ওয়ার্কস্পেসের অ্যাকাউন্ট)",
+      igTokenField: "Instagram টোকেন",
+      linkedPageIdField: "যুক্ত Facebook Page ID",
+      linkedPageTokenField: "লিংক যাচাইয়ের Page টোকেন (ঐচ্ছিক)",
+      checkIdentity: "অ্যাকাউন্টের পরিচয় যাচাই করুন",
+      checkingIdentity: "পরিচয় যাচাই করা হচ্ছে…",
+      identityNote:
+        "এখনো কিছুই সংরক্ষণ হয়নি, কোনো টেস্ট পোস্টও পাঠানো হয়নি। আগে অ্যাকাউন্টটি নিশ্চিত করুন।",
+      storedNote:
+        "টোকেনটি এনক্রিপ্ট করে শুধু এই ওয়ার্কস্পেসের জন্য সার্ভারে সংরক্ষণ হয় — ব্রাউজারে নয়, আর কখনো দেখানোও হয় না।",
+      connectConfirmFacebook:
+        "Facebook Page যুক্ত করবেন: {name} ({id}) — ওয়ার্কস্পেস {workspace}-এ?",
+      connectConfirmInstagram:
+        "Instagram অ্যাকাউন্ট যুক্ত করবেন: {name} ({id}) — ওয়ার্কস্পেস {workspace}-এ?",
+      claimTitle: "আগের যাচাই করা সংযোগ পাওয়া গেছে",
+      claimBody:
+        "এই ওয়ার্কস্পেস আগেই টেস্ট পোস্ট দিয়ে {name} ({id}) যাচাই করেছে। এটিকে এই ওয়ার্কস্পেসের নিজের এনক্রিপ্ট করা সংযোগ হিসেবে দাবি করুন।",
+      claimButton: "এই সংযোগটি দাবি করুন",
+      legacyWarning:
+        "এই অ্যাকাউন্টটি ({name} {id}) পুরনো শেয়ার করা সেটআপে যুক্ত হয়েছিল এবং এই ওয়ার্কস্পেসের জন্য যাচাই করা নয়। ভুল Page হলে এখান থেকে সংযোগ বিচ্ছিন্ন করুন — অন্য ওয়ার্কস্পেসে প্রভাব পড়বে না।",
+      migrationRequired:
+        "ডেটাবেস migration 0023 এখনো প্রয়োগ হয়নি — Supabase SQL editor-এ এটি প্রয়োগ না করা পর্যন্ত প্রতি-ওয়ার্কস্পেস সংযোগ সংরক্ষণ করা যাবে না।",
+      expectedNameLabel: "প্রত্যাশিত অ্যাকাউন্টের নাম (ঐচ্ছিক)",
+      expectedNameSave: "প্রত্যাশিত নাম সংরক্ষণ করুন",
+      nameMismatchWarning:
+        'যুক্ত নাম "{name}" আপনার প্রত্যাশিত নাম "{expected}"-এর সাথে মিলছে না। ভুল অ্যাকাউন্ট হলে সংযোগ বিচ্ছিন্ন করুন।',
+      testPostConfirm:
+        "ওয়ার্কস্পেস {workspace}-এ {name} ({id})-এ সত্যিকারের টেস্ট পোস্ট পাঠাবেন?",
+      testPostNeedsConnect:
+        "আগে এই ওয়ার্কস্পেসের অ্যাকাউন্ট যুক্ত করুন — Connect-এর সময় কখনো টেস্ট পোস্ট পাঠানো হয় না।",
+      notConnected: "এই ওয়ার্কস্পেসে এখনো যুক্ত হয়নি।",
     },
   },
   bulk: {

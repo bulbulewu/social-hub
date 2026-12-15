@@ -24,14 +24,15 @@
 //   META_APP_SECRET   — the Meta app secret (signature verification).
 //   META_VERIFY_TOKEN — a random token you invent; paste the same
 //                       value into the Meta webhook subscription.
-//   META_PAGE_ACCESS_TOKEN — (optional, dev/test Page) Page access
-//                       token used to send Comment-to-DM replies.
-//   META_PAGE_ID      — (with the token) the sending Page id.
-//   META_IG_ACCESS_TOKEN / META_IG_USER_ID — same, for Instagram.
-//   Without a token for a provider, DMs for that provider are
-//   evaluated and logged as "no_sender" — never sent, never lost
-//   silently. Per-account tokens (Supabase Vault) are Phase 9
-//   hardening; see README.md.
+//   META_TOKEN_ENCRYPTION_KEY — decrypts each workspace's own
+//                       Meta token (meta_workspace_connections,
+//                       migration 0023) for Comment-to-DM replies.
+//   META_APP_ID       — the Meta app id (provider client id).
+//   Legacy META_PAGE_* / META_IG_* globals are read ONLY as the
+//   pre-migration fallback for the workspace that already
+//   test-post-verified that exact account. Without a verified
+//   per-workspace connection, DMs are logged as "no_sender" —
+//   never sent through another workspace's Page.
 //
 // NOT DEPLOYED: no Cloudflare account exists. Local test harness:
 //   pnpm --filter @social-hub/inbox-worker test
@@ -42,7 +43,11 @@
 // Minimal Worker types are declared locally so this package needs no
 // @cloudflare/workers-types dependency (same as the scheduler).
 import { FacebookProvider, InstagramProvider } from "@social-hub/providers";
-import { createWebhookNotifier, type WebhookNotifier } from "@social-hub/core";
+import {
+  createWebhookNotifier,
+  decryptMetaToken,
+  type WebhookNotifier,
+} from "@social-hub/core";
 import { parseMetaWebhook, verifyMetaSignature } from "./verify";
 import {
   handleIncoming,
@@ -56,7 +61,9 @@ import { SupabaseInboxStore } from "./supabaseStore";
 export interface Env {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  META_APP_ID?: string;
   META_APP_SECRET?: string;
+  META_TOKEN_ENCRYPTION_KEY?: string;
   META_VERIFY_TOKEN?: string;
   META_PAGE_ACCESS_TOKEN?: string;
   META_PAGE_ID?: string;
@@ -78,32 +85,105 @@ function json(body: unknown, status = 200): Response {
 }
 
 /**
- * Build the DM senders from Worker env. Each provider is connected
- * once (connectAll) before any comment is handled, so sendDm can use
- * the resolved Page / IG account. Providers without a token are
- * simply absent — handleIncoming logs those DMs as "no_sender".
+ * Per-workspace DM sender resolution (v0.4.0 Phase 1): the token
+ * comes from THAT workspace's encrypted meta_workspace_connections
+ * row and must match the exact external account. No row / wrong
+ * account / undecryptable = no sender (DM logged, never sent
+ * through another workspace's Page). Pre-migration fallback: the
+ * legacy global token only for the workspace that already
+ * test-post-verified that exact account.
  */
-function buildSenders(env: Env): { lookup: DmSenderLookup; connectAll: () => Promise<void> } {
-  const senders = new Map<string, DmSender>();
-  const providers: { connect(): Promise<unknown> }[] = [];
-  if (env.META_PAGE_ACCESS_TOKEN && env.META_PAGE_ID) {
-    const fb = new FacebookProvider({
-      credentials: { accessToken: env.META_PAGE_ACCESS_TOKEN, accountId: env.META_PAGE_ID },
+function buildSenders(env: Env): { lookup: DmSenderLookup } {
+  const cache = new Map<string, DmSender | undefined>();
+  const rest = async <T,>(path: string): Promise<{ ok: boolean; rows: T[] }> => {
+    const res = await fetch(`${env.SUPABASE_URL!.replace(/\/+$/, "")}/rest/v1/${path}`, {
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
     });
-    providers.push(fb);
-    senders.set("facebook", { sendDm: (dm) => fb.sendDirectMessage(dm) });
-  }
-  if (env.META_IG_ACCESS_TOKEN && env.META_IG_USER_ID) {
-    const ig = new InstagramProvider({
-      credentials: { accessToken: env.META_IG_ACCESS_TOKEN, accountId: env.META_IG_USER_ID },
-    });
-    providers.push(ig);
-    senders.set("instagram", { sendDm: (dm) => ig.sendDirectMessage(dm) });
-  }
+    if (!res.ok) return { ok: false, rows: [] };
+    return { ok: true, rows: (await res.json()) as T[] };
+  };
+  const resolve = async (
+    provider: "facebook" | "instagram",
+    workspaceId: string,
+    accountId: string,
+  ): Promise<DmSender | undefined> => {
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
+    let accessToken: string | null = null;
+    let pageId: string | undefined;
+    const conn = await rest<{
+      external_account_id: string;
+      token_ciphertext: string;
+      token_nonce: string;
+      token_key_version: number;
+      linked_page_id: string | null;
+    }>(
+      `meta_workspace_connections?select=external_account_id,token_ciphertext,token_nonce,token_key_version,linked_page_id` +
+        `&workspace_id=eq.${encodeURIComponent(workspaceId)}&platform=eq.${provider}`,
+    );
+    if (conn.ok && conn.rows[0]) {
+      const row = conn.rows[0];
+      if (row.external_account_id !== accountId) return undefined;
+      try {
+        accessToken = await decryptMetaToken(
+          {
+            ciphertext: row.token_ciphertext,
+            nonce: row.token_nonce,
+            keyVersion: row.token_key_version,
+          },
+          env.META_TOKEN_ENCRYPTION_KEY,
+          { workspaceId, platform: provider, externalAccountId: accountId },
+        );
+      } catch {
+        return undefined;
+      }
+      pageId = row.linked_page_id ?? undefined;
+    } else if (!conn.ok) {
+      // Migration 0023 not applied yet: legacy global token only
+      // for the already test-post-verified workspace + account.
+      const legacyId = provider === "facebook" ? env.META_PAGE_ID : env.META_IG_USER_ID;
+      const legacyToken =
+        provider === "facebook" ? env.META_PAGE_ACCESS_TOKEN : env.META_IG_ACCESS_TOKEN;
+      if (!legacyId || !legacyToken || legacyId !== accountId) return undefined;
+      const live = await rest<{ live_verified: boolean }>(
+        `platform_live_status?select=live_verified&workspace_id=eq.${encodeURIComponent(workspaceId)}&platform=eq.${provider}`,
+      );
+      if (!live.rows[0]?.live_verified) return undefined;
+      accessToken = legacyToken;
+      pageId = env.META_PAGE_ID;
+    } else {
+      return undefined;
+    }
+    const credentials = {
+      accessToken,
+      accountId,
+      ...(env.META_APP_ID ? { clientId: env.META_APP_ID } : {}),
+      ...(provider === "instagram" && pageId ? { pageId } : {}),
+    };
+    const adapter =
+      provider === "facebook"
+        ? new FacebookProvider({ credentials, demoMode: false })
+        : new InstagramProvider({ credentials, demoMode: false });
+    const connected = await adapter.connect();
+    if (!connected.ok) return undefined;
+    return { sendDm: (dm) => adapter.sendDirectMessage(dm) };
+  };
   return {
-    lookup: { get: (provider) => senders.get(provider) },
-    connectAll: async () => {
-      for (const p of providers) await p.connect();
+    lookup: {
+      get: async (provider, context) => {
+        const key = `${context.workspaceId}:${provider}:${context.accountId}`;
+        if (!cache.has(key)) {
+          cache.set(
+            key,
+            await resolve(provider, context.workspaceId, context.accountId).catch(
+              () => undefined,
+            ),
+          );
+        }
+        return cache.get(key);
+      },
     },
   };
 }
@@ -139,8 +219,7 @@ export default {
         return json({ error: "Supabase is not configured" }, 500);
       }
       const store: InboxStore = new SupabaseInboxStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-      const { lookup: senders, connectAll } = buildSenders(env);
-      await connectAll();
+      const { lookup: senders } = buildSenders(env);
       const result = await handleReply(store, senders, input);
       if (!result.ok) {
         return json({ error: result.error ?? "reply failed" }, 502);
@@ -189,8 +268,7 @@ export default {
       return json({ error: "Supabase is not configured" }, 500);
     }
     const store: InboxStore = new SupabaseInboxStore(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-    const { lookup: senders, connectAll } = buildSenders(env);
-    await connectAll();
+    const { lookup: senders } = buildSenders(env);
     const supabaseStore = store as SupabaseInboxStore;
 
     // Outbound webhooks (Phase 11, migration 0017): inbox.message_received

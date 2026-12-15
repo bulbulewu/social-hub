@@ -10,7 +10,7 @@
 //      (max 2000 chars — the Messenger limit for a single text
 //      message), recipient + account ids present.
 //   2. Find the DM sender for the provider. None registered (no
-//      Page/IG token in Worker secrets) → `no_sender`, nothing sent.
+//      per-workspace connection) → `no_sender`, nothing sent.
 //   3. Send via the provider adapter (idempotency key
 //      `reply_<messageId>` when the UI passes one, else a fresh id —
 //      a retry of the same message id never sends twice).
@@ -64,8 +64,11 @@ export async function handleReply(
 ): Promise<ReplyResult> {
   const problem = validateReply(input);
   if (problem) return { ok: false, error: problem };
-  const sender = senders.get(input.provider);
-  if (!sender) return { ok: false, error: "no_sender: no Page/IG token configured for this provider" };
+  const sender = await senders.get(input.provider, {
+    workspaceId: input.workspaceId,
+    accountId: input.accountId,
+  });
+  if (!sender) return { ok: false, error: "no_sender: no verified connection for this workspace" };
   const idempotencyKey = input.messageId
     ? `reply_${input.messageId}`
     : `reply_${now.getTime().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;

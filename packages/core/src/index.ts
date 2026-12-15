@@ -274,3 +274,11 @@ export type {
   WebhookNotifier,
   WebhookBody,
 } from "./webhooks";
+
+export {
+  META_TOKEN_KEY_VERSION,
+  parseEncryptionKey,
+  encryptMetaToken,
+  decryptMetaToken,
+} from "./metaCrypto";
+export type { EncryptedToken, TokenBinding } from "./metaCrypto";

@@ -86,7 +86,13 @@ export interface DmSender {
 }
 
 export interface DmSenderLookup {
-  get(provider: InboxProvider): DmSender | undefined;
+  /** Resolve the sender for THIS workspace + account (v0.4.0
+   *  Phase 1: per-workspace encrypted Meta token). Undefined =
+   *  no sender for that workspace; never another workspace's. */
+  get(
+    provider: InboxProvider,
+    context: { workspaceId: string; accountId: string },
+  ): Promise<DmSender | undefined> | DmSender | undefined;
 }
 
 export interface HandleResult {
@@ -241,7 +247,10 @@ export async function handleIncoming(
   }
 
   if (decision.outcome === "dm" && decision.ruleId && decision.dmText) {
-    const sender = senders.get(comment.provider);
+    const sender = await senders.get(comment.provider, {
+      workspaceId: comment.workspaceId,
+      accountId: comment.accountId,
+    });
     if (!sender) {
       await store.logRun({
         ...buildRunRecord(decision, comment, now),

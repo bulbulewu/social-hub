@@ -9,7 +9,7 @@
 // its own Page/IG id, display name (fetched from Graph and
 // confirmed by the user before saving), and its own token encrypted
 // with AES-256-GCM under the server-only META_TOKEN_ENCRYPTION_KEY
-// (metaCrypto.ts). Worker secrets hold app-level values only
+// (@social-hub/core metaCrypto). Worker secrets hold app-level values only
 // (META_APP_ID / META_APP_SECRET / META_TOKEN_ENCRYPTION_KEY). The
 // legacy global META_PAGE_* / META_IG_* secrets are read ONLY for
 // the one-time claim seed of the workspace that already
@@ -64,7 +64,7 @@ import {
   decryptMetaToken,
   encryptMetaToken,
   parseEncryptionKey,
-} from "./metaCrypto";
+} from "@social-hub/core";
 
 export type MetaPlatform = "facebook" | "instagram";
 

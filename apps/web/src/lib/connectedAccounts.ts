@@ -1,23 +1,34 @@
-// Connected-account display names — the ONE source of truth both
-// Settings and the Dashboard read.
+// Connected-account identities — the ONE source of truth both
+// Settings and the Dashboard read (v0.4.0 Phase 1: name + external
+// id, workspace-scoped, verified-only counting).
 //
-// Root cause of the Dashboard bug: Settings queried Supabase
-// `social_accounts` inline while the Dashboard hardcoded "0", so the
-// two pages disagreed (8 platforms connected in Settings, 0 on the
-// Dashboard). Both pages now use this hook, which reads exactly the
-// rows Settings read: active accounts for the current workspace.
-// Tokens themselves are never readable here (migration 0006) —
-// only provider + display_name.
+// Rows come from `social_accounts` (active rows for the CURRENT
+// workspace only). Tokens are never readable here — only provider,
+// display_name and external_account_id. For Facebook/Instagram an
+// active row alone is NOT proof of a live connection (the old
+// shared-setup link): Meta platforms count only when the Worker's
+// per-workspace status says connected + verified + live-enabled
+// (see countVerifiedConnected). Other platforms' active rows were
+// verified against their platform API at connect time.
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "./auth";
 import { isSupabaseConfigured, supabase } from "./supabase";
+import { SCHEDULER_WORKER_URL } from "./youtubeConnect";
+import { metaEffectiveLive, type MetaStatus } from "./metaStatus";
 
 /** provider -> account display name, e.g. { youtube: "Mojar Dhamaka" }. */
 export type ConnectedAccountNames = Record<string, string>;
 
+export interface ConnectedAccountDetail {
+  provider: string;
+  displayName: string;
+  externalAccountId: string | null;
+}
+
+export type ConnectedAccountDetails = Record<string, ConnectedAccountDetail>;
+
 /** Minimal shape of the Supabase query used here, so tests can pass
- *  a fake client (the real client is cast with `as unknown as`,
- *  the same pattern Settings already uses for listApiKeys). */
+ *  a fake client. */
 export interface ConnectedAccountsDb {
   from(table: string): {
     select(columns: string): {
@@ -26,16 +37,18 @@ export interface ConnectedAccountsDb {
           column: string,
           value: string,
         ): Promise<{
-          data: Array<{ provider: string | null; display_name: string | null }> | null;
+          data: Array<{
+            provider: string | null;
+            display_name: string | null;
+            external_account_id?: string | null;
+          }> | null;
         }>;
       };
     };
   };
 }
 
-/** Load the connected-account names for one workspace: active rows
- *  of `social_accounts` (provider + display_name). Pure + injectable
- *  so tests can pass a fake db. */
+/** Load connected-account names for one workspace (active rows). */
 export async function loadConnectedAccountNames(
   db: ConnectedAccountsDb,
   workspaceId: string,
@@ -52,51 +65,165 @@ export async function loadConnectedAccountNames(
   return names;
 }
 
-/** Live connected accounts for the current workspace. In demo mode
- *  (no Supabase keys) this is always empty — the Dashboard then
- *  honestly shows 0 with its "Demo data" label. `markConnected`
- *  lets a just-finished connect flow add its platform immediately,
- *  without waiting for a reload (Settings' TokenConnectForm).
- *
- * `loading` is true until the first load for the current workspace
- * settles (live mode only). It starts true when Supabase is
- * configured so the Dashboard never flashes all-zero counts and the
- * "No accounts connected yet" banner on first paint, before the
- * query has even run (live bug 2026-12-05). */
+/** Load connected-account identities (name + external id) for one
+ *  workspace. Strictly workspace-scoped: another workspace's rows
+ *  are never returned. */
+export async function loadConnectedAccounts(
+  db: ConnectedAccountsDb,
+  workspaceId: string,
+): Promise<ConnectedAccountDetails> {
+  const { data } = await db
+    .from("social_accounts")
+    .select("provider, display_name, external_account_id")
+    .eq("workspace_id", workspaceId)
+    .eq("status", "active");
+  const details: ConnectedAccountDetails = {};
+  for (const row of data ?? []) {
+    if (row.provider && row.display_name) {
+      details[row.provider] = {
+        provider: row.provider,
+        displayName: row.display_name,
+        externalAccountId: row.external_account_id ?? null,
+      };
+    }
+  }
+  return details;
+}
+
+const META_PROVIDERS = new Set(["facebook", "instagram"]);
+
+/**
+ * Verified-live connected accounts for the Dashboard count + list.
+ * Non-Meta active rows count (verified at connect). Facebook /
+ * Instagram count ONLY with a per-workspace verified live
+ * connection from the Worker status — a legacy shared-setup row or
+ * another workspace's connection never counts. Identity shown is
+ * the Worker's live-fetched name/id for Meta.
+ */
+export function verifiedConnectedAccounts(
+  details: ConnectedAccountDetails,
+  metaStatus: MetaStatus | null,
+): ConnectedAccountDetail[] {
+  const out: ConnectedAccountDetail[] = [];
+  for (const detail of Object.values(details)) {
+    if (!META_PROVIDERS.has(detail.provider)) {
+      out.push(detail);
+    }
+  }
+  for (const platform of ["facebook", "instagram"] as const) {
+    if (metaEffectiveLive(platform, metaStatus)) {
+      const p = metaStatus![platform];
+      out.push({
+        provider: platform,
+        displayName: p.displayName ?? details[platform]?.displayName ?? platform,
+        externalAccountId:
+          p.externalAccountId ?? details[platform]?.externalAccountId ?? null,
+      });
+    }
+  }
+  return out.sort((a, b) => a.provider.localeCompare(b.provider));
+}
+
+export function countVerifiedConnected(
+  details: ConnectedAccountDetails,
+  metaStatus: MetaStatus | null,
+): number {
+  return verifiedConnectedAccounts(details, metaStatus).length;
+}
+
+/** Disconnect a platform from the current workspace via the Worker
+ *  (deletes stored tokens server-side, revokes the account row).
+ *  Only this workspace is touched. */
+export async function disconnectAccount(
+  workspaceId: string,
+  provider: string,
+  accessToken: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${SCHEDULER_WORKER_URL}/accounts/disconnect`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ workspaceId, provider }),
+    });
+  } catch {
+    return { ok: false, error: "network" };
+  }
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: typeof body.error === "string" ? body.error : `http-${res.status}`,
+    };
+  }
+  return { ok: true };
+}
+
+/** Live connected accounts for the current workspace. Clears on
+ *  workspace switch so the previous workspace's accounts never
+ *  flash in the new one. `loading` is true until the first load
+ *  for the current workspace settles (live mode only). */
 export function useConnectedAccounts() {
   const { currentWorkspace } = useAuth();
-  const [connectedNames, setConnectedNames] = useState<ConnectedAccountNames>({});
+  const [connectedDetails, setConnectedDetails] =
+    useState<ConnectedAccountDetails>({});
   const [loading, setLoading] = useState(isSupabaseConfigured);
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
-      setConnectedNames({});
+      setConnectedDetails({});
       setLoading(false);
       return;
     }
-    let cancelled = false;
     setLoading(true);
-    void loadConnectedAccountNames(
-      supabase as unknown as ConnectedAccountsDb,
-      currentWorkspace.id,
-    )
-      .then((names) => {
-        if (!cancelled) {
-          setConnectedNames(names);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        // A failed load leaves the previous (empty) names; the
-        // Dashboard then shows the empty state honestly instead of
-        // spinning forever — but `loading` must clear either way.
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const details = await loadConnectedAccounts(
+        supabase as unknown as ConnectedAccountsDb,
+        currentWorkspace.id,
+      );
+      setConnectedDetails(details);
+    } catch {
+      // A failed load shows the empty state honestly instead of
+      // spinning forever — but `loading` must clear either way.
+    } finally {
+      setLoading(false);
+    }
   }, [currentWorkspace]);
-  const markConnected = useCallback((platform: string, displayName: string) => {
-    setConnectedNames((prev) => ({ ...prev, [platform]: displayName }));
+  useEffect(() => {
+    setConnectedDetails({});
+    void refresh();
+  }, [refresh]);
+  const markConnected = useCallback(
+    (platform: string, displayName: string, externalAccountId?: string | null) => {
+      setConnectedDetails((prev) => ({
+        ...prev,
+        [platform]: {
+          provider: platform,
+          displayName,
+          externalAccountId: externalAccountId ?? prev[platform]?.externalAccountId ?? null,
+        },
+      }));
+    },
+    [],
+  );
+  const markDisconnected = useCallback((platform: string) => {
+    setConnectedDetails((prev) => {
+      const next = { ...prev };
+      delete next[platform];
+      return next;
+    });
   }, []);
-  return { connectedNames, markConnected, loading };
+  const connectedNames: ConnectedAccountNames = Object.fromEntries(
+    Object.values(connectedDetails).map((d) => [d.provider, d.displayName]),
+  );
+  return {
+    connectedNames,
+    connectedDetails,
+    markConnected,
+    markDisconnected,
+    refresh,
+    loading,
+  };
 }
