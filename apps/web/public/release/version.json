@@ -1,7 +1,35 @@
 {
-  "latest": "0.3.0",
+  "latest": "0.4.0",
   "minSupported": "0.1.0",
   "releases": [
+    {
+      "date": "2026-12-15",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/Social.Hub_0.4.0_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/Social.Hub_0.4.0_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/Social.Hub_0.4.0_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/Social.Hub_0.4.0_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.4.0/social-hub-extension-v0.4.0.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.4.0 — প্রতি ওয়ার্কস্পেসে আলাদা Meta সংযোগ, ক্যালেন্ডার, অ্যানালিটিক্স ও বাংলা ক্যাপশন সহায়ক",
+      "title_en": "Social Hub v0.4.0 — per-workspace Meta connections, calendar, analytics & Bangla caption helper",
+      "type": "app",
+      "version": "0.4.0",
+      "what_changed_bn": "প্রতি ওয়ার্কস্পেসে আলাদা এনক্রিপ্টেড Facebook/Instagram (Meta) সংযোগ — পরিচয় নিশ্চিত করে Connect, Disconnect বোতাম, নীরবে কোনো টেস্ট পোস্ট নয়, আর Dashboard-এ সৎ Live সংখ্যা। ক্যালেন্ডারে মাস/সপ্তাহ ভিউতে টেনে সময় বদলানো, এডিট ও বাতিল; একসঙ্গে অনেক পোস্ট পেস্ট/CSV দিয়ে প্রিভিউসহ শিডিউল, ডুপ্লিকেট সতর্কতা। আসল অ্যানালিটিক্স রিফ্রেশ ও ৭/২৮ দিনের সারাংশ; YouTube হ্যান্ডেল দিয়ে চ্যানেল যোগ ও watch-hours অনুমতির সৎ অবস্থা। বাংলা AI ক্যাপশন সহায়ক (নিজের Gemini কী), ঐচ্ছিক অনুমোদন (approval), ডুপ্লিকেট/রেট গার্ড ও অডিট লগ।",
+      "what_changed_en": "Per-workspace encrypted Facebook/Instagram (Meta) connections with identity confirmation, a Disconnect button, no silent test posts, and honest Live counts on the Dashboard. Calendar month/week views with drag-to-reschedule, edit and cancel; bulk paste/CSV scheduling with preview and duplicate warnings. Real analytics refresh with 7/28-day summaries; add YouTube channels by handle with an honest watch-hours permission state. Bangla AI caption helper (bring your own Gemini key), optional approval, duplicate/rate guards and an audit log.",
+      "what_to_do_bn": [
+        "সেটআপ দরকার: Supabase SQL editor-এ আগে migration 0023, তারপর 0024 চালাতে হবে — তাহলেই প্রতি-ওয়ার্কস্পেস Meta সংরক্ষণ, সার্ভার-ভিত্তিক approval সেটিং ও অডিট লগ চালু হবে। ততক্ষণ পুরনো-সামঞ্জস্যপূর্ণ fallback / setup-pending অবস্থা দেখাবে এবং Voice ওয়ার্কস্পেসের Meta নিরাপদে বন্ধ (fail-closed) থাকবে।",
+        "আগের Test Workspace-এর মজার ধামাকা সংযোগ migration-এর পর যাচাই করা legacy fallback/claim দিয়ে সংরক্ষিত থাকবে।",
+        "Android-এ নতুন APK আগেরটির ওপরেই ইনস্টল হবে (versionCode 12)।"
+      ],
+      "what_to_do_en": [
+        "Setup required: apply Supabase migration 0023, then 0024, in the SQL editor to activate per-workspace Meta storage, server-side approval settings and the audit log. Until then backward-compatible fallbacks / setup-pending states apply and Voice workspace Meta fails closed.",
+        "The existing Test Workspace Mojar Dhamaka connection is preserved via the verified legacy fallback/claim after migration.",
+        "On Android, the new APK installs over the previous one (versionCode 12)."
+      ]
+    },
     {
       "date": "2026-12-12",
       "download": {
