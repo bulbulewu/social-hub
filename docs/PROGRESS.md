@@ -3438,3 +3438,89 @@ Packages everything merged since v0.2.9: Blogger 18th platform (`22ccff2`), Grow
 - **APK verified:** `com.socialhub.app`, versionCode 11, versionName 0.3.0, signer cert SHA-256 `e96f6b3f…6f4050` — same keystore as all previous releases, installs over v0.2.9.
 - **Drive** (folder "Viral SM Dashboard automation"): `social-hub-v0.3.0-release.apk` (8,737,707 bytes, MD5 `558be956960c2f2a40668ad815981e67`) https://drive.google.com/file/d/1PYpptZZ0jb-WRbH49r9PMzrwjhaBR-QQ/view?usp=drivesdk and source `social-hub-v0.3.0.zip` (git archive of the tag, no `.env`/node_modules, 1,963,544 bytes, MD5 `89a6732e5748b3bf1e2c72e5b2d1804c`) https://drive.google.com/file/d/17u06_d89t-cGDsqG09f74eQ0XHjC3tce/view?usp=drivesdk — both verified by folder listing, MD5s match local files.
 - **Still owed:** user installs v0.3.0 APK on phone + verifies; App Review (`pages_manage_posts` + `instagram_content_publish`) for production/other users; Blogger test post needs user approval.
+
+## v0.4.0 Phase 1 — per-workspace Meta connections + honest status (2026-12-15)
+
+Critical bug fixed in code: Meta was single-tenant (one global Page/IG
+in scheduler Worker secrets), so every workspace "connected" the same
+মজার ধামাকা Page. Verified live before the fix: Test Workspace FB+IG
+live-verified; Voice of Deen Dastaan workspace held an active FB
+`social_accounts` row for the same Page with no live verification.
+
+- **Data model:** migration `0023_per_workspace_meta_connections.sql`
+  adds `meta_workspace_connections` (unique workspace+platform; Page/IG
+  id, display name from Graph, AES-256-GCM ciphertext+nonce+key
+  version, linked Page id, expected name, verified_at). RLS enabled
+  with **no policies** — service role only; the browser can never read
+  even ciphertext. `social_accounts` stays the member-visible identity
+  row (name+id); disconnect revokes it instead of deleting, preserving
+  post history.
+- **Encryption:** `@social-hub/core` `metaCrypto` — AES-256-GCM,
+  random 96-bit nonce, AAD binds ciphertext to workspace+platform+
+  external id, key from Worker secret `META_TOKEN_ENCRYPTION_KEY`
+  (32 bytes hex/base64, short passphrases rejected). Worker secrets
+  now hold app-level values only (Meta App ID/Secret + encryption
+  key); tokens are never returned to the web client or logged.
+- **Connect flow:** Settings Meta card takes that workspace's own
+  Page ID + Page token (IG: IG user id + token + linked Page id).
+  Preview fetches identity from Graph and saves nothing; the UI asks
+  "Connect Facebook Page: <name> (<id>) to workspace <name>?" —
+  Cancel saves nothing, Confirm re-verifies server-side (changed
+  identity → 409, nothing saved) then encrypts+saves. Connect never
+  sends a test post. Token platforms got the same preview/confirm;
+  OAuth-callback platforms still save after platform consent and show
+  identity afterwards (documented limitation). Full OAuth Page
+  selector is not in this phase (Meta App Review scope) — credential
+  intake with identity confirmation is the safe path.
+- **Test Workspace preservation:** strict legacy claim — only a
+  workspace whose active account exactly matches the legacy global
+  account AND already test-post-verified it (`live_verified`) may
+  claim. `seedLegacyClaim()` runs server-side from status/scheduler/
+  test-post/live paths once migration+key exist: reads the legacy
+  Worker secret, verifies identity on Graph, encrypts into that
+  workspace's row; the value never passes through chat/UI/logs.
+  Manual claim preview/confirm (owner-only) also exists. Voice is
+  never seeded. After the seed, legacy global Page/IG Worker secrets
+  can be removed (api-watch canary still reads the legacy Page token
+  read-only until then).
+- **Scheduler/inbox resolution:** providers keyed by social account;
+  Meta credentials resolve by post workspace + platform + exact
+  account, live switch honoured. No connection / wrong account /
+  live off = fail closed, target stays pending — never another
+  workspace's or the global token. Inbox DM senders resolve the same
+  way; ambiguous same-Page-in-two-workspaces webhook routing goes
+  only to the test-post-verified workspace, else skipped.
+- **Pre-migration safety:** code deploys safely before 0023 is
+  applied — status reports `migrationRequired`, connect/claim fail
+  with a clear error, and the legacy global token is used ONLY for
+  the already-verified workspace+account (Test Workspace publishing
+  keeps working; Voice fails closed). Once the table exists there is
+  no global publishing fallback.
+- **Disconnect:** every connected platform in Settings, with
+  confirmation, current workspace only (Meta token row deleted,
+  account revoked, live status reset; other platforms' stored tokens
+  deleted by exact account). Legacy wrong-link warning + expected-
+  name mismatch warning offer Disconnect; nothing auto-removes.
+- **Honest status:** Live badge / Dashboard connected count only for
+  connected + Graph-verified + live-enabled in the CURRENT workspace;
+  Settings/Dashboard always show account name+ID; scheduled/published
+  counts are workspace-scoped with a Live/Demo label; empty
+  workspace = 0. Separate "Send test post" button with destination
+  confirmation; result shows real post id+link or the exact error.
+- **Verification (mocked Graph, no live publishing):** acceptance
+  A–E + scheduler isolation + encryption covered in
+  `backend/workers/scheduler/src/meta.test.ts`,
+  `accountDisconnect.test.ts`, `platformOAuth.test.ts`,
+  `packages/core/src/__tests__/metaCrypto.test.ts`,
+  `apps/web/src/lib/metaStatus.test.ts`,
+  `connectedAccounts.test.ts`. Full suite 1,332 passed, 12 skipped,
+  0 failed (exit 1 only from the known pre-existing `nativeAuth`
+  canvas environment error); typecheck 17/17; web build passes.
+- **Deploy order / still owed:** apply migration 0023 in the Supabase
+  SQL editor (direct Postgres TLS is blocked from this VM — NOT yet
+  applied), deploy scheduler+inbox Workers (sets
+  `META_TOKEN_ENCRYPTION_KEY`), open Settings in Test Workspace once
+  (or wait for a scheduled post) so the claim seed runs, verify the
+  identity shown, disconnect the wrong মজার ধামাকা link from the
+  Voice workspace, then connect Voice's own Page/IG with the
+  confirmation dialog. No version bump/tag in this phase.
