@@ -132,6 +132,11 @@ export interface Post {
    * loaded before 0022 was applied.
    */
   labels?: string[];
+  /** Approval stamp (migration 0024): who approved + when. */
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  /** User explicitly overrode the duplicate guard (0024). */
+  duplicateOverride?: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

@@ -28,6 +28,7 @@ import {
   LISTENING_LIVE_PLATFORMS,
   listeningAvailability,
   matchMentions,
+  normalizeProviderMetrics,
   type KeywordAlert,
   type KeywordMonitor,
   type ListeningPlatform,
@@ -114,17 +115,23 @@ function toSnapshot(
   m: ProviderMetrics,
   fetchedAt: string,
 ): MetricSnapshot & { workspaceId: string; targetId: string } {
+  // Phase 3 normalization: fields the platform does not expose
+  // are stored null (unavailable), never as a fake 0 — the same
+  // rule as the on-demand analytics refresh.
+  const n = normalizeProviderMetrics(target.platform, { ...m, fetchedAt });
   return {
     postId: target.postId,
     externalId: m.externalId || target.externalId,
     platform: target.platform,
     date: target.date,
     hour: target.hour,
-    reach: m.reach,
-    impressions: m.impressions,
-    likes: m.likes,
-    comments: m.comments,
-    shares: m.shares,
+    reach: n.reach,
+    impressions: n.views,
+    views: n.views,
+    likes: n.likes,
+    comments: n.comments,
+    shares: n.shares,
+    unavailableFields: n.unavailableFields,
     fetchedAt,
     workspaceId: target.workspaceId,
     targetId: target.targetId,

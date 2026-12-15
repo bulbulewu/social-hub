@@ -67,6 +67,7 @@ import {
 import { exportPdfReport, type PdfLabels } from "../lib/pdfExport";
 import { useBranding } from "../lib/branding";
 import { ReportSchedulesSection } from "../components/ReportSchedules";
+import { PostAnalyticsSection } from "../components/PostAnalytics";
 import { en as enStrings } from "../i18n";
 import { Card, EmptyState } from "../components/ui";
 
@@ -871,6 +872,9 @@ export function AnalyticsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{strings.analytics.title}</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">{strings.analytics.subtitle}</p>
+        </div>
+        <PostAnalyticsSection />
+        <div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -934,6 +938,8 @@ export function AnalyticsPage() {
           <p role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">{pdfError}</p>
         )}
       </div>
+
+      <PostAnalyticsSection />
 
       <div className="grid gap-3 sm:grid-cols-4">
         <Card title={strings.analytics.totalPosts} value={String(rows.length)} />

@@ -50,6 +50,10 @@ import {
 } from "./youtubeOAuth";
 import { handleYouTubeGrowthPreview } from "./growthPreview";
 import {
+  handleAnalyticsRefresh,
+  type RefreshTarget,
+} from "./analyticsRefresh";
+import {
   getMetaStatus,
   handleMetaClaim,
   handleMetaClaimPreview,
@@ -244,6 +248,24 @@ export async function buildRegistry(
     );
     return registry;
   }
+  await registerForTargets(env, registry, due);
+  return registry;
+}
+
+/**
+ * Register one real provider per (account, platform) for the given
+ * targets, resolved ONLY from each target's own workspace +
+ * account credentials (YouTube tokens, platform OAuth tokens,
+ * per-workspace Meta connections). Shared by the scheduler run
+ * (due targets) and the analytics refresh (published targets) so
+ * both enforce the same Phase 1 isolation. A target whose account
+ * cannot connect simply has no provider — callers fail closed.
+ */
+export async function registerForTargets(
+  env: Env,
+  registry: AccountProviderLookup,
+  due: { platform: string; workspaceId: string; accountId: string }[],
+): Promise<void> {
   const duePlatforms = new Set(due.map((t) => t.platform));
   const dueAccountIds = (platform: string) =>
     new Set(due.filter((t) => t.platform === platform).map((t) => t.accountId));
@@ -299,7 +321,6 @@ export async function buildRegistry(
       );
     }
   }
-  return registry;
 }
 
 async function registerPlatform(
@@ -715,6 +736,62 @@ export default {
         400,
         cors,
       );
+    }
+    // Analytics refresh (v0.4.0 Phase 3). POST /analytics/refresh
+    // — {workspaceId, targetIds?} + Bearer JWT -> per-target real
+    // metrics or sanitized partial failures. Providers resolve
+    // from the workspace+account's own credentials only.
+    if (request.method === "POST" && url.pathname === "/analytics/refresh") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const { workspaceId, targetIds } = (body ?? {}) as {
+        workspaceId?: unknown;
+        targetIds?: unknown;
+      };
+      if (typeof workspaceId !== "string" || !workspaceId) {
+        return json({ error: "workspaceId is required" }, 400, cors);
+      }
+      // Providers are resolved lazily per target batch: the first
+      // resolve builds the account-scoped registry for every
+      // target the handler asks about (cached per request).
+      let registryPromise: Promise<AccountProviderLookup> | null = null;
+      const seenTargets: RefreshTarget[] = [];
+      const result = await handleAnalyticsRefresh(
+        env,
+        {
+          workspaceId,
+          targetIds: Array.isArray(targetIds)
+            ? targetIds.filter((id): id is string => typeof id === "string")
+            : undefined,
+          authHeader: request.headers.get("Authorization"),
+        },
+        {
+          resolveProvider: async (target) => {
+            seenTargets.push(target);
+            if (!registryPromise) {
+              registryPromise = (async () => {
+                const registry = new AccountProviderLookup();
+                // No mock fallback here, ever: demo numbers must
+                // never be stored or shown as real analytics.
+                await registerForTargets(env, registry, seenTargets);
+                return registry;
+              })();
+            }
+            const registry = await registryPromise;
+            let provider = registry.get(target.platform, target);
+            if (!provider) {
+              await registerForTargets(env, registry, [target]);
+              provider = registry.get(target.platform, target);
+            }
+            return provider ?? null;
+          },
+        },
+      );
+      return json(result.body, result.status, cors);
     }
     if (request.method !== "POST" || url.pathname !== "/run") {
       return json({ error: "Use POST /run (add ?dry_run=1 to simulate)." }, 404, cors);

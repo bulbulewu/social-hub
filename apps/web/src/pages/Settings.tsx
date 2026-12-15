@@ -54,6 +54,8 @@ import { CustomDomainCard } from "../components/CustomDomainCard";
 import { getAppUrl } from "../lib/appUrl";
 import { ShareLinksSection } from "../components/ShareLinksSection";
 import { WebhooksSettings } from "../components/WebhooksSettings";
+import { AuditLogSection } from "../components/AuditLog";
+import { writeAuditLog, type AuditAction } from "../lib/audit";
 import { Card } from "../components/ui";
 import { clearUsage, loadUsageSummary, usageStorage, type UsageSummary } from "../lib/usage";
 import {
@@ -179,6 +181,25 @@ function UsageSection({ workspaceId }: { workspaceId: string | null }) {
 export function SettingsPage() {
   const { strings, lang, setLang, theme, toggleTheme } = useSettings();
   const { user, mode, members, inviteMember, currentWorkspace, setPublishingPaused } = useAuth();
+  // Phase 3 audit for connect/disconnect/test-post in Settings.
+  const auditSettings = (
+    action: AuditAction,
+    platform: string,
+    accountName?: string | null,
+    accountId?: string | null,
+  ) => {
+    if (!currentWorkspace || !user) return;
+    void writeAuditLog({
+      workspaceId: currentWorkspace.id,
+      actorUserId: user.id,
+      actorDisplay: user.displayName || user.email,
+      action,
+      entityType: "social_account",
+      platform,
+      accountName: accountName ?? null,
+      accountId: accountId ?? null,
+    });
+  };
   // Phase 11 kill switch: one toggle per workspace that pauses ALL
   // scheduled publishing. Pausing asks for confirmation first — it
   // halts everything — while resuming is a single deliberate click.
@@ -333,6 +354,7 @@ export function SettingsPage() {
           return false;
         }
         markConnected(platform, res.identity.displayName, res.identity.externalAccountId);
+        auditSettings("account.connected", platform, res.identity.displayName, res.identity.externalAccountId);
         await refreshMetaStatus();
         await refreshConnected();
         return true;
@@ -365,6 +387,7 @@ export function SettingsPage() {
           return false;
         }
         markConnected(platform, res.identity.displayName, res.identity.externalAccountId);
+        auditSettings("account.connected", platform, res.identity.displayName, res.identity.externalAccountId);
         await refreshMetaStatus();
         await refreshConnected();
         return true;
@@ -381,6 +404,7 @@ export function SettingsPage() {
           return false;
         }
         markDisconnected(platform);
+        auditSettings("account.disconnected", platform);
         setMetaTest((prev) => ({ ...prev, [platform]: undefined }));
         await refreshMetaStatus();
         await refreshConnected();
@@ -435,7 +459,10 @@ export function SettingsPage() {
           ? { ok: true, externalId: res.externalId, url: res.url }
           : { ok: false, error: res.error },
       }));
-      if (res.ok) await refreshMetaStatus();
+      if (res.ok) {
+        auditSettings("account.test_post", platform, null, res.externalId ?? null);
+        await refreshMetaStatus();
+      }
       return res.ok;
     });
   };
@@ -457,6 +484,7 @@ export function SettingsPage() {
       return;
     }
     markDisconnected(provider);
+    auditSettings("account.disconnected", provider);
     setDisconnectConfirm(null);
     await refreshConnected();
   };
@@ -1667,6 +1695,8 @@ export function SettingsPage() {
           })}
         </ul>
       </Card>
+
+      <AuditLogSection />
 
       <Card title={strings.settings.sectionAppearance}>
         <div className="mt-3 flex flex-wrap items-center gap-3">

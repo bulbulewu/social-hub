@@ -308,3 +308,44 @@ export {
   decryptMetaToken,
 } from "./metaCrypto";
 export type { EncryptedToken, TokenBinding } from "./metaCrypto";
+
+export {
+  DUPLICATE_WINDOW_MS,
+  RATE_LIMIT_PER_DAY,
+  AUDIT_ACTIONS,
+  duplicateFingerprint,
+  findBatchIdenticalDuplicates,
+  findIdenticalDuplicates,
+  localDayKey,
+  normalizeDuplicateLink,
+  normalizePostText,
+  rateLimitWarnings,
+  sanitizeAuditMetadata,
+  sanitizeAuditText,
+  schedulerMayPublish,
+  statusForSchedule,
+} from "./safety";
+export type {
+  ApprovalPostStatus,
+  AuditAction,
+  DuplicateCandidate,
+  DuplicateHit,
+  RateCandidate,
+  RateWarning,
+  SafetyPostLike,
+} from "./safety";
+export {
+  analyticsUnavailableReason,
+  classifyAnalyticsError,
+  normalizeProviderMetrics,
+  summarizeAnalyticsWindow,
+} from "./postAnalytics";
+export type {
+  AnalyticsErrorCategory,
+  AnalyticsWindowSummary,
+  ClassifiedAnalyticsError,
+  MetricField,
+  NormalizedPostMetrics,
+  PlatformAnalyticsSummary,
+  StoredPostMetric,
+} from "./postAnalytics";

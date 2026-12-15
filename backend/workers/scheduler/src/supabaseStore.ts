@@ -11,7 +11,14 @@
 // matches rows still pending and unlocked (or stale-locked). Supabase
 // returns the updated rows; an empty result means another run won the
 // claim. Stale locks are older than STALE_LOCK_MS.
-import { STALE_LOCK_MS, type DueTarget, type PostStore, type TargetStatus } from "./scheduler";
+import {
+  STALE_LOCK_MS,
+  type AuditLogEntry,
+  type DueTarget,
+  type PostStore,
+  type TargetStatus,
+} from "./scheduler";
+import type { SafetyPostLike } from "@social-hub/core";
 import type { MediaInput, PlatformId, YouTubePrivacy } from "@social-hub/providers";
 import { isYouTubePrivacy } from "@social-hub/providers";
 import { zonedDateKey } from "@social-hub/core";
@@ -61,6 +68,9 @@ interface PostRow {
   id: string;
   workspace_id: string;
   body: string;
+  status?: string;
+  approved_at?: string | null;
+  duplicate_override?: boolean | null;
   media:
     | { url?: string; kind: "image" | "video"; altText?: string; storagePath?: string }[]
     | null;
@@ -135,10 +145,134 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
     return rows.map((r) => r.id);
   }
 
+  // Phase 3 safety settings (migration 0024). Fail soft: before
+  // the migration the table does not exist and every workspace is
+  // "unknown" (legacy status-only rule in runScheduler).
+  async listWorkspaceSafety(): Promise<
+    Map<string, { approvalRequired: boolean; timezone: string }>
+  > {
+    const out = new Map<string, { approvalRequired: boolean; timezone: string }>();
+    try {
+      const rows = await this.rest<
+        { workspace_id: string; approval_required: boolean; timezone: string }[]
+      >(`workspace_safety_settings?select=workspace_id,approval_required,timezone`);
+      for (const row of rows) {
+        out.set(row.workspace_id, {
+          approvalRequired: row.approval_required !== false,
+          timezone: row.timezone || "Asia/Dhaka",
+        });
+      }
+    } catch {
+      return out;
+    }
+    return out;
+  }
+
+  // Recent scheduled/published/pending posts for the duplicate +
+  // rate guards. Window: scheduled/published within the last 3
+  // days or the next day — enough for the 24h duplicate window
+  // around any due post plus same-day rate counting.
+  async listRecentSafetyPosts(workspaceIds: string[]): Promise<SafetyPostLike[]> {
+    if (workspaceIds.length === 0) return [];
+    try {
+      const since = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+      const until = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const posts = await this.rest<
+        {
+          id: string;
+          workspace_id: string;
+          body: string;
+          status: string;
+          scheduled_at: string | null;
+          last_published_at?: string | null;
+          created_at: string;
+        }[]
+      >(
+        `posts?select=id,workspace_id,body,status,scheduled_at,last_published_at,created_at` +
+          `&workspace_id=in.(${workspaceIds.join(",")})` +
+          `&status=in.(scheduled,published,pending_approval)` +
+          `&or=(scheduled_at.gte.${encodeURIComponent(since)},created_at.gte.${encodeURIComponent(since)})` +
+          `&scheduled_at=lte.${encodeURIComponent(until)}`,
+      );
+      if (posts.length === 0) return [];
+      const ids = posts.map((p) => p.id).join(",");
+      const targets = await this.rest<
+        {
+          post_id: string;
+          social_account_id: string;
+          status: string;
+          published_at: string | null;
+          social_accounts: { provider: string } | null;
+        }[]
+      >(
+        `post_targets?select=post_id,social_account_id,status,published_at,social_accounts(provider)&post_id=in.(${ids})`,
+      );
+      const byPost = new Map<string, SafetyPostLike["targets"]>();
+      for (const t of targets) {
+        if (!t.social_accounts?.provider) continue;
+        const list = byPost.get(t.post_id) ?? [];
+        list.push({
+          platform: t.social_accounts.provider,
+          socialAccountId: t.social_account_id,
+          status: t.status,
+          publishedAt: t.published_at,
+        });
+        byPost.set(t.post_id, list);
+      }
+      return posts.map((p) => ({
+        id: p.id,
+        workspaceId: p.workspace_id,
+        body: p.body,
+        status: p.status,
+        scheduledAt: p.scheduled_at,
+        lastPublishedAt: p.last_published_at ?? null,
+        createdAt: p.created_at,
+        targets: byPost.get(p.id) ?? [],
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  // Append one audit-log row (migration 0024). Fail soft: before
+  // the migration the table does not exist; an audit failure must
+  // never fail a publish.
+  async insertAuditLog(entry: AuditLogEntry): Promise<void> {
+    try {
+      await this.rest("audit_log", {
+        method: "POST",
+        body: JSON.stringify({
+          workspace_id: entry.workspaceId,
+          actor_user_id: entry.actorUserId,
+          actor_display: entry.actorDisplay,
+          action: entry.action,
+          entity_type: entry.entityType ?? null,
+          entity_id: entry.entityId ?? null,
+          platform: entry.platform ?? null,
+          account_name: entry.accountName ?? null,
+          account_id: entry.accountId ?? null,
+          metadata: entry.metadata ?? {},
+        }),
+      });
+    } catch {
+      // Pre-migration or transient failure: publishing continues.
+    }
+  }
+
   async listDue(now: string): Promise<DueTarget[]> {
-    const posts = await this.rest<PostRow[]>(
-      `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
-    );
+    let posts: PostRow[];
+    try {
+      // Phase 3 (migration 0024): approval stamp + duplicate
+      // override ride along so runScheduler can fail closed.
+      posts = await this.rest<PostRow[]>(
+        `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy,status,approved_at,duplicate_override&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+      );
+    } catch {
+      // Pre-migration 0024: columns do not exist yet — legacy select.
+      posts = await this.rest<PostRow[]>(
+        `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+      );
+    }
     if (posts.length === 0) return [];
     const ids = posts.map((p) => p.id).join(",");
     const staleCutoff = new Date(Date.now() - STALE_LOCK_MS).toISOString();
@@ -167,6 +301,9 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
           body: post.body,
           media: media.length > 0 ? media : undefined,
           scheduledAt: post.scheduled_at,
+          postStatus: post.status ?? "scheduled",
+          approvedAt: post.approved_at ?? null,
+          duplicateOverride: post.duplicate_override ?? false,
           youtubePrivacy,
         };
       });

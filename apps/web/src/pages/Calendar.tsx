@@ -22,6 +22,11 @@ import { useAuth } from "../lib/auth";
 import { Modal } from "../components/ui";
 import { formatInZone, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
 import type { PageId } from "../lib/pages";
+import {
+  findIdenticalDuplicates,
+  rateLimitWarnings,
+  type RateWarning,
+} from "@social-hub/core";
 
 const CHIP_STYLES: Record<PostStatus, string> = {
   draft: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
@@ -140,6 +145,13 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
   const [detailTime, setDetailTime] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Phase 3 rate guard: a move that would exceed 5 posts/day/
+  // platform waits here for an explicit confirm (warn, not block).
+  const [pendingMove, setPendingMove] = useState<{
+    postId: string;
+    at: string;
+    warnings: RateWarning[];
+  } | null>(null);
 
   // Workspace switch: clear selection/detail/notice so nothing from
   // the previous workspace can be acted on in the new one.
@@ -147,6 +159,7 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
     setSelectedIds([]);
     setDetailId(null);
     setConfirmCancel(false);
+    setPendingMove(null);
     setNotice("");
     setNoticeIsError(false);
   }, [workspaceId]);
@@ -220,6 +233,43 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
     }
   };
 
+  // Phase 3 safety for calendar moves: identical-post duplicate
+  // within 24h blocks the move (override lives in the Composer);
+  // >5/day/platform warns and needs the confirm bar below.
+  const moveWithSafety = async (post: Post, at: string): Promise<void> => {
+    if (!workspaceId) return;
+    const duplicates = post.targets.flatMap((t) =>
+      findIdenticalDuplicates(
+        {
+          body: post.body,
+          platform: t.platform,
+          accountId: t.socialAccountId ?? null,
+          at,
+          excludePostId: post.id,
+        },
+        posts,
+        workspaceId,
+      ),
+    );
+    if (duplicates.length > 0 && !post.duplicateOverride) {
+      showNotice(strings.phase3.safetyBlockedDuplicate, true);
+      return;
+    }
+    const warnings = rateLimitWarnings(
+      post.targets.map((t) => ({ platform: t.platform, at, excludePostId: post.id })),
+      posts,
+      workspaceId,
+      timezone,
+    );
+    if (warnings.length > 0) {
+      setPendingMove({ postId: post.id, at, warnings });
+      return;
+    }
+    const result = await reschedulePost(post.id, at);
+    if (result.ok) showNotice(strings.calendar.rescheduled);
+    else showNotice(refusalText(result.reason), true);
+  };
+
   const dropOnDay = async (e: React.DragEvent, day: Date) => {
     e.preventDefault();
     const postId = e.dataTransfer.getData("text/plain");
@@ -234,28 +284,18 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
       ? utcToZonedParts(post.scheduledAt, timezone).time
       : "09:00";
     const dateStr = dayKey(day, timezone);
-    const result = await reschedulePost(
-      post.id,
-      zonedWallToUtc(dateStr, time, timezone),
-    );
-    if (result.ok) showNotice(strings.calendar.rescheduled);
-    else showNotice(refusalText(result.reason), true);
+    await moveWithSafety(post, zonedWallToUtc(dateStr, time, timezone));
   };
 
   const saveDetailTime = async () => {
     if (!detailPost || !detailDate || !detailTime) return;
     setBusy(true);
     try {
-      const result = await reschedulePost(
-        detailPost.id,
+      await moveWithSafety(
+        detailPost,
         zonedWallToUtc(detailDate, detailTime, timezone),
       );
-      if (result.ok) {
-        showNotice(strings.calendar.rescheduled);
-        setDetailId(null);
-      } else {
-        showNotice(refusalText(result.reason), true);
-      }
+      setDetailId(null);
     } finally {
       setBusy(false);
     }
@@ -449,6 +489,45 @@ export function CalendarPage({ onNavigate }: { onNavigate: (p: PageId) => void }
               {weekDaysList.map((d) => dayCell(d, "min-h-40"))}
             </div>
           </>
+        )}
+        {pendingMove && (
+          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <p className="font-medium">{strings.phase3.safetyRateTitle}</p>
+            {pendingMove.warnings.map((w) => (
+              <p key={`${w.platform}-${w.day}`}>
+                {strings.phase3.safetyRateBody
+                  .replace("{platform}", w.platform)
+                  .replace("{total}", String(w.totalCount))
+                  .replace("{day}", w.day)
+                  .replace("{existing}", String(w.existingCount))
+                  .replace("{added}", String(w.addedCount))
+                  .replace("{limit}", String(w.limit))}
+              </p>
+            ))}
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700"
+                onClick={() => {
+                  const move = pendingMove;
+                  setPendingMove(null);
+                  void reschedulePost(move.postId, move.at).then((result) => {
+                    if (result.ok) showNotice(strings.calendar.rescheduled);
+                    else showNotice(refusalText(result.reason), true);
+                  });
+                }}
+              >
+                {strings.phase3.safetyRateConfirm}
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-amber-400 px-3 py-1.5 font-medium"
+                onClick={() => setPendingMove(null)}
+              >
+                {strings.calendar.cancelConfirmNo}
+              </button>
+            </div>
+          </div>
         )}
         {notice && (
           <p

@@ -22,6 +22,11 @@ import { EmptyState, Modal } from "../components/ui";
 import { BulkBar } from "../components/BulkBar";
 import { PausedBanner } from "../components/PausedBanner";
 import { AiStudioSection } from "../components/AiStudio";
+import { BanglaCaptionHelper } from "../components/BanglaCaptionHelper";
+import {
+  findIdenticalDuplicates,
+  rateLimitWarnings,
+} from "@social-hub/core";
 import { PlannerSection } from "../components/Planner";
 import type { PageId } from "../lib/pages";
 
@@ -115,6 +120,9 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   // B5: final confirmation step — Schedule/Submit only opens the dialog;
   // nothing is created or updated until Confirm is clicked.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Phase 3 safety confirmations inside the schedule dialog.
+  const [duplicateOverride, setDuplicateOverride] = useState(false);
+  const [rateConfirmed, setRateConfirmed] = useState(false);
   // Phase 11 bulk operations: selected post ids for the BulkBar.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectedPosts = useMemo(
@@ -194,6 +202,38 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   // B5: what the confirmation dialog shows — post text (truncated),
   // platforms, and the scheduled time in the chosen timezone (or the
   // no-schedule text when no date/time is set — then it saves as draft).
+  // Phase 3: identical-post (24h) + rate (>5/day/platform) checks
+  // for the post being scheduled, in this workspace only.
+  const safetyChecks = useMemo(() => {
+    const workspaceId = currentWorkspace?.id;
+    if (!workspaceId || !scheduledAt || !body.trim()) {
+      return { duplicates: [], rateWarnings: [] };
+    }
+    const duplicates = selected.flatMap((platform) =>
+      findIdenticalDuplicates(
+        {
+          body: body.trim(),
+          platform,
+          at: scheduledAt,
+          excludePostId: editingPost?.id,
+        },
+        posts,
+        workspaceId,
+      ),
+    );
+    const rateWarnings = rateLimitWarnings(
+      selected.map((platform) => ({
+        platform,
+        at: scheduledAt,
+        excludePostId: editingPost?.id,
+      })),
+      posts,
+      workspaceId,
+      timezone,
+    );
+    return { duplicates, rateWarnings };
+  }, [currentWorkspace, scheduledAt, body, selected, posts, editingPost, timezone]);
+
   const confirmSummary = useMemo(
     () =>
       buildScheduleConfirmSummary({
@@ -273,13 +313,23 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const requestSchedule = () => {
     const err = valid();
     if (err) return setNotice(err);
+    setDuplicateOverride(false);
+    setRateConfirmed(false);
     setConfirmOpen(true);
   };
 
   const confirmSchedule = async () => {
-    setConfirmOpen(false);
     const err = valid();
     if (err) return setNotice(err);
+    // Duplicate guard blocks until explicitly overridden; the
+    // rate guard warns and needs its confirmation ticked.
+    if (safetyChecks.duplicates.length > 0 && !duplicateOverride) {
+      return setNotice(strings.phase3.safetyBlockedDuplicate);
+    }
+    if (safetyChecks.rateWarnings.length > 0 && !rateConfirmed) {
+      return setNotice(strings.phase3.safetyRateTitle);
+    }
+    setConfirmOpen(false);
     // Cancel never reaches here; Confirm creates exactly one post, or
     // updates the post being edited — never a duplicate.
     const action = resolveScheduleAction(editingPost?.id ?? null, true);
@@ -301,6 +351,15 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           media,
           scheduledAt,
           status: nextStatus,
+          duplicateOverride,
+          // Re-scheduling into `scheduled` by an approver (or with
+          // approval off) refreshes the approval stamp; an editor
+          // edit of a pending post clears it.
+          ...(nextStatus === "scheduled" && (canApprove || !approvalRequired)
+            ? { approvedAt: new Date().toISOString() }
+            : nextStatus === "pending_approval"
+              ? { approvedBy: null, approvedAt: null }
+              : {}),
           labels: (editingPost.labels ?? []).filter((l) => l !== CANCELLED_LABEL),
           youtubePrivacy,
           isEvergreen,
@@ -314,8 +373,18 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     }
     const needsApproval = approvalRequired && !canApprove;
     await createPost(
-      { body: body.trim(), platforms: selected, media, scheduledAt, youtubePrivacy, isEvergreen, recycleIntervalDays },
-      needsApproval,
+      {
+        body: body.trim(),
+        platforms: selected,
+        media,
+        scheduledAt,
+        youtubePrivacy,
+        isEvergreen,
+        recycleIntervalDays,
+        duplicateOverride,
+        rateOverride: rateConfirmed && safetyChecks.rateWarnings.length > 0,
+      },
+      true,
     );
     setBody("");
     setMedia([]);
@@ -741,6 +810,50 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
               {strings.composer.confirmUpdateNote}
             </p>
           )}
+          {safetyChecks.duplicates.length > 0 && (
+            <div className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
+              <p className="font-medium">{strings.phase3.safetyDuplicateTitle}</p>
+              {safetyChecks.duplicates.map((d, i) => (
+                <p key={i}>
+                  {strings.phase3.safetyDuplicateBody
+                    .replace("{platform}", DEMO_PLATFORM_LABELS[d.platform as DemoPlatform] ?? d.platform)
+                    .replace("{status}", strings.postStatus[d.existingStatus as PostStatus] ?? d.existingStatus)}
+                </p>
+              ))}
+              <label className="mt-2 flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={duplicateOverride}
+                  onChange={(e) => setDuplicateOverride(e.target.checked)}
+                />
+                {strings.phase3.safetyDuplicateOverride}
+              </label>
+            </div>
+          )}
+          {safetyChecks.rateWarnings.length > 0 && (
+            <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+              <p className="font-medium">{strings.phase3.safetyRateTitle}</p>
+              {safetyChecks.rateWarnings.map((w) => (
+                <p key={`${w.platform}-${w.day}`}>
+                  {strings.phase3.safetyRateBody
+                    .replace("{platform}", DEMO_PLATFORM_LABELS[w.platform as DemoPlatform] ?? w.platform)
+                    .replace("{total}", String(w.totalCount))
+                    .replace("{day}", w.day)
+                    .replace("{existing}", String(w.existingCount))
+                    .replace("{added}", String(w.addedCount))
+                    .replace("{limit}", String(w.limit))}
+                </p>
+              ))}
+              <label className="mt-2 flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={rateConfirmed}
+                  onChange={(e) => setRateConfirmed(e.target.checked)}
+                />
+                {strings.phase3.safetyRateConfirm}
+              </label>
+            </div>
+          )}
           <div className="mt-5 flex justify-end gap-2">
             <button
               type="button"
@@ -751,14 +864,27 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
             </button>
             <button
               type="button"
+              disabled={
+                (safetyChecks.duplicates.length > 0 && !duplicateOverride) ||
+                (safetyChecks.rateWarnings.length > 0 && !rateConfirmed)
+              }
               onClick={() => void confirmSchedule()}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {strings.composer.confirmConfirm}
             </button>
           </div>
         </Modal>
       )}
+
+      <BanglaCaptionHelper
+        body={body}
+        platform={selected[0]}
+        onInsert={(text) => {
+          setBody(text);
+          setNotice(strings.phase3.captionInserted);
+        }}
+      />
 
       <AiStudioSection
         body={body}

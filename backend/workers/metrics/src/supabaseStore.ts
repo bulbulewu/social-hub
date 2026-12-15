@@ -67,23 +67,45 @@ export class SupabaseMetricsStore implements MetricsStore {
   async upsertMetric(
     s: MetricSnapshot & { workspaceId: string; targetId: string },
   ): Promise<void> {
-    await this.rest("metrics", {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-      body: JSON.stringify({
-        workspace_id: s.workspaceId,
-        post_id: s.postId,
-        post_target_id: s.targetId,
-        provider: s.platform,
-        external_id: s.externalId,
-        reach: s.reach,
-        impressions: s.impressions,
-        likes: s.likes,
-        comments: s.comments,
-        shares: s.shares,
-        fetched_at: s.fetchedAt,
-      }),
-    });
+    const base = {
+      workspace_id: s.workspaceId,
+      post_id: s.postId,
+      post_target_id: s.targetId,
+      provider: s.platform,
+      external_id: s.externalId,
+      fetched_at: s.fetchedAt,
+    };
+    try {
+      // Migration 0024 shape: unavailable fields are NULL.
+      await this.rest("metrics", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify({
+          ...base,
+          reach: s.reach,
+          views: s.views ?? s.impressions,
+          impressions: s.impressions,
+          likes: s.likes,
+          comments: s.comments,
+          shares: s.shares,
+          unavailable_fields: s.unavailableFields ?? [],
+        }),
+      });
+    } catch {
+      // Pre-0024: NOT NULL columns, no views/unavailable_fields.
+      await this.rest("metrics", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+        body: JSON.stringify({
+          ...base,
+          reach: s.reach ?? 0,
+          impressions: s.impressions ?? 0,
+          likes: s.likes ?? 0,
+          comments: s.comments ?? 0,
+          shares: s.shares ?? 0,
+        }),
+      });
+    }
   }
 
   async listMonitors(): Promise<KeywordMonitor[]> {

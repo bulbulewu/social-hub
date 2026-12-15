@@ -101,3 +101,11 @@ export type {
   PollinationsHttpResponse,
   PollinationsFetchFn,
 } from "./pollinations.js";
+
+export {
+  BANGLA_CAPTION_JSON_SCHEMA,
+  banglaCaptionInsertText,
+  buildBanglaCaptionPrompt,
+  parseBanglaCaptionResponse,
+} from "./captionHelper.js";
+export type { BanglaCaptionBundle, BanglaCaptionInput } from "./captionHelper.js";

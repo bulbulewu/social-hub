@@ -13,7 +13,9 @@ import {
   parseBulkPaste,
   planBulkSchedule,
   validateBulkRows,
+  findBatchIdenticalDuplicates,
   findBulkDuplicates,
+  rateLimitWarnings,
   type BulkRowErrorCode,
   type BulkScheduleRow,
   type DuplicateMode,
@@ -75,6 +77,7 @@ export function BulkScheduleImport() {
   const [rows, setRows] = useState<BulkScheduleRow[]>([]);
   const [headerErrors, setHeaderErrors] = useState<string[]>([]);
   const [duplicateMode, setDuplicateMode] = useState<DuplicateMode>("skip");
+  const [rateConfirmed, setRateConfirmed] = useState(false);
   const [results, setResults] = useState<RowResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
@@ -89,6 +92,7 @@ export function BulkScheduleImport() {
     setHeaderErrors([]);
     setResults([]);
     setDuplicateMode("skip");
+    setRateConfirmed(false);
     setSelectedKeys([]);
     setAccountList([]);
     selectionInitFor.current = "";
@@ -197,6 +201,61 @@ export function BulkScheduleImport() {
     return map;
   }, [duplicates]);
 
+  // Phase 3 safety: identical-post (24h) duplicates + rate guard
+  // over the planned rows. The Phase 2 link+platform warning
+  // above stays; identical hits are stricter (same text+link).
+  const planned = useMemo(
+    () =>
+      workspaceId
+        ? planBulkSchedule(rows, {
+            timezone,
+            selectedPlatforms,
+            workspaceId,
+            existingPosts: posts,
+            duplicateMode,
+          })
+        : null,
+    [rows, timezone, selectedPlatforms, workspaceId, posts, duplicateMode],
+  );
+  const identicalByRow = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!workspaceId || !planned) return map;
+    const candidates = planned.toSchedule.flatMap((item) =>
+      selectedAccounts
+        .filter((a) => item.platforms.includes(a.platform))
+        .map((a) => ({
+          rowId: item.row.id,
+          body: item.body,
+          platform: a.platform as string,
+          accountId: appMode === "live" ? a.accountId : null,
+          at: item.scheduledAt,
+        })),
+    );
+    const hits = findBatchIdenticalDuplicates(candidates, posts, workspaceId);
+    candidates.forEach((candidate, index) => {
+      if (!hits.has(index)) return;
+      const list = map.get(candidate.rowId) ?? [];
+      if (!list.includes(candidate.platform)) list.push(candidate.platform);
+      map.set(candidate.rowId, list);
+    });
+    return map;
+  }, [planned, selectedAccounts, posts, workspaceId]);
+  const identicalCount = [...identicalByRow.values()].reduce(
+    (sum, list) => sum + list.length,
+    0,
+  );
+  const bulkRateWarnings = useMemo(() => {
+    if (!workspaceId || !planned) return [];
+    return rateLimitWarnings(
+      planned.toSchedule.flatMap((item) =>
+        item.platforms.map((platform) => ({ platform, at: item.scheduledAt })),
+      ),
+      posts,
+      workspaceId,
+      timezone,
+    );
+  }, [planned, posts, workspaceId, timezone]);
+
   const overLimit = rows.length > MAX_BULK_SCHEDULE_ROWS;
   const validCount = rows.filter((r) => !(errorsByRow.get(r.id)?.length)).length;
   const needsApproval = approvalRequired && !canApprove;
@@ -258,6 +317,7 @@ export function BulkScheduleImport() {
 
   const confirmSchedule = async () => {
     if (!workspaceId || busy || overLimit) return;
+    if (bulkRateWarnings.length > 0 && !rateConfirmed) return;
     const plan = planBulkSchedule(rows, {
       timezone,
       selectedPlatforms,
@@ -270,6 +330,25 @@ export function BulkScheduleImport() {
     const doneRowIds = new Set<string>();
     try {
       for (const item of plan.toSchedule) {
+        // Identical-post guard: skip mode drops the identical
+        // platforms (whole row when all are identical); override
+        // mode schedules with the explicit override flag.
+        const identicalPlatforms = identicalByRow.get(item.row.id) ?? [];
+        const effectivePlatforms =
+          duplicateMode === "skip"
+            ? item.platforms.filter((p) => !identicalPlatforms.includes(p))
+            : item.platforms;
+        if (effectivePlatforms.length === 0) {
+          out.push({
+            rowId: item.row.id,
+            line: item.row.line,
+            kind: "skipped_duplicate",
+            detail: identicalPlatforms
+              .map((p) => DEMO_PLATFORM_LABELS[p as DemoPlatform] ?? p)
+              .join(", "),
+          });
+          continue;
+        }
         const media: PostMediaItem[] = item.media.map((m) => ({
           id: newId("media"),
           name: m.url.split("/").pop() ?? "media",
@@ -280,15 +359,18 @@ export function BulkScheduleImport() {
           url: m.url,
         }));
         const targetAccounts = selectedAccounts
-          .filter((a) => item.platforms.includes(a.platform))
+          .filter((a) => effectivePlatforms.includes(a.platform))
           .map((a) => ({ accountId: a.accountId, platform: a.platform }));
         const res = await createPostWithResult(
           {
             body: item.body,
-            platforms: item.platforms,
+            platforms: effectivePlatforms,
             media,
             scheduledAt: item.scheduledAt,
             targetAccounts,
+            duplicateOverride:
+              duplicateMode === "override" && identicalPlatforms.length > 0,
+            rateOverride: rateConfirmed && bulkRateWarnings.length > 0,
           },
           needsApproval,
           { requireTargets: true, skipRefresh: true },
@@ -309,6 +391,12 @@ export function BulkScheduleImport() {
             ...item.skippedDuplicatePlatforms.map(
               (p) => `${DEMO_PLATFORM_LABELS[p as DemoPlatform] ?? p} (${strings.bulk.duplicateTitle})`,
             ),
+            ...(duplicateMode === "skip"
+              ? identicalPlatforms.map(
+                  (p) =>
+                    `${DEMO_PLATFORM_LABELS[p as DemoPlatform] ?? p} (${strings.phase3.safetyDuplicateTitle})`,
+                )
+              : []),
           ];
           out.push({
             rowId: item.row.id,
@@ -316,7 +404,7 @@ export function BulkScheduleImport() {
             kind: needsApproval ? "pending" : "scheduled",
             detail: partial.length
               ? `${strings.bulk.resultPartial} ${partial.join(", ")}`
-              : item.platforms
+              : effectivePlatforms
                   .map((p) => DEMO_PLATFORM_LABELS[p] ?? p)
                   .join(", "),
           });
@@ -506,10 +594,10 @@ export function BulkScheduleImport() {
               {strings.bulk.validRows}: {validCount} / {rows.length} ·{" "}
               {strings.bulk.errorRows}: {rows.length - validCount}
             </p>
-            {duplicates.length > 0 && (
+            {(duplicates.length > 0 || identicalCount > 0) && (
               <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
                 <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
-                  ⚠ {strings.bulk.duplicateTitle} ({duplicates.length})
+                  ⚠ {strings.bulk.duplicateTitle} ({duplicates.length + identicalCount})
                 </p>
                 <div className="mt-2 flex flex-wrap gap-4 text-sm text-amber-900 dark:text-amber-100">
                   <label className="flex items-center gap-1.5">
@@ -531,6 +619,44 @@ export function BulkScheduleImport() {
                     {strings.bulk.duplicateOverride}
                   </label>
                 </div>
+              </div>
+            )}
+            {identicalCount > 0 && (
+              <div className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950">
+                <p className="text-sm font-medium text-red-900 dark:text-red-100">
+                  ⚠ {strings.phase3.safetyDuplicateTitle} ({identicalCount})
+                </p>
+                <p className="mt-1 text-sm text-red-900 dark:text-red-100">
+                  {duplicateMode === "skip"
+                    ? strings.bulk.duplicateSkip
+                    : strings.phase3.safetyDuplicateOverride}
+                </p>
+              </div>
+            )}
+            {bulkRateWarnings.length > 0 && (
+              <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950">
+                <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
+                  {strings.phase3.safetyRateTitle}
+                </p>
+                {bulkRateWarnings.map((w) => (
+                  <p key={`${w.platform}-${w.day}`} className="text-sm text-amber-900 dark:text-amber-100">
+                    {strings.phase3.safetyRateBody
+                      .replace("{platform}", DEMO_PLATFORM_LABELS[w.platform as DemoPlatform] ?? w.platform)
+                      .replace("{total}", String(w.totalCount))
+                      .replace("{day}", w.day)
+                      .replace("{existing}", String(w.existingCount))
+                      .replace("{added}", String(w.addedCount))
+                      .replace("{limit}", String(w.limit))}
+                  </p>
+                ))}
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-amber-900 dark:text-amber-100">
+                  <input
+                    type="checkbox"
+                    checked={rateConfirmed}
+                    onChange={(e) => setRateConfirmed(e.target.checked)}
+                  />
+                  {strings.phase3.safetyRateConfirm}
+                </label>
               </div>
             )}
             <div className="mt-2 max-h-[32rem] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
@@ -604,6 +730,12 @@ export function BulkScheduleImport() {
                               {errorLabel(e.code, e.detail)}
                             </span>
                           ))}
+                          {(identicalByRow.get(row.id) ?? []).map((platform) => (
+                            <span key={`identical-${platform}`} className="block text-red-700 dark:text-red-300">
+                              ⚠ {strings.phase3.safetyDuplicateTitle} —{" "}
+                              {DEMO_PLATFORM_LABELS[platform as DemoPlatform] ?? platform}
+                            </span>
+                          ))}
                           {rowDups.map((d, i) => (
                             <span key={`dup-${i}`} className="block text-amber-700 dark:text-amber-300">
                               ⚠{" "}
@@ -639,7 +771,13 @@ export function BulkScheduleImport() {
               <button
                 type="button"
                 onClick={() => void confirmSchedule()}
-                disabled={busy || overLimit || validCount === 0 || !canEdit}
+                disabled={
+                  busy ||
+                  overLimit ||
+                  validCount === 0 ||
+                  !canEdit ||
+                  (bulkRateWarnings.length > 0 && !rateConfirmed)
+                }
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? strings.common.loading : `${strings.bulk.confirmSchedule} (${validCount})`}

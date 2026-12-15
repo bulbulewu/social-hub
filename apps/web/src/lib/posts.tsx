@@ -51,6 +51,8 @@ import {
   type DemoStorageLike,
 } from "./demoStore";
 import type { YouTubePrivacy } from "@social-hub/providers";
+import { statusForSchedule } from "@social-hub/core";
+import { writeAuditLog } from "./audit";
 import {
   applyBulkDelete,
   applyBulkReschedule,
@@ -147,6 +149,10 @@ export function buildPostInsertRow(input: {
   recycleIntervalDays: number | null;
   evergreenPaused: boolean;
   createdBy: string;
+  /** Phase 3 (migration 0024) approval stamp + duplicate override. */
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  duplicateOverride?: boolean;
 }): Record<string, unknown> {
   return {
     id: input.id,
@@ -161,6 +167,11 @@ export function buildPostInsertRow(input: {
     evergreen_paused: input.evergreenPaused ?? false,
     created_by: input.createdBy,
     labels: [...NEW_POST_LABELS],
+    ...(input.approvedBy !== undefined ? { approved_by: input.approvedBy } : {}),
+    ...(input.approvedAt !== undefined ? { approved_at: input.approvedAt } : {}),
+    ...(input.duplicateOverride !== undefined
+      ? { duplicate_override: input.duplicateOverride }
+      : {}),
   };
 }
 
@@ -189,15 +200,29 @@ export function isMissingColumnError(
  *  post creation keeps working until 0022 is applied. Any other error
  *  (RLS, NOT NULL, network) is returned as-is, never retried. Pure
  *  except for the injected insert — unit-testable. */
+const OPTIONAL_POST_COLUMNS = [
+  "labels",
+  "approved_by",
+  "approved_at",
+  "duplicate_override",
+] as const;
+
 export async function insertPostRowWithLabelsFallback(
   insert: (row: Record<string, unknown>) => Promise<{ error: PostInsertError | null }>,
   row: Record<string, unknown>,
 ): Promise<{ error: PostInsertError | null }> {
-  const first = await insert(row);
-  if (!first.error) return first;
-  if (!isMissingColumnError(first.error, "labels")) return first;
-  const { labels: _dropped, ...withoutLabels } = row;
-  return insert(withoutLabels);
+  let current = row;
+  for (let attempt = 0; attempt <= OPTIONAL_POST_COLUMNS.length; attempt++) {
+    const result = await insert(current);
+    if (!result.error) return result;
+    const missing = OPTIONAL_POST_COLUMNS.find(
+      (column) => column in current && isMissingColumnError(result.error, column),
+    );
+    if (!missing) return result;
+    const { [missing]: _dropped, ...rest } = current;
+    current = rest;
+  }
+  return insert(current);
 }
 
 /** Phase 11: demo-mode bulk-operation storage (live mode uses the bulk_operations table). */
@@ -269,6 +294,10 @@ export interface CreatePostInput {
    * never for another workspace's or an unselected account.
    */
   targetAccounts?: { accountId: string; platform: DemoPlatform }[];
+  /** User explicitly overrode the identical-post duplicate guard. */
+  duplicateOverride?: boolean;
+  /** User confirmed the >5/day rate warning. */
+  rateOverride?: boolean;
 }
 
 export interface CreatePostResult {
@@ -307,7 +336,7 @@ export interface PostsState {
     submitForApproval: boolean,
     opts?: { requireTargets?: boolean; skipRefresh?: boolean },
   ) => Promise<CreatePostResult>;
-  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>, platforms?: DemoPlatform[]) => Promise<void>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride">>, platforms?: DemoPlatform[]) => Promise<void>;
   deletePost: (id: string) => Promise<void>;
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
@@ -347,6 +376,9 @@ interface SupabasePostRow {
   evergreen_paused: boolean | null;
   last_published_at: string | null;
   labels?: string[] | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  duplicate_override?: boolean | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -393,6 +425,53 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const canApprove = role === "owner" || role === "approver";
   const canEdit = role === "owner" || role === "editor" || role === "approver";
 
+  // Phase 3 audit: record who did what in this workspace. Fail
+  // soft inside writeAuditLog (pre-migration 0024 included).
+  const audit = useCallback(
+    (
+      action: Parameters<typeof writeAuditLog>[0]["action"],
+      extra: Partial<Parameters<typeof writeAuditLog>[0]> = {},
+    ) => {
+      if (!workspaceId || !user) return;
+      void writeAuditLog({
+        workspaceId,
+        actorUserId: user.id,
+        actorDisplay: user.displayName || user.email,
+        action,
+        ...extra,
+      });
+    },
+    [workspaceId, user],
+  );
+
+  // Phase 3: approval/timezone settings live server-side in
+  // workspace_safety_settings (migration 0024) so the scheduler
+  // can enforce approval. The browser copy stays as the
+  // pre-migration fallback and the migration source: on first
+  // load with no server row, an approver writes the local value
+  // up, so nobody's current choice flips.
+  const persistSafetySetting = useCallback(
+    async (patch: { approvalRequired?: boolean; timezone?: string }) => {
+      if (appMode !== "live" || !supabase || !workspaceId || !user) return;
+      try {
+        await supabase.from("workspace_safety_settings").upsert(
+          {
+            workspace_id: workspaceId,
+            ...(patch.approvalRequired !== undefined
+              ? { approval_required: patch.approvalRequired }
+              : {}),
+            ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
+            updated_by: user.id,
+          },
+          { onConflict: "workspace_id" },
+        );
+      } catch {
+        // Pre-migration: local setting remains authoritative.
+      }
+    },
+    [workspaceId, user],
+  );
+
   const setApprovalRequired = useCallback(
     (on: boolean) => {
       // Per-workspace setting: toggling it in workspace B never
@@ -407,8 +486,14 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         }
       }
       setApprovalRequiredState(on);
+      void persistSafetySetting({ approvalRequired: on });
+      audit("workspace.approval_setting_changed", {
+        entityType: "workspace",
+        entityId: workspaceId,
+        metadata: { approvalRequired: on },
+      });
     },
-    [workspaceId],
+    [workspaceId, persistSafetySetting, audit],
   );
 
   const setTimezone = useCallback(
@@ -423,8 +508,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         }
       }
       setTimezoneState(tz);
+      void persistSafetySetting({ timezone: tz });
     },
-    [workspaceId],
+    [workspaceId, persistSafetySetting],
   );
 
   // Reload the per-workspace approval/timezone settings whenever the
@@ -480,6 +566,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       evergreenPaused: r.evergreen_paused ?? false,
       lastPublishedAt: r.last_published_at ?? null,
       labels: Array.isArray(r.labels) ? r.labels : [],
+      approvedBy: r.approved_by ?? null,
+      approvedAt: r.approved_at ?? null,
+      duplicateOverride: r.duplicate_override ?? false,
       createdBy: r.created_by,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -550,6 +639,28 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           Boolean((data as { evergreen_paused?: boolean | null } | null)?.evergreen_paused),
         );
       }
+      // Phase 3: server safety settings win over the browser copy
+      // when a row exists; with no row, an approver migrates the
+      // local choice up (see persistSafetySetting).
+      if (supabase) {
+        const { data: safetyRow, error: safetyError } = await supabase
+          .from("workspace_safety_settings")
+          .select("approval_required, timezone")
+          .eq("workspace_id", workspaceId)
+          .maybeSingle();
+        if (!safetyError && safetyRow) {
+          const row = safetyRow as { approval_required: boolean; timezone: string };
+          setApprovalRequiredState(row.approval_required !== false);
+          if (row.timezone) setTimezoneState(row.timezone);
+        } else if (!safetyError && canApprove) {
+          const storage = browserDemoStorage();
+          const owner = settingsOwnerWorkspaceId(workspaceId);
+          void persistSafetySetting({
+            approvalRequired: loadApprovalRequiredFor(storage, workspaceId, owner),
+            timezone: loadTimezoneFor(storage, workspaceId, owner),
+          });
+        }
+      }
       const ops = pruneExpiredOperations(await loadLiveBulkOperations(workspaceId));
       if (workspaceRef.current !== workspaceId) return;
       setBulkOperations(ops);
@@ -569,7 +680,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     } finally {
       if (workspaceRef.current === workspaceId) setLoading(false);
     }
-  }, [workspaceId, loadLivePosts, loadLiveBulkOperations]);
+  }, [workspaceId, loadLivePosts, loadLiveBulkOperations, canApprove, persistSafetySetting]);
 
   // Latest operation whose 1-hour undo is still open.
   const activeBulkOperation = useMemo<BulkOperation | null>(() => {
@@ -616,12 +727,21 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       // posts.workspace_id is a UUID foreign key — local "post_..." ids
       // would fail the insert. Demo mode keeps the readable local ids.
       const id = appMode === "live" ? crypto.randomUUID() : newId("post");
-      const needsApproval = approvalRequired && submitForApproval;
-      const status: PostStatus = needsApproval
-        ? "pending_approval"
+      // Phase 3: shared approval rule. submitForApproval is the
+      // caller's "this is a schedule request" flag; an approver
+      // (or approval-off workspace) schedules directly WITH an
+      // approval stamp, everyone else waits in pending_approval.
+      const status: PostStatus = submitForApproval
+        ? statusForSchedule({
+            approvalRequired,
+            canApprove,
+            scheduledAt: input.scheduledAt,
+          })
         : input.scheduledAt
           ? "scheduled"
           : "draft";
+      const approvedAt = status === "scheduled" ? now : null;
+      const approvedBy = status === "scheduled" ? user.id : null;
       const targets: PostTarget[] = (
         input.targetAccounts && input.targetAccounts.length > 0
           ? input.targetAccounts
@@ -646,6 +766,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         evergreenPaused: input.evergreenPaused ?? false,
         lastPublishedAt: null,
         labels: [...NEW_POST_LABELS],
+        approvedBy,
+        approvedAt,
+        duplicateOverride: input.duplicateOverride ?? false,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -670,6 +793,9 @@ export function PostsProvider({ children }: { children: ReactNode }) {
             recycleIntervalDays: input.recycleIntervalDays ?? null,
             evergreenPaused: input.evergreenPaused ?? false,
             createdBy: user.id,
+            approvedBy,
+            approvedAt,
+            duplicateOverride: input.duplicateOverride ?? false,
           }),
         );
         if (error) {
@@ -726,6 +852,26 @@ export function PostsProvider({ children }: { children: ReactNode }) {
             error: targetError ?? accountsError?.message ?? "no_target_account",
           };
         }
+        if (status === "scheduled" || status === "pending_approval") {
+          audit(
+            status === "scheduled" ? "post.scheduled" : "post.submitted_for_approval",
+            {
+              entityType: "post",
+              entityId: id,
+              metadata: {
+                platforms: created,
+                scheduledAt: input.scheduledAt,
+                preview: input.body.slice(0, 120),
+              },
+            },
+          );
+          if (input.duplicateOverride) {
+            audit("post.duplicate_override", { entityType: "post", entityId: id });
+          }
+          if (input.rateOverride) {
+            audit("post.rate_override", { entityType: "post", entityId: id });
+          }
+        }
         if (!opts?.skipRefresh) await refresh();
         return {
           post: { ...post, targets: post.targets.filter((t) => created.includes(t.platform)) },
@@ -735,9 +881,29 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         };
       }
       applyLocal((prev) => [post, ...prev]);
+      if (status === "scheduled" || status === "pending_approval") {
+        audit(
+          status === "scheduled" ? "post.scheduled" : "post.submitted_for_approval",
+          {
+            entityType: "post",
+            entityId: id,
+            metadata: {
+              platforms: requested,
+              scheduledAt: input.scheduledAt,
+              preview: input.body.slice(0, 120),
+            },
+          },
+        );
+        if (input.duplicateOverride) {
+          audit("post.duplicate_override", { entityType: "post", entityId: id });
+        }
+        if (input.rateOverride) {
+          audit("post.rate_override", { entityType: "post", entityId: id });
+        }
+      }
       return { post, createdTargetPlatforms: requested, missingPlatforms: [] };
     },
-    [workspaceId, user, approvalRequired, applyLocal, refresh],
+    [workspaceId, user, approvalRequired, canApprove, applyLocal, refresh, audit],
   );
 
   const createPost = useCallback(
@@ -749,7 +915,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const updatePost = useCallback(
     async (
       id: string,
-      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused">>,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride">>,
       platforms?: DemoPlatform[],
     ): Promise<void> => {
       if (appMode === "live" && supabase) {
@@ -765,13 +931,24 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           row.recycle_interval_days = patch.recycleIntervalDays ?? 30;
         }
         if (patch.evergreenPaused !== undefined) row.evergreen_paused = patch.evergreenPaused;
+        if (patch.approvedBy !== undefined) row.approved_by = patch.approvedBy;
+        if (patch.approvedAt !== undefined) row.approved_at = patch.approvedAt;
+        if (patch.duplicateOverride !== undefined) {
+          row.duplicate_override = patch.duplicateOverride;
+        }
         const db = supabase;
         const runUpdate = (r: Record<string, unknown>) =>
           db.from("posts").update(r).eq("id", id).eq("workspace_id", workspaceId ?? "");
-        const { error: updateError } = await runUpdate(row);
-        if (updateError && isMissingColumnError(updateError, "labels")) {
-          const { labels: _dropped, ...withoutLabels } = row;
-          await runUpdate(withoutLabels);
+        let { error: updateError } = await runUpdate(row);
+        let currentRow = row;
+        while (updateError) {
+          const missing = OPTIONAL_POST_COLUMNS.find(
+            (column) => column in currentRow && isMissingColumnError(updateError, column),
+          );
+          if (!missing) break;
+          const { [missing]: _dropped, ...rest } = currentRow;
+          currentRow = rest;
+          ({ error: updateError } = await runUpdate(currentRow));
         }
         if (platforms !== undefined) {
           // Rebuild targets for the new platform set — but KEEP rows
@@ -878,23 +1055,41 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   );
 
   const submitForApproval = useCallback(
-    (id: string) => setStatus(id, "pending_approval"),
-    [setStatus],
+    async (id: string): Promise<void> => {
+      await setStatus(id, "pending_approval");
+      audit("post.submitted_for_approval", { entityType: "post", entityId: id });
+    },
+    [setStatus, audit],
   );
 
   const approvePost = useCallback(
     async (id: string): Promise<void> => {
-      // Approving a post with a scheduled time makes it `scheduled`;
-      // without one it goes back to `draft` for the author to schedule.
+      // Only owners/approvers approve; the stamp records who/when
+      // and is what the scheduler checks before publishing.
+      if (!canApprove || !user) return;
       const post = posts.find((p) => p.id === id);
-      await setStatus(id, post?.scheduledAt ? "scheduled" : "draft");
+      const nextStatus = post?.scheduledAt ? "scheduled" : "draft";
+      await updatePost(id, {
+        status: nextStatus,
+        approvedBy: user.id,
+        approvedAt: new Date().toISOString(),
+      });
+      audit("post.approved", {
+        entityType: "post",
+        entityId: id,
+        metadata: { scheduledAt: post?.scheduledAt ?? null },
+      });
     },
-    [posts, setStatus],
+    [posts, canApprove, user, updatePost, audit],
   );
 
   const rejectPost = useCallback(
-    (id: string) => setStatus(id, "draft"),
-    [setStatus],
+    async (id: string): Promise<void> => {
+      if (!canApprove) return;
+      await updatePost(id, { status: "draft", approvedBy: null, approvedAt: null });
+      audit("post.rejected", { entityType: "post", entityId: id });
+    },
+    [canApprove, updatePost, audit],
   );
 
   // Calendar drag / time-edit (v0.4.0 Phase 2): guarded in the data
@@ -911,31 +1106,65 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       const check = checkMove(post, scheduledAt);
       if (!check.ok) return check;
       const status = statusAfterMove(post, { approvalRequired, canApprove });
+      // Moving into `scheduled` by an approver (or with approval
+      // off) carries the approval stamp; an editor's move lands in
+      // pending_approval and clears any old stamp.
+      const stamp =
+        status === "scheduled" && user && (canApprove || !approvalRequired)
+          ? { approvedBy: user.id, approvedAt: new Date().toISOString() }
+          : status === "pending_approval"
+            ? { approvedBy: null, approvedAt: null }
+            : {};
       // Optimistic: the chip lands on the new day immediately.
       applyLocal((prev) =>
         prev.map((p) =>
           p.id === id
-            ? { ...p, scheduledAt, status, updatedAt: new Date().toISOString() }
+            ? { ...p, scheduledAt, status, ...stamp, updatedAt: new Date().toISOString() }
             : p,
         ),
       );
       if (appMode === "live" && supabase) {
-        const { data, error } = await supabase
-          .from("posts")
-          .update({ scheduled_at: scheduledAt, status, updated_at: new Date().toISOString() })
-          .eq("id", id)
-          .eq("workspace_id", workspaceId)
-          .in("status", ["draft", "scheduled", "pending_approval", "failed"])
-          .select("id");
+        const db = supabase;
+        const runMove = (row: Record<string, unknown>) =>
+          db
+            .from("posts")
+            .update(row)
+            .eq("id", id)
+            .eq("workspace_id", workspaceId)
+            .in("status", ["draft", "scheduled", "pending_approval", "failed"])
+            .select("id");
+        let moveRow: Record<string, unknown> = {
+          scheduled_at: scheduledAt,
+          status,
+          updated_at: new Date().toISOString(),
+          ...(stamp.approvedBy !== undefined
+            ? { approved_by: stamp.approvedBy, approved_at: stamp.approvedAt }
+            : {}),
+        };
+        let { data, error } = await runMove(moveRow);
+        while (error) {
+          const missing = OPTIONAL_POST_COLUMNS.find(
+            (column) => column in moveRow && isMissingColumnError(error, column),
+          );
+          if (!missing) break;
+          const { [missing]: _dropped, ...rest } = moveRow;
+          moveRow = rest;
+          ({ data, error } = await runMove(moveRow));
+        }
         if (error || !data || data.length === 0) {
           await refresh(); // rollback the optimistic move
           return { ok: false, reason: "error" };
         }
         await refresh();
       }
+      audit("post.rescheduled", {
+        entityType: "post",
+        entityId: id,
+        metadata: { scheduledAt, status },
+      });
       return { ok: true };
     },
-    [posts, workspaceId, approvalRequired, canApprove, applyLocal, refresh],
+    [posts, workspaceId, approvalRequired, canApprove, user, applyLocal, refresh, audit],
   );
 
   // Cancel a schedule (v0.4.0 Phase 2): the post returns to draft
@@ -990,9 +1219,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         }
         await refresh();
       }
+      audit("post.cancelled", { entityType: "post", entityId: id });
       return { ok: true };
     },
-    [posts, workspaceId, applyLocal, refresh],
+    [posts, workspaceId, applyLocal, refresh, audit],
   );
 
   // Phase 11 evergreen: pause / resume recycling for one post, and the

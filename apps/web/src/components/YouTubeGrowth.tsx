@@ -9,11 +9,13 @@ import { useAuth } from "../lib/auth";
 import { useSettings } from "../lib/settings";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type { PageId } from "../lib/pages";
+import { writeAuditLog } from "../lib/audit";
 import {
   SUBS_GOAL,
   WATCH_HOURS_GOAL,
   addTrackedChannel,
   demoGrowthFixtures,
+  findDuplicateChannel,
   loadLatestSnapshots,
   loadTrackedChannels,
   parseChannelInput,
@@ -75,7 +77,7 @@ function ProgressBar({
 export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void }) {
   const { strings } = useSettings();
   const t = strings.growth;
-  const { mode, currentWorkspace } = useAuth();
+  const { mode, currentWorkspace, user } = useAuth();
   const isDemo = mode === "demo";
 
   const [loading, setLoading] = useState(!isDemo);
@@ -144,6 +146,15 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
     }
     setNotice("");
     setPreview(null);
+    // Duplicate handle/channel in THIS workspace: say so, add nothing.
+    const duplicate = findDuplicateChannel(channels, {
+      channelId: parsed.kind === "channelId" ? parsed.value : null,
+      handle: parsed.kind === "handle" ? parsed.value : null,
+    });
+    if (duplicate) {
+      setNotice(strings.phase3.growthAlreadyAdded);
+      return;
+    }
     if (isDemo || !currentWorkspace) {
       // Demo mode (or no workspace): no live endpoint or database —
       // add locally from what the user typed.
@@ -167,6 +178,15 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
     try {
       const result = await previewChannel(currentWorkspace.id, input.trim());
       if (result.ok) {
+        if (
+          findDuplicateChannel(channels, {
+            channelId: result.preview.channelId,
+            handle: result.preview.handle,
+          })
+        ) {
+          setNotice(strings.phase3.growthAlreadyAdded);
+          return;
+        }
         // Show the resolved title/stats before confirming.
         setPreview(result.preview);
         return;
@@ -189,6 +209,8 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
         await load();
       } else if (fallback.setupPending) {
         setSetupPending(true);
+      } else if (fallback.duplicate) {
+        setNotice(strings.phase3.growthAlreadyAdded);
       } else {
         setNotice(t.addFailed);
       }
@@ -212,12 +234,27 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
         },
       );
       if (result.ok) {
+        if (user) {
+          void writeAuditLog({
+            workspaceId: currentWorkspace.id,
+            actorUserId: user.id,
+            actorDisplay: user.displayName || user.email,
+            action: "youtube.channel_added",
+            entityType: "youtube_channel",
+            entityId: preview.channelId,
+            platform: "youtube",
+            accountName: preview.title,
+            accountId: preview.channelId,
+          });
+        }
         setPreview(null);
         setInput("");
         setNotice("");
         await load();
       } else if (result.setupPending) {
         setSetupPending(true);
+      } else if (result.duplicate) {
+        setNotice(strings.phase3.growthAlreadyAdded);
       } else {
         setNotice(t.addFailed);
       }
@@ -244,7 +281,22 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
         supabase as unknown as YouTubeGrowthDb,
         channel.id,
       );
-      if (result.ok) await load();
+      if (result.ok) {
+        if (user && currentWorkspace) {
+          void writeAuditLog({
+            workspaceId: currentWorkspace.id,
+            actorUserId: user.id,
+            actorDisplay: user.displayName || user.email,
+            action: "youtube.channel_removed",
+            entityType: "youtube_channel",
+            entityId: channel.channelId,
+            platform: "youtube",
+            accountName: channel.title,
+            accountId: channel.channelId,
+          });
+        }
+        await load();
+      }
       else setNotice(t.removeFailed);
     } finally {
       setRemovingId(null);
@@ -388,7 +440,7 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
                           />
                         ) : (
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {t.watchHours}: — · {ownerHint(channel)}
+                            {t.watchHours}: — · {ownerHint(channel)} {strings.phase3.growthWatchHoursScope}
                           </p>
                         )}
 
@@ -464,7 +516,7 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
                           {t.noSnapshot}
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {ownerHint(channel)}
+                          {ownerHint(channel)} {strings.phase3.growthWatchHoursScope}
                         </p>
                       </div>
                     )}
@@ -501,9 +553,12 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
               </p>
               {preview.handle && (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  @{preview.handle}
+                  {preview.handle.startsWith("@") ? preview.handle : `@${preview.handle}`}
                 </p>
               )}
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {strings.phase3.growthChannelId}: {preview.channelId}
+              </p>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                 {t.subscribers}: {formatNumber(preview.subscribers)} · {t.totalViews}:{" "}
                 {formatNumber(preview.totalViews)} · {t.videoCount}:{" "}

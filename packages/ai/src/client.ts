@@ -72,6 +72,13 @@ import {
   buildTranslatePrompt,
 } from "./prompts.js";
 import { isSupportedTranslationLanguage, type TranslationLanguage } from "./translate.js";
+import {
+  BANGLA_CAPTION_JSON_SCHEMA,
+  buildBanglaCaptionPrompt,
+  parseBanglaCaptionResponse,
+  type BanglaCaptionBundle,
+  type BanglaCaptionInput,
+} from "./captionHelper.js";
 
 export const GEMINI_KEY_URL = "https://aistudio.google.com/app/apikey";
 
@@ -645,6 +652,43 @@ export class GeminiClient {
       );
     }
     return this.generateTextWithRetry(buildTranslatePrompt(text, targetLanguage));
+  }
+
+  /**
+   * Bangla caption helper (v0.4.0 Phase 3): caption + exactly 5
+   * hashtags + one comment question from a title/link/draft. No
+   * key THROWS GeminiError("no_key") — never a faked/demo caption.
+   * Malformed model output throws "invalid_response". This only
+   * generates text; it never schedules or publishes anything.
+   */
+  async generateBanglaCaptionBundle(
+    input: BanglaCaptionInput,
+  ): Promise<BanglaCaptionBundle> {
+    if (!input.title?.trim() && !input.link?.trim() && !input.existingText?.trim()) {
+      throw new GeminiError(
+        "invalid_input",
+        "Give a title, a link, or some draft text first.",
+      );
+    }
+    if (!this.apiKey) {
+      throw new GeminiError(
+        "no_key",
+        "No Gemini API key is set. Add your free Gemini key in Settings to use the Bangla caption helper.",
+      );
+    }
+    const res = await this.generateTextWithRetry(buildBanglaCaptionPrompt(input), {
+      jsonSchema: BANGLA_CAPTION_JSON_SCHEMA,
+      maxOutputTokens: 1024,
+      usageFeature: "caption",
+    });
+    const bundle = parseBanglaCaptionResponse(res.text);
+    if (!bundle) {
+      throw new GeminiError(
+        "invalid_response",
+        "Gemini returned a caption that could not be read (needs a caption, exactly 5 hashtags and one question). Try again.",
+      );
+    }
+    return bundle;
   }
 
   /**

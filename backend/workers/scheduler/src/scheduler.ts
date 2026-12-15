@@ -43,6 +43,15 @@ import {
 } from "./queues";
 import type { EvergreenCandidate } from "./evergreen";
 import type { WebhookNotifier } from "@social-hub/core";
+import {
+  findIdenticalDuplicates,
+  rateLimitWarnings,
+  sanitizeAuditMetadata,
+  schedulerMayPublish,
+  type AuditAction,
+  type RateWarning,
+  type SafetyPostLike,
+} from "@social-hub/core";
 
 /** A lock older than this is treated as stale (crashed run) and reclaimable. */
 export const STALE_LOCK_MS = 10 * 60 * 1000;
@@ -58,6 +67,14 @@ export interface DueTarget {
   body: string;
   media?: PostInput["media"];
   scheduledAt: string;
+  /** Post status (listDue only returns `scheduled`; carried so the
+   *  approval guard can fail closed on anything else). */
+  postStatus?: string;
+  /** Approval stamp (posts.approved_at, migration 0024). Null in an
+   *  approval-required workspace = unapproved = never publishes. */
+  approvedAt?: string | null;
+  /** User explicitly overrode the duplicate guard for this post. */
+  duplicateOverride?: boolean;
   /** Per-post YouTube privacy choice (posts.youtube_privacy); absent
    *  means no choice — the provider falls back to its legacy rule. */
   youtubePrivacy?: YouTubePrivacy;
@@ -98,6 +115,36 @@ export interface PostStore {
    */
   listDueEvergreen?(now: string): Promise<EvergreenCandidate[]>;
   requeueEvergreen?(postId: string, now: string): Promise<void>;
+  /**
+   * Phase 3 safety (migration 0024) — optional so older stores and
+   * test doubles keep the legacy behaviour. listWorkspaceSafety
+   * returns only workspaces with a settings row; a workspace absent
+   * from the map is "unknown" (pre-migration / not migrated yet)
+   * and keeps the legacy status-only rule. It must fail soft
+   * (empty map) when the table does not exist yet.
+   */
+  listWorkspaceSafety?(): Promise<
+    Map<string, { approvalRequired: boolean; timezone: string }>
+  >;
+  /** Recent scheduled/published/pending posts for the duplicate +
+   *  rate guards, for the given workspaces. Fail soft to []. */
+  listRecentSafetyPosts?(workspaceIds: string[]): Promise<SafetyPostLike[]>;
+  /** Append one audit-log row (actor null = system). Fail soft:
+   *  an audit failure must never fail a publish. */
+  insertAuditLog?(entry: AuditLogEntry): Promise<void>;
+}
+
+export interface AuditLogEntry {
+  workspaceId: string;
+  actorUserId: string | null;
+  actorDisplay: string | null;
+  action: AuditAction;
+  entityType?: string | null;
+  entityId?: string | null;
+  platform?: string | null;
+  accountName?: string | null;
+  accountId?: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 export interface SchedulerOptions {
@@ -155,6 +202,9 @@ export interface SchedulerReport {
   recycledPostIds: string[];
   /** Workspaces paused by the kill switch at the start of this run. */
   pausedWorkspaces: string[];
+  /** Rate-guard warnings (>5 posts/day/platform) for due posts.
+   *  Warn-only: publishing is never blocked by the rate guard. */
+  rateWarnings?: (RateWarning & { workspaceId: string })[];
   targets: TargetReport[];
   /** Content-queue drain for this run (Phase 11; absent when no
    *  queueStore was provided). */
@@ -295,6 +345,52 @@ export async function runScheduler(
   }
 
   const due = await store.listDue(nowIso);
+
+  // Phase 3 safety context: per-workspace approval settings +
+  // recent posts for the duplicate/rate guards. Both fail soft —
+  // pre-migration 0024 the store returns unknown/empty and the
+  // legacy status-only rule applies (pending_approval still never
+  // publishes because listDue only returns scheduled posts).
+  let safetyByWorkspace = new Map<
+    string,
+    { approvalRequired: boolean; timezone: string }
+  >();
+  let recentSafetyPosts: SafetyPostLike[] = [];
+  if (due.length > 0 && store.listWorkspaceSafety) {
+    try {
+      safetyByWorkspace = await store.listWorkspaceSafety();
+    } catch {
+      safetyByWorkspace = new Map();
+    }
+  }
+  if (due.length > 0 && store.listRecentSafetyPosts) {
+    try {
+      recentSafetyPosts = await store.listRecentSafetyPosts([
+        ...new Set(due.map((t) => t.workspaceId)),
+      ]);
+    } catch {
+      recentSafetyPosts = [];
+    }
+  }
+  // Rate guard is warn-only server-side (the UI warns + confirms
+  // before scheduling); the report carries the warnings so an
+  // over-limit day is visible, never silently blocked.
+  const rateWarnings: (RateWarning & { workspaceId: string })[] = [];
+  for (const workspaceId of new Set(due.map((t) => t.workspaceId))) {
+    const timezone = safetyByWorkspace.get(workspaceId)?.timezone ?? "Asia/Dhaka";
+    const candidates = due
+      .filter((t) => t.workspaceId === workspaceId)
+      .map((t) => ({ platform: t.platform, at: t.scheduledAt, excludePostId: t.postId }));
+    for (const warning of rateLimitWarnings(
+      candidates,
+      recentSafetyPosts,
+      workspaceId,
+      timezone,
+    )) {
+      rateWarnings.push({ ...warning, workspaceId });
+    }
+  }
+
   const report: SchedulerReport = {
     ranAt: nowIso,
     dryRun,
@@ -305,6 +401,7 @@ export async function runScheduler(
     recycled,
     recycledPostIds,
     pausedWorkspaces,
+    ...(rateWarnings.length > 0 ? { rateWarnings } : {}),
     targets: [],
     ...(queueDrain ? { queues: queueDrain } : {}),
   };
@@ -371,6 +468,49 @@ export async function runScheduler(
       continue;
     }
 
+    // Approval guard (fail closed): in an approval-required
+    // workspace a scheduled post without an approval stamp never
+    // publishes — it stays pending for an approver. Unknown
+    // setting (pre-migration) keeps the legacy rule.
+    const safety = safetyByWorkspace.get(target.workspaceId);
+    const mayPublish = schedulerMayPublish({
+      postStatus: target.postStatus ?? "scheduled",
+      approvalRequired: safety ? safety.approvalRequired : null,
+      approvedAt: target.approvedAt ?? null,
+    });
+    if (!mayPublish.ok) {
+      entry.outcome = "skipped";
+      entry.error =
+        mayPublish.reason === "unapproved"
+          ? "unapproved: workspace requires approval and this post has no approval stamp"
+          : `not scheduled (status ${target.postStatus ?? "unknown"})`;
+      report.skipped += 1;
+      continue;
+    }
+
+    // Duplicate guard: an identical post (text+link+platform/
+    // account) within 24h in the same workspace is skipped unless
+    // the user explicitly overrode it when scheduling.
+    if (!target.duplicateOverride && recentSafetyPosts.length > 0) {
+      const duplicates = findIdenticalDuplicates(
+        {
+          body: target.body,
+          platform: target.platform,
+          accountId: target.accountId,
+          at: target.scheduledAt,
+          excludePostId: target.postId,
+        },
+        recentSafetyPosts,
+        target.workspaceId,
+      );
+      if (duplicates.length > 0) {
+        entry.outcome = "skipped";
+        entry.error = `duplicate_blocked: identical ${target.platform} post ${duplicates[0].existingPostId} (${duplicates[0].existingStatus}) within 24h`;
+        report.skipped += 1;
+        continue;
+      }
+    }
+
     const provider = providers.get(target.platform, target);
     if (!provider) {
       // No provider for THIS target's account (not connected in
@@ -417,6 +557,26 @@ export async function runScheduler(
       entry.error = validation.error;
       report.failed += 1;
       await settlePost(target.postId, target.workspaceId, validation.error);
+      if (store.insertAuditLog) {
+        try {
+          await store.insertAuditLog({
+            workspaceId: target.workspaceId,
+            actorUserId: null,
+            actorDisplay: "Scheduler",
+            action: "post.failed",
+            entityType: "post",
+            entityId: target.postId,
+            platform: target.platform,
+            accountId: target.accountId,
+            metadata: sanitizeAuditMetadata({
+              targetId: target.targetId,
+              error: validation.error,
+            }),
+          });
+        } catch {
+          // Audit must never fail the publish flow.
+        }
+      }
       continue;
     }
 
@@ -478,6 +638,29 @@ export async function runScheduler(
       }
     }
     await settlePost(target.postId, target.workspaceId, published ? undefined : lastError);
+    // Audit (Phase 3): one system row per settled target. Fail
+    // soft — the publish outcome above is already recorded.
+    if (store.insertAuditLog && (published || !metaRateLimited)) {
+      try {
+        await store.insertAuditLog({
+          workspaceId: target.workspaceId,
+          actorUserId: null,
+          actorDisplay: "Scheduler",
+          action: published ? "post.published" : "post.failed",
+          entityType: "post",
+          entityId: target.postId,
+          platform: target.platform,
+          accountId: target.accountId,
+          metadata: sanitizeAuditMetadata(
+            published
+              ? { targetId: target.targetId }
+              : { targetId: target.targetId, error: lastError },
+          ),
+        });
+      } catch {
+        // Audit must never fail the publish flow.
+      }
+    }
   }
 
   // Content queues (Phase 11): roll scheduled items up to their

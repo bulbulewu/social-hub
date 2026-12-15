@@ -73,7 +73,12 @@ describe("runMetricsJob", () => {
     expect(report.fetched).toBe(2);
     expect(report.failed).toBe(0);
     expect(store.snapshots).toHaveLength(2);
-    expect(store.snapshots[0]?.reach).toBeGreaterThan(0);
+    // Phase 3: Facebook reach/views are unavailable (null, never a
+    // fake 0); likes/comments/shares are real numbers.
+    expect(store.snapshots[0]?.reach).toBeNull();
+    expect(store.snapshots[0]?.views).toBeNull();
+    expect(store.snapshots[0]?.likes).toBeGreaterThanOrEqual(0);
+    expect(store.snapshots[0]?.unavailableFields).toEqual(["reach", "views"]);
     // A second run on the same day replaces, never duplicates.
     const again = await runMetricsJob(
       store,

@@ -134,3 +134,67 @@ export const METRICS_UNAVAILABLE_PLATFORMS: PlatformId[] = (
 export function isMetricsLiveCapable(platform: PlatformId): boolean {
   return metricsAvailability(platform).status === "live_capable";
 }
+
+// ---------------------------------------------------------------------------
+// Per-field availability (v0.4.0 Phase 3) — which of the five
+// display fields each adapter REALLY returns from its official
+// endpoint. A field not listed here is UNAVAILABLE for that
+// platform (shown as "—", never as 0): e.g. Facebook exposes
+// likes/comments/shares for a post but no reach/views without the
+// insights permission, and the adapter's legacy `impressions`
+// (likes+comments+shares) must never be presented as views.
+// `views` is read from ProviderMetrics.impressions for the
+// platforms whose adapter maps a real view/play/impression count
+// there (YouTube viewCount, X impression_count, Threads views,
+// VK views, Vimeo plays, Pinterest IMPRESSION).
+// ---------------------------------------------------------------------------
+
+export type MetricField = "reach" | "views" | "likes" | "comments" | "shares";
+
+export const METRIC_FIELDS: MetricField[] = [
+  "reach",
+  "views",
+  "likes",
+  "comments",
+  "shares",
+];
+
+const METRIC_FIELDS_BY_PLATFORM: Record<string, MetricField[]> = {
+  // Graph post fields: likes/comments/shares only — no reach/views.
+  facebook: ["likes", "comments", "shares"],
+  // Media fields: like_count/comments_count only (insights need a
+  // separate permission the connect flow does not request).
+  instagram: ["likes", "comments"],
+  // videos.statistics: viewCount/likeCount/commentCount, no shares.
+  youtube: ["views", "likes", "comments"],
+  // public_metrics: impression_count/like/reply/retweet.
+  x: ["views", "likes", "comments", "shares"],
+  // Pin analytics IMPRESSION + SAVE (saves shown as likes by the
+  // adapter); no comments/shares.
+  pinterest: ["views", "likes"],
+  // Insights: views/likes/replies/reposts.
+  threads: ["views", "likes", "comments", "shares"],
+  // getPosts: like/reply/repost counts, no views.
+  bluesky: ["likes", "comments", "shares"],
+  // Notes: total_likes/total_reblogs, no views/comments.
+  tumblr: ["likes", "shares"],
+  // wall.getById: views/likes/comments/reposts.
+  vk: ["views", "likes", "comments", "shares"],
+  // Status: favourites/replies/reblogs, no views.
+  mastodon: ["likes", "comments", "shares"],
+  // Video: plays/likes/comments, no shares.
+  vimeo: ["views", "likes", "comments"],
+};
+
+/** Fields with a real official source for this platform ([] when
+ *  the platform has no per-post metrics endpoint at all). */
+export function metricFieldsFor(platform: PlatformId): MetricField[] {
+  if (metricsAvailability(platform).status !== "live_capable") return [];
+  return [...(METRIC_FIELDS_BY_PLATFORM[platform] ?? [])];
+}
+
+/** Fields that must display as unavailable (—), never zero. */
+export function unavailableMetricFields(platform: PlatformId): MetricField[] {
+  const available = new Set(metricFieldsFor(platform));
+  return METRIC_FIELDS.filter((f) => !available.has(f));
+}

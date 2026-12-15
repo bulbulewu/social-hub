@@ -3593,3 +3593,80 @@ Spec item 6. No new migration, no Worker change, no version bump.
   code needs no migration and is backward-compatible before it.
   Vercel auto-deploys the web app on push to main; no Worker deploy
   needed (no Worker code changed). No live test posts were made.
+
+## v0.4.0 Phase 3 — analytics + Bangla caption + approval/safety/audit (2026-12-15)
+
+Spec items 7–9. Migration `0024_analytics_safety_audit.sql` added
+(NOT applied — apply after 0023 in the Supabase SQL editor; all
+code is backward-compatible before it). No version bump/tag.
+
+- **Analytics (real, per published target):** Analytics page now
+  leads with the current workspace's published targets (platform,
+  account name+ID, published time, post link/ID, reach/views/
+  likes/comments/shares) from stored `metrics` snapshots, plus
+  7/28-day per-platform summary totals. Refresh on demand via
+  scheduler Worker `POST /analytics/refresh` (JWT + membership,
+  max 50 targets): providers resolve ONLY from that workspace+
+  account's own credentials (Phase 1 loaders shared with the
+  scheduler via `registerForTargets`; no global/other-workspace
+  fallback, no mock fallback ever). Field honesty:
+  `metricFieldsFor` (providers) — a field the platform does not
+  expose is null/"—", never 0 (Facebook reach/views unavailable,
+  Instagram likes/comments only, YouTube views/likes/comments,
+  etc.; LinkedIn/TikTok/Telegram/Blogger/Google Business/
+  WooCommerce have no per-post endpoint and report unavailable
+  with the reason; Reddit never). Snapshots persist one per
+  (target, UTC day) with `fetched_at`; partial failures report
+  per target with sanitized category/message. Nightly metrics
+  Worker uses the same normalization. Demo/unverified targets
+  are labelled and carry no numbers. YouTube Growth: add by
+  @handle/URL/ID (existing preview) + duplicate handle/channel
+  detection before insert and on unique violation, preview shows
+  channel name+ID+subs/views/videos, watch-hours missing state
+  names the exact `yt-analytics.readonly` owner scope — never
+  fabricated from public data.
+- **Bangla AI caption helper:** Composer section — title/link
+  (+ existing text) → Gemini BYOK free tier → Bangla caption +
+  exactly 5 hashtags + one comment question, all editable;
+  Insert only fills the composer text (never schedules/publishes;
+  normal approval flow still applies). No key = honest setup
+  message, no demo/fake text; malformed output rejected
+  (`parseBanglaCaptionResponse`). bn/en loading/error states.
+- **Approval + safety:** approval toggle + timezone move
+  server-side (`workspace_safety_settings`, migrated from the
+  browser setting on first load; pre-0024 the browser setting +
+  legacy status-only scheduler rule apply). Posts carry
+  `approved_by/approved_at` stamps (backfilled for existing
+  scheduled/published); editor schedules land in
+  `pending_approval` across Composer/Calendar drag/bulk, and the
+  scheduler fails closed for scheduled-but-unapproved posts in
+  approval-required workspaces. Duplicate guard: identical
+  normalized text+link+platform/account within 24h
+  (scheduled/published/pending, same workspace, incl. within a
+  bulk batch) blocks in Composer/bulk/Calendar AND server-side
+  in the scheduler, unless explicitly overridden
+  (`duplicate_override`); Phase 2 bulk link warning unchanged.
+  Rate guard: >5 posts/day/platform (workspace timezone, default
+  Asia/Dhaka) warns with platform/day/counts and needs explicit
+  confirmation in Composer/bulk/Calendar; scheduler reports
+  `rateWarnings` (warn-only, never blocks). Audit log
+  (`audit_log`, append-only RLS, sanitized metadata, no secrets):
+  connect/disconnect/test-post, schedule/submit/approve/reject/
+  reschedule/cancel, duplicate/rate overrides, approval-setting
+  change, analytics refresh, YouTube channel add/remove, and
+  scheduler-written published/failed system rows; Settings shows
+  the current workspace's log with an action filter and honest
+  empty/setup-pending/demo states.
+- **Verification (mocked APIs, no live publishing, Gemini
+  mocked):** core safety/postAnalytics, ai captionHelper,
+  scheduler safety + analyticsRefresh, metrics normalization,
+  web phase3 lib tests. Full suite 1,404 passed, 12 skipped,
+  0 failed (exit 1 only from the known pre-existing `nativeAuth`
+  canvas environment error); typecheck all packages; web build
+  passes.
+- **Still owed:** apply migration 0023, then 0024, in the
+  Supabase SQL editor; deploy scheduler + metrics Workers.
+  Before 0024: approval stays browser-local (scheduler legacy
+  rule), audit writes fail soft/UI shows setup-pending, stored
+  snapshots use legacy columns (UI re-derives unavailable
+  fields). No live test posts were made.

@@ -29,21 +29,25 @@ export interface MetricSnapshot {
   date: string;
   /** Hour of day the post went out (0–23), Asia/Dhaka. */
   hour: number;
-  reach: number;
-  impressions: number;
-  likes: number;
-  comments: number;
-  shares: number;
+  /** Null = unavailable on this platform (never a fake 0). */
+  reach: number | null;
+  impressions: number | null;
+  /** Real view/play count where the platform exposes one. */
+  views?: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  unavailableFields?: string[];
   /** ISO timestamp this snapshot was fetched. */
   fetchedAt: string;
 }
 
 export function engagementOfSnapshot(s: MetricSnapshot): number {
-  return s.likes + s.comments + s.shares;
+  return (s.likes ?? 0) + (s.comments ?? 0) + (s.shares ?? 0);
 }
 
 export function engagementRate(s: MetricSnapshot): number {
-  if (s.reach <= 0) return 0;
+  if (!s.reach || s.reach <= 0) return 0;
   return engagementOfSnapshot(s) / s.reach;
 }
 
@@ -75,15 +79,10 @@ export function aggregateMetrics(
   topN = 5,
 ): MetricsSummary {
   const clean = rows.filter(
-    (r) =>
-      r &&
-      typeof r.reach === "number" &&
-      typeof r.likes === "number" &&
-      r.hour >= 0 &&
-      r.hour <= 23,
+    (r) => r && r.hour >= 0 && r.hour <= 23,
   );
-  const reach = clean.reduce((s, r) => s + r.reach, 0);
-  const impressions = clean.reduce((s, r) => s + r.impressions, 0);
+  const reach = clean.reduce((s, r) => s + (r.reach ?? 0), 0);
+  const impressions = clean.reduce((s, r) => s + (r.impressions ?? 0), 0);
   const engagement = clean.reduce((s, r) => s + engagementOfSnapshot(r), 0);
   const byPlatform = new Map<MetricPlatform, MetricSnapshot[]>();
   for (const r of clean) {
@@ -95,7 +94,7 @@ export function aggregateMetrics(
     .map(([platform, list]) => ({
       platform,
       posts: list.length,
-      reach: list.reduce((s, r) => s + r.reach, 0),
+      reach: list.reduce((s, r) => s + (r.reach ?? 0), 0),
       engagement: list.reduce((s, r) => s + engagementOfSnapshot(r), 0),
       avgEngagementRate:
         list.length === 0
@@ -204,11 +203,11 @@ export function metricsToCsv(rows: MetricSnapshot[]): string {
         csvCell(r.platform),
         csvCell(r.date),
         r.hour,
-        r.reach,
-        r.impressions,
-        r.likes,
-        r.comments,
-        r.shares,
+        r.reach ?? "",
+        r.impressions ?? "",
+        r.likes ?? "",
+        r.comments ?? "",
+        r.shares ?? "",
         engagementOfSnapshot(r),
         csvCell(r.fetchedAt),
       ].join(","),

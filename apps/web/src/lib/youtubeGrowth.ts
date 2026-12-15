@@ -369,7 +369,32 @@ export async function previewChannel(
 
 export type AddChannelResult =
   | { ok: true }
-  | { ok: false; error: string; setupPending?: boolean };
+  | { ok: false; error: string; setupPending?: boolean; duplicate?: boolean };
+
+/** Normalize a handle for duplicate comparison (@Handle == handle). */
+export function normalizeChannelHandle(handle: string | null | undefined): string {
+  return (handle ?? "").trim().replace(/^@/, "").toLowerCase();
+}
+
+/**
+ * Is this channel already tracked in the workspace? Matches by
+ * channel id OR normalized handle, so adding @handle after the
+ * channel id (or the reverse) is caught before any insert.
+ */
+export function findDuplicateChannel(
+  channels: TrackedChannel[],
+  candidate: { channelId?: string | null; handle?: string | null },
+): TrackedChannel | null {
+  const handle = normalizeChannelHandle(candidate.handle);
+  return (
+    channels.find(
+      (c) =>
+        (candidate.channelId && c.channelId === candidate.channelId) ||
+        (handle && normalizeChannelHandle(c.handle) === handle) ||
+        (handle && normalizeChannelHandle(c.channelId) === handle),
+    ) ?? null
+  );
+}
 
 /** Insert a tracked-channel row (source 'tracked'). Callers pass the
  *  preview when the endpoint resolved, or the parsed typed input when
@@ -393,6 +418,10 @@ export async function addTrackedChannel(
   if (error) {
     if (isMissingTableError(error))
       return { ok: false, error: error.message, setupPending: true };
+    // Unique (workspace_id, channel_id) violation: already tracked.
+    if (error.code === "23505" || /duplicate key|unique/i.test(error.message)) {
+      return { ok: false, error: error.message, duplicate: true };
+    }
     return { ok: false, error: error.message };
   }
   return { ok: true };
