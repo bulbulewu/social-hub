@@ -62,9 +62,9 @@ each Worker's `wrangler.toml` header lists its own):
 | Worker | Secrets |
 | --- | --- |
 | all four | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (Supabase → Settings → API → service_role; bypasses RLS on purpose — keep it in Worker secrets only) |
-| scheduler | `SCHEDULER_SECRET` (random Bearer token for manual `POST /run`; without it only `?dry_run=1` works), `ALLOW_MOCK_PUBLISH=true` only for local testing, `YOUTUBE_CLIENT_ID` + `YOUTUBE_CLIENT_SECRET` (YouTube publishing — the user's own Google OAuth client; the web app needs `VITE_YOUTUBE_CLIENT_ID` on Vercel) |
+| scheduler | `SCHEDULER_SECRET`, `ALLOW_MOCK_PUBLISH=true` only for local testing, `YOUTUBE_CLIENT_ID` + `YOUTUBE_CLIENT_SECRET`, `META_APP_ID` + `META_APP_SECRET` + `META_TOKEN_ENCRYPTION_KEY` (32 random bytes as 64 hex chars; encrypts each workspace own Meta token, migration 0023 — NEVER rotate after connections exist). Legacy `META_PAGE_*` / `META_IG_*` globals only for the one-time claim seed; remove after it runs |
 | rss | `RSS_SECRET` (required for manual `POST /run`) |
-| inbox | `META_APP_SECRET`, `META_VERIFY_TOKEN` (same value as the Meta webhook subscription), `META_PAGE_ACCESS_TOKEN` + `META_PAGE_ID`, `META_IG_ACCESS_TOKEN` + `META_IG_USER_ID` (optional, for Comment-to-DM), `INBOX_REPLY_SECRET` (Bearer token for `POST /reply`) |
+| inbox | `META_APP_ID`, `META_APP_SECRET`, `META_TOKEN_ENCRYPTION_KEY` (same value as scheduler), `META_VERIFY_TOKEN`, `INBOX_REPLY_SECRET` |
 | metrics | `METRICS_SECRET` (manual `POST /run`), `YOUTUBE_API_KEY` (optional; keyword listening only — without it no mention is fetched) |
 
 Local run without deploying: `npx wrangler dev --local` inside a
