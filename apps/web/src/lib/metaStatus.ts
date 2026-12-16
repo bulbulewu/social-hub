@@ -426,6 +426,51 @@ export function metaBadgeState(
   return metaEffectiveLive(platform, status) ? "live" : "demo";
 }
 
+/** Display state for a per-workspace Meta account card (e.g. the
+ *  Dashboard Growth section's Facebook Page card). Derived ONLY
+ *  from this workspace's live status — never a hardcoded reason.
+ *  "unknown" = status not loaded yet (or fetch failed / demo mode),
+ *  so the UI must not claim "not connected" yet. A legacy
+ *  shared-setup link is shown as itself, never as connected. */
+export type MetaCardState =
+  | {
+      kind: "connected";
+      displayName: string | null;
+      externalAccountId: string | null;
+      live: boolean;
+    }
+  | {
+      kind: "legacy";
+      displayName: string | null;
+      externalAccountId: string | null;
+    }
+  | { kind: "not-connected" }
+  | { kind: "unknown" };
+
+export function metaCardState(
+  platform: MetaPlatform,
+  status: MetaStatus | null,
+): MetaCardState {
+  if (!status) return { kind: "unknown" };
+  const p = status[platform];
+  if (p.connected) {
+    return {
+      kind: "connected",
+      displayName: p.displayName,
+      externalAccountId: p.externalAccountId,
+      live: metaEffectiveLive(platform, status),
+    };
+  }
+  if (p.legacyConnected) {
+    return {
+      kind: "legacy",
+      displayName: p.legacyDisplayName,
+      externalAccountId: p.legacyExternalAccountId,
+    };
+  }
+  return { kind: "not-connected" };
+}
+
 /** Settings "Meta setup" checklist:
  *  - app: Meta app id + secret present as Worker secrets.
  *  - permissions: a workspace token verified live (proof the app

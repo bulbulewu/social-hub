@@ -150,7 +150,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
           </button>
         </div>
       </Card>
-      <YouTubeGrowth onNavigate={onNavigate} />
+      <YouTubeGrowth
+        onNavigate={onNavigate}
+        metaStatus={metaStatus}
+        metaLoading={metaLoading}
+      />
       <Card title={strings.dashboard.recentActivity}>
         {loading ? (
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">

@@ -9,6 +9,7 @@ import {
   fetchMetaStatus,
   fillConfirmation,
   metaBadgeState,
+  metaCardState,
   metaEffectiveLive,
   metaSetupChecklist,
   missingMetaSecrets,
@@ -298,6 +299,58 @@ describe("honest live/badge state", () => {
       permissions: false,
       secrets: false,
     });
+  });
+
+  it("Growth Facebook card reflects the real per-workspace state", () => {
+    // Connected + verified + live in THIS workspace: name + id + Live.
+    expect(metaCardState("facebook", fullStatus())).toEqual({
+      kind: "connected",
+      displayName: "Voice of Deen Dastaan",
+      externalAccountId: "page_voice",
+      live: true,
+    });
+    // Connected but not live: still connected, honestly not Live.
+    const notLive = fullStatus();
+    notLive.facebook.liveEnabled = false;
+    expect(metaCardState("facebook", notLive)).toEqual({
+      kind: "connected",
+      displayName: "Voice of Deen Dastaan",
+      externalAccountId: "page_voice",
+      live: false,
+    });
+    // Legacy shared-setup link only: shown as legacy, never connected.
+    const legacy = fullStatus();
+    legacy.facebook = platform({
+      connected: false,
+      verified: false,
+      ready: false,
+      displayName: null,
+      externalAccountId: null,
+      liveEnabled: false,
+      legacyConnected: true,
+      legacyDisplayName: "মজার ধামাকা",
+      legacyExternalAccountId: "page_mojar",
+    });
+    expect(metaCardState("facebook", legacy)).toEqual({
+      kind: "legacy",
+      displayName: "মজার ধামাকা",
+      externalAccountId: "page_mojar",
+    });
+    // Nothing connected in this workspace / status not loaded yet.
+    expect(metaCardState("facebook", EMPTY_META_STATUS)).toEqual({
+      kind: "not-connected",
+    });
+    expect(metaCardState("facebook", null)).toEqual({ kind: "unknown" });
+    // The stale hardcoded reason is gone from both languages, and
+    // the connected templates carry name + id placeholders.
+    expect(en.growth.facebookNotConnected).not.toContain(
+      "developer phone verification",
+    );
+    expect(bn.growth.facebookNotConnected).not.toContain("ফোন যাচাইকরণে আটকে");
+    expect(en.growth.facebookConnectedLive).toContain("{name}");
+    expect(en.growth.facebookConnectedLive).toContain("{id}");
+    expect(bn.growth.facebookConnectedLive).toContain("{name}");
+    expect(bn.growth.facebookConnectedLive).toContain("{id}");
   });
 
   it("setMetaLive round-trips the switch", async () => {

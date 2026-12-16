@@ -11,6 +11,11 @@ import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type { PageId } from "../lib/pages";
 import { writeAuditLog } from "../lib/audit";
 import {
+  fillConfirmation,
+  metaCardState,
+  type MetaStatus,
+} from "../lib/metaStatus";
+import {
   SUBS_GOAL,
   WATCH_HOURS_GOAL,
   addTrackedChannel,
@@ -74,7 +79,18 @@ function ProgressBar({
   );
 }
 
-export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void }) {
+export function YouTubeGrowth({
+  onNavigate,
+  metaStatus,
+  metaLoading,
+}: {
+  onNavigate: (p: PageId) => void;
+  /** This workspace's real Meta status (from Dashboard's
+   *  useMetaStatus) so the Facebook Page card below reflects the
+   *  actual per-workspace connection, never a hardcoded reason. */
+  metaStatus: MetaStatus | null;
+  metaLoading: boolean;
+}) {
   const { strings } = useSettings();
   const t = strings.growth;
   const { mode, currentWorkspace, user } = useAuth();
@@ -588,13 +604,32 @@ export function YouTubeGrowth({ onNavigate }: { onNavigate: (p: PageId) => void 
             <p className="text-sm text-slate-600 dark:text-slate-300">{notice}</p>
           )}
 
-          {/* Facebook Page — honestly not connected. */}
+          {/* Facebook Page — real per-workspace connection state. */}
           <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
             <p className="font-semibold text-slate-900 dark:text-slate-100">
               {t.facebookTitle}
             </p>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              {t.facebookNotConnected}
+              {(() => {
+                const fb = metaCardState("facebook", metaStatus);
+                if (fb.kind === "connected") {
+                  return fillConfirmation(
+                    fb.live ? t.facebookConnectedLive : t.facebookConnected,
+                    {
+                      name: fb.displayName ?? t.facebookTitle,
+                      id: fb.externalAccountId ?? "—",
+                    },
+                  );
+                }
+                if (fb.kind === "legacy") {
+                  return fillConfirmation(t.facebookLegacy, {
+                    name: fb.displayName ?? t.facebookTitle,
+                    id: fb.externalAccountId ?? "—",
+                  });
+                }
+                if (fb.kind === "unknown" && metaLoading) return t.loading;
+                return t.facebookNotConnected;
+              })()}
             </p>
           </div>
         </>
