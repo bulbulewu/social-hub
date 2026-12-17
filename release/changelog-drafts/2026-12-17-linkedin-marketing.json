@@ -1,0 +1,26 @@
+{
+  "version": "platform-linkedin-marketing-2026-12-17",
+  "date": "2026-12-17",
+  "type": "platform-change",
+  "severity": "required",
+  "platform": "linkedin",
+  "title_bn": "LinkedIn Marketing API recent changes পরিবর্তন হয়েছে",
+  "title_en": "LinkedIn Marketing API recent changes changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: Recent Marketing API Changes - LinkedIn | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support. Download Microsoft Edge More info about I (প্রভাবিত ফিচার: LinkedIn পোস্ট)",
+  "what_changed_en": "The official changelog page has new text: Recent Marketing API Changes - LinkedIn | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support. Download Microsoft Edge More info about I (Affected features: LinkedIn posting)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "linkedin"
+  ],
+  "source_url": "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/recent-changes",
+  "diff_excerpt": "Recent Marketing API Changes - LinkedIn | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support. Download Microsoft Edge More info about I",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}
