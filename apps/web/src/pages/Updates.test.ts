@@ -9,7 +9,7 @@ import changelogJson from "../../public/release/changelog.json";
 describe("downloadButtons (B4)", () => {
   it("returns one labelled button per platform asset for the latest release", () => {
     const latest = versionJson.releases[0];
-    expect(latest?.version).toBe("0.5.0");
+    expect(latest?.version).toBe("0.5.1");
     const buttons = downloadButtons(latest as never, bn);
     expect(buttons.map((b) => b.label)).toEqual([
       bn.updates.downloadWindows,
@@ -19,8 +19,8 @@ describe("downloadButtons (B4)", () => {
       bn.updates.downloadAndroid,
       bn.updates.downloadExtension,
     ]);
-    expect(buttons[0]?.href).toContain("Social.Hub_0.5.0_x64_en-US.msi");
-    expect(buttons[4]?.href).toContain("app-release.apk");
+    expect(buttons[0]?.href).toContain("Social.Hub_0.5.1_x64_en-US.msi");
+    expect(buttons[4]?.href).toBe("https://shop.bulbulhub.com/download/social-hub.apk");
   });
 
   it("returns no buttons for a release with no download map (0.2.0)", () => {

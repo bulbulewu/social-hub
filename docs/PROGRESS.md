@@ -3781,3 +3781,38 @@ after 0023/0024; all code fail-soft before it).
   web eye test; live first-comment test per platform (with his
   approval); Supabase invite-only + custom SMTP (seller tasks);
   platform reviews unchanged (Meta/TikTok/Google/Pinterest/Reddit).
+
+## v0.5.1 — Trial / activation gate (2026-12-18)
+
+- **Commercial model (user request):** shop APK download, 3-day free
+  trial, then a purchased activation key = lifetime access.
+  `app_id` on the shared licence server: `social-hub`.
+- **Scheduler Worker `POST /licence`** (`src/licence.ts`): proxies
+  only `start_trial` / `validate_key` to the licence server (it sends
+  no CORS headers), `app_id` forced to `social-hub`, body fields
+  whitelisted; verdict passed through. CORS now also allows the
+  Capacitor origin `https://localhost` (+ `capacitor://localhost`).
+- **Web gate** (`lib/entitlement.ts` pure state machine +
+  `components/LicenceGate.tsx`): after Supabase login in live mode,
+  non-owner users need an active trial or lifetime key. Owner
+  `bulbulworka1@gmail.com` always passes (never gated); demo mode
+  ungated. Entitlement + persistent device id in localStorage;
+  lifetime key re-validated on load with 7-day offline grace; trial
+  expiry enforced from stored `expires_utc`; trial countdown banner
+  inside the app; expired-trial gate keeps workspaces/data intact.
+  Gate screen (bn/en i18n): trial form (name + mobile/email),
+  activation form (username + key), buy button
+  (shop.bulbulhub.com/product/social), APK link
+  (shop.bulbulhub.com/download/social-hub.apk), sign-out.
+- **Signup UI already existed** (email signup + Google on Auth page);
+  Supabase server-side is still invite-only — seller must enable
+  signups in the Supabase dashboard (Authentication → Providers →
+  Email / "Allow new users to sign up") before trial users can
+  create accounts. Not verified live.
+- **Version 0.5.1** (Android versionCode 14), same 29-file bump
+  pattern; release/version+changelog entries (root + web-public,
+  latest → 0.5.1, Android download now the shop APK URL).
+- **Verification:** full suite **1,493 passed, 12 skipped, 0 failed,
+  exit 0** (new: 7 licence-proxy + 11 entitlement tests); typecheck
+  all packages exit 0; web production build passes. Owner bypass is
+  unit-tested; logging in as the owner was not done from here.

@@ -154,12 +154,14 @@ describe("evaluateUpdates", () => {
     expect(evaluateUpdates("0.1.0", {}).allReleases).toEqual([]);
   });
   it("real release/version.json: latest release carries its download map when up to date", () => {
-    const r = evaluateUpdates("0.5.0", realVersionJson);
+    const r = evaluateUpdates("0.5.1", realVersionJson);
     expect(r.updateAvailable).toBe(false);
     expect(r.releases).toEqual([]);
-    expect(r.allReleases.map((x) => x.version)).toEqual(["0.5.0", "0.4.0", "0.3.0", "0.2.9", "0.2.8", "0.2.7", "0.2.6", "0.2.5", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"]);
-    expect(r.allReleases[0]?.download?.windows).toContain("v0.5.0");
-    expect(r.allReleases[0]?.download?.android).toContain("app-release.apk");
+    expect(r.allReleases.map((x) => x.version)).toEqual(["0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.9", "0.2.8", "0.2.7", "0.2.6", "0.2.5", "0.2.4", "0.2.3", "0.2.2", "0.2.1", "0.2.0"]);
+    expect(r.allReleases[0]?.download?.windows).toContain("v0.5.1");
+    expect(r.allReleases[0]?.download?.android).toBe(
+      "https://shop.bulbulhub.com/download/social-hub.apk",
+    );
   });
   it("blocks below minSupported", () => {
     const r = evaluateUpdates("0.0.5", { ...payload, minSupported: "0.1.0" });

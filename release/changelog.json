@@ -1,6 +1,26 @@
 {
-  "latest": "0.5.0",
+  "latest": "0.5.1",
   "releases": [
+    {
+      "date": "2026-12-18",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.1/Social.Hub_0.5.1_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.1/Social.Hub_0.5.1_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.1/Social.Hub_0.5.1_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.1/Social.Hub_0.5.1_amd64.AppImage",
+        "android": "https://shop.bulbulhub.com/download/social-hub.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.1/social-hub-extension-v0.5.1.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.5.1 — ৩ দিনের ফ্রি ট্রায়াল ও আজীবন অ্যাক্টিভেশন",
+      "title_en": "Social Hub v0.5.1 — 3-day free trial & lifetime activation",
+      "type": "app",
+      "version": "0.5.1",
+      "what_changed_bn": "এখন Social Hub দোকান থেকে নেওয়া যাবে: প্রথমে ৩ দিনের ফ্রি ট্রায়াল (নাম + মোবাইল/ইমেইল দিলেই চালু, এক ডিভাইসে ও এক মোবাইল/ইমেইলে একবার), ট্রায়াল চলাকালীন বাকি দিনের হিসাব অ্যাপের উপরেই দেখাবে। ট্রায়াল শেষ হলে অ্যাক্টিভেশন কী বসাতে হবে — একবার কিনলেই আজীবন (lifetime) অ্যাক্সেস, আর কোনো মাসিক ফি নেই। ওয়ার্কস্পেস ও সব ডেটা আগের মতোই থাকবে। Android অ্যাপ দোকান থেকে ডাউনলোড করা যাবে: shop.bulbulhub.com/download/social-hub.apk",
+      "what_changed_en": "Social Hub is now sold through the shop: start with a 3-day free trial (name + mobile/email, once per device and per mobile/email), with the days left shown at the top of the app. When the trial ends, enter an activation key — one purchase gives lifetime access, no monthly fee. Workspaces and data stay untouched. The Android app downloads from the shop: shop.bulbulhub.com/download/social-hub.apk",
+      "what_to_do_bn": "ওয়েব অ্যাপ নিজে থেকে আপডেট হবে। Android ব্যবহারকারীরা দোকান থেকে নতুন APK ইনস্টল করুন (আগেরটার উপরেই বসবে)। লগইনের পর ট্রায়াল শুরু করুন অথবা অ্যাক্টিভেশন কী বসান।",
+      "what_to_do_en": "The web app updates itself. Android users: install the new APK from the shop over the old one. After login, start the trial or enter your activation key."
+    },
     {
       "date": "2026-12-18",
       "download": {
