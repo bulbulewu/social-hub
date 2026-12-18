@@ -1226,6 +1226,27 @@ describe("connectPlatformProvider", () => {
     expect(provider).toBeNull();
   });
 
+  it("linkedin: expired token without a refresh token marks needs_reconnect (Settings warning, not false Live)", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+    const provider = await connectPlatformProvider(
+      ENV,
+      "linkedin",
+      storedToken("linkedin", {
+        accessToken: "li-access-old",
+        refreshToken: null,
+        accountExternalId: "urn:li:person:abc123",
+        expiresAt: new Date(Date.now() - 60 * 1000).toISOString(),
+      }),
+    );
+    expect(provider).toBeNull();
+    const patch = requests.find(
+      (r) => r.method === "PATCH" && r.url.includes("/rest/v1/social_accounts"),
+    );
+    expect(patch).toBeDefined();
+    expect(JSON.parse(patch?.body ?? "{}").status).toBe("needs_reconnect");
+  });
+
   it("tumblr: refreshes an expired token with the refresh_token grant before connect", async () => {
     const { fetchImpl, requests } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);

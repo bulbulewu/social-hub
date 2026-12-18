@@ -121,6 +121,33 @@ export async function loadConnectedAccountList(
   return out;
 }
 
+/** Accounts whose stored token died (scheduler flipped status to
+ *  needs_reconnect after a permanent auth/refresh failure). Settings
+ *  shows a reconnect warning for these instead of a false Live badge;
+ *  they never count as connected. */
+export async function loadNeedsReconnectAccounts(
+  db: ConnectedAccountsDb,
+  workspaceId: string,
+): Promise<ConnectedAccountDetails> {
+  const { data } = await db
+    .from("social_accounts")
+    .select("id, provider, display_name, external_account_id")
+    .eq("workspace_id", workspaceId)
+    .eq("status", "needs_reconnect");
+  const details: ConnectedAccountDetails = {};
+  for (const row of data ?? []) {
+    if (row.provider && row.display_name) {
+      details[row.provider] = {
+        provider: row.provider,
+        displayName: row.display_name,
+        externalAccountId: row.external_account_id ?? null,
+        accountId: row.id ?? null,
+      };
+    }
+  }
+  return details;
+}
+
 const META_PROVIDERS = new Set(["facebook", "instagram"]);
 
 /**
@@ -202,20 +229,27 @@ export function useConnectedAccounts() {
   const { currentWorkspace } = useAuth();
   const [connectedDetails, setConnectedDetails] =
     useState<ConnectedAccountDetails>({});
+  const [needsReconnect, setNeedsReconnect] =
+    useState<ConnectedAccountDetails>({});
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const refresh = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase || !currentWorkspace) {
       setConnectedDetails({});
+      setNeedsReconnect({});
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const details = await loadConnectedAccounts(
-        supabase as unknown as ConnectedAccountsDb,
-        currentWorkspace.id,
-      );
+      const db = supabase as unknown as ConnectedAccountsDb;
+      const [details, reconnect] = await Promise.all([
+        loadConnectedAccounts(db, currentWorkspace.id),
+        loadNeedsReconnectAccounts(db, currentWorkspace.id).catch(
+          () => ({}) as ConnectedAccountDetails,
+        ),
+      ]);
       setConnectedDetails(details);
+      setNeedsReconnect(reconnect);
     } catch {
       // A failed load shows the empty state honestly instead of
       // spinning forever — but `loading` must clear either way.
@@ -225,6 +259,7 @@ export function useConnectedAccounts() {
   }, [currentWorkspace]);
   useEffect(() => {
     setConnectedDetails({});
+    setNeedsReconnect({});
     void refresh();
   }, [refresh]);
   const markConnected = useCallback(
@@ -253,6 +288,7 @@ export function useConnectedAccounts() {
   return {
     connectedNames,
     connectedDetails,
+    needsReconnect,
     markConnected,
     markDisconnected,
     refresh,

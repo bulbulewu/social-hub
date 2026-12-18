@@ -1297,6 +1297,8 @@ export const en: Strings = {
     liveMode: "Live mode",
     connect: "Connect account",
     reconnect: "Reconnect",
+    reconnectNeeded: "⚠️ This account's token expired or was revoked — posts are not going out. Reconnect with the button below.",
+    redditUnavailable: "Reddit unavailable — no new API apps",
     youtubeConnected: "YouTube connected",
     youtubeAnalyticsHint:
       "Reconnecting also grants the Analytics permission, so watch hours show in the Growth section.",

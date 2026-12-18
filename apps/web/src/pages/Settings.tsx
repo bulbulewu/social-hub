@@ -238,6 +238,7 @@ export function SettingsPage() {
   const {
     connectedNames,
     connectedDetails,
+    needsReconnect,
     markConnected,
     markDisconnected,
     refresh: refreshConnected,
@@ -1479,6 +1480,11 @@ export function SettingsPage() {
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   {strings.providers.gateNote}: {access.gateNote}
                 </p>
+                {needsReconnect[id] && !connectedDetails[id] && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+                    {strings.providers.reconnectNeeded} ({needsReconnect[id].displayName})
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   {strings.providers.scopes}: {access.scopes.join(", ")}
                 </p>

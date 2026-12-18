@@ -27,7 +27,7 @@
 //   and the UI must not promise LinkedIn analytics (see API_NOTES).
 // Demo mode: fixtures answer every call; labelled "ডেমো মোড" in UI.
 
-import { BaseProvider, type BaseProviderOptions } from "./base";
+import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
 import type { PostInput, ProviderMetrics, PublishResult } from "./types";
 
 const API_BASE = "https://api.linkedin.com";
@@ -126,6 +126,56 @@ export class LinkedInProvider extends BaseProvider {
     });
     if (!put.ok) throw new Error(`LinkedIn image upload failed (HTTP ${put.status})`);
     return imageUrn;
+  }
+
+  protected override async doRefreshToken(): Promise<string> {
+    // LinkedIn issues refresh tokens only to approved partners. With
+    // one, use the refresh_token grant; without one, FAIL honestly —
+    // the base-class default would fake a +60-day expiry and the
+    // account would look live while every publish 401s. The scheduler
+    // turns this failure into status=needs_reconnect in Settings.
+    const { refreshToken, clientId, clientSecret } = this.credentials;
+    if (!refreshToken || !clientId || !clientSecret) {
+      throw new HttpFailure(
+        401,
+        "linkedin: access token expired and no refresh token was granted — reconnect needed",
+      );
+    }
+    const form = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      client_id: clientId,
+      client_secret: clientSecret,
+    });
+    const res = await this.http("https://www.linkedin.com/oauth/v2/accessToken", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = text ? (JSON.parse(text) as unknown) : {};
+    } catch {
+      body = { message: text };
+    }
+    if (!res.ok) {
+      throw new HttpFailure(res.status, `linkedin: token refresh failed — HTTP ${res.status}`);
+    }
+    const token = body as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+    if (!token.access_token) {
+      throw new Error("linkedin: token refresh returned no access token");
+    }
+    this.credentials = {
+      ...this.credentials,
+      accessToken: token.access_token,
+      ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
+    };
+    return new Date(Date.now() + (token.expires_in ?? 5184000) * 1000).toISOString();
   }
 
   protected async doGetMetrics(externalId: string): Promise<ProviderMetrics> {

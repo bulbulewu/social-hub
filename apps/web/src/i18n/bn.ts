@@ -1295,6 +1295,8 @@ export const bn = {
     liveMode: "লাইভ মোড",
     connect: "অ্যাকাউন্ট যুক্ত করুন",
     reconnect: "আবার যুক্ত করুন",
+    reconnectNeeded: "⚠️ এই অ্যাকাউন্টের টোকেনের মেয়াদ শেষ/বাতিল হয়েছে — পোস্ট যাচ্ছে না। নিচের বোতামে আবার যুক্ত করুন।",
+    redditUnavailable: "Reddit বন্ধ — নতুন API অ্যাপ নেওয়া হয় না",
     youtubeConnected: "YouTube যুক্ত আছে",
     youtubeAnalyticsHint:
       "আবার কানেক্ট করলে Analytics অনুমতিও মিলবে — Growth সেকশনে ওয়াচ আওয়ার দেখা যাবে।",

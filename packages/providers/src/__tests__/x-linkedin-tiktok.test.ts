@@ -233,6 +233,38 @@ describe("LinkedInProvider", () => {
     expect(body.content?.media?.id).toBe("urn:li:image:img_9");
   });
 
+  it("refresh without a refresh token fails honestly (never fakes a new expiry)", async () => {
+    const { provider } = live();
+    const res = await provider.refreshToken();
+    expect(res.ok).toBe(false);
+    expect(res.error?.permanent).toBe(true);
+    expect(provider.needsReconnect).toBe(true);
+  });
+
+  it("refresh with a granted refresh token uses the refresh_token grant", async () => {
+    const { client, requests } = createRecordingClient((req) => {
+      if (req.url.includes("/oauth/v2/accessToken")) {
+        return cannedResponse(200, { access_token: "li-token-2", expires_in: 5184000 });
+      }
+      return cannedResponse(404, { error: { message: "not mocked" } });
+    });
+    const provider = new LinkedInProvider({
+      http: client,
+      credentials: {
+        accessToken: "li-token",
+        refreshToken: "li-refresh",
+        clientId: "li-client-id",
+        clientSecret: "li-secret",
+      },
+      sleep: async () => {},
+    });
+    const res = await provider.refreshToken();
+    expect(res.ok).toBe(true);
+    const form = new URLSearchParams((requests[0]?.body as string) ?? "");
+    expect(form.get("grant_type")).toBe("refresh_token");
+    expect(provider.currentCredentials.accessToken).toBe("li-token-2");
+  });
+
   it("demo mode posts from fixtures with no credentials", async () => {
     const provider = new LinkedInProvider({ sleep: async () => {} });
     expect(provider.demoMode).toBe(true);

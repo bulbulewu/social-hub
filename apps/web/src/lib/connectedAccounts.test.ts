@@ -8,6 +8,7 @@ import {
   countVerifiedConnected,
   loadConnectedAccountNames,
   loadConnectedAccounts,
+  loadNeedsReconnectAccounts,
   verifiedConnectedAccounts,
   type ConnectedAccountsDb,
 } from "./connectedAccounts";
@@ -185,5 +186,17 @@ describe("E: verified connected count (Dashboard)", () => {
     expect(loaded.facebook?.displayName).toBe("Voice of Deen Dastaan");
     expect(db.calls).toContain("eq:workspace_id=ws_voice");
     expect(db.calls).toContain("select:id, provider, display_name, external_account_id");
+  });
+});
+
+describe("loadNeedsReconnectAccounts", () => {
+  it("queries only needs_reconnect rows for the workspace", async () => {
+    const db = fakeDb([
+      { provider: "linkedin", display_name: "Alice LinkedIn" },
+    ] as Row[]);
+    const out = await loadNeedsReconnectAccounts(db, "ws_1");
+    expect(out["linkedin"]?.displayName).toBe("Alice LinkedIn");
+    expect(db.calls).toContain("eq:workspace_id=ws_1");
+    expect(db.calls).toContain("eq:status=needs_reconnect");
   });
 });

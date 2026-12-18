@@ -2035,6 +2035,31 @@ async function persistRefreshedTokens(
   }
 }
 
+/** Flip social_accounts.status to needs_reconnect so Settings shows
+ *  "reconnect needed" instead of a false Live badge. Best-effort:
+ *  a storage failure is logged, never fatal. Reconnecting through
+ *  Settings sets status back to active (storeConnection). */
+async function markNeedsReconnect(
+  env: PlatformOAuthEnv,
+  accountId: string,
+  fetchImpl: FetchFn,
+): Promise<void> {
+  try {
+    const supabaseUrl = env.SUPABASE_URL?.replace(/\/+$/, "");
+    const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceKey) return;
+    await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${encodeURIComponent(accountId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "needs_reconnect" }),
+    });
+  } catch (err) {
+    console.error(
+      `platform tokens: could not mark ${accountId} needs_reconnect:`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+
 /** Build a live, connected provider from a stored token. Returns null
  *  when the token cannot be refreshed or the account cannot be
  *  verified — the target then stays pending (never failed for our own
@@ -2069,6 +2094,13 @@ export async function connectPlatformProvider(
       console.error(
         `${label}: refresh failed — reconnect needed (targets stay pending)`,
       );
+      // Surface it in Settings instead of silently staying "Live":
+      // a permanent auth failure flips the account to
+      // needs_reconnect (schema status since migration 0001, never
+      // set until now). Transient/network errors do not flip it.
+      if (refreshed.error?.permanent) {
+        await markNeedsReconnect(env, token.accountId, fetchImpl);
+      }
       return null;
     }
     await persistRefreshedTokens(env, platform, token, provider, fetchImpl);
@@ -2078,6 +2110,9 @@ export async function connectPlatformProvider(
     console.error(
       `${label}: connect failed — ${connected.error?.message ?? "unknown"} (targets stay pending)`,
     );
+    if (connected.error?.permanent && connected.error.kind === "auth") {
+      await markNeedsReconnect(env, token.accountId, fetchImpl);
+    }
     return null;
   }
   return provider;
