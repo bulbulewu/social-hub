@@ -1340,9 +1340,9 @@ export const bn = {
         "Client ID Vercel-এ (VITE_X_CLIENT_ID) আর Client Secret Worker secret-এ (X_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন — ফ্রি/Basic অ্যাকাউন্টে পোস্ট ২৮০ অক্ষর।",
       ],
       linkedin: [
-        "LinkedIn Developer Portal-এ অ্যাপ বানান।",
-        "'Share on LinkedIn' প্রোডাক্ট যোগ করে w_member_social নিন।",
-        "Client ID/Secret Worker secret-এ বসান।",
+        "LinkedIn Developer Portal (developer.linkedin.com)-এ নিজের অ্যাপ বানান — একটি LinkedIn Page-এর সঙ্গে যুক্ত করতে হবে।",
+        "'Share on LinkedIn' + 'Sign In with LinkedIn using OpenID Connect' প্রোডাক্ট যোগ করুন (openid, profile, w_member_social স্কোপ), আর Redirect URL বসান: https://social-hub-murex-psi.vercel.app/auth/linkedin/callback",
+        "Client ID Vercel-এ (VITE_LINKEDIN_CLIENT_ID) ও Client Secret Worker secret-এ (LINKEDIN_CLIENT_SECRET) বসান, তারপর নিচের বোতামে যুক্ত করুন — পোস্ট যাবে আপনার নিজের প্রোফাইলে; টোকেনের মেয়াদ ~৬০ দিন, শেষ হলে আবার যুক্ত করতে হবে।",
       ],
       tiktok: [
         "developers.tiktok.com-এ নিজের অ্যাপ বানান — Login Kit + Content Posting API চান।",

@@ -35,6 +35,8 @@ const ENV: PlatformOAuthEnv = {
   X_CLIENT_SECRET: "x-secret",
   TIKTOK_CLIENT_KEY: "tt-id",
   TIKTOK_CLIENT_SECRET: "tt-secret",
+  LINKEDIN_CLIENT_ID: "li-id",
+  LINKEDIN_CLIENT_SECRET: "li-secret",
 };
 
 interface RecordedRequest {
@@ -232,6 +234,15 @@ function stubFetch(options: StubOptions = {}) {
     }
     if (input.includes("mybusinessbusinessinformation.googleapis.com/v1/accounts/111/locations")) {
       return jsonResponse(200, { locations: [{ name: "accounts/111/locations/222" }] });
+    }
+    // --- LinkedIn ---
+    if (input.includes("linkedin.com/oauth/v2/accessToken")) {
+      // LinkedIn issues refresh tokens only to approved partners —
+      // the stub never returns one, and connect must still succeed.
+      return jsonResponse(200, { access_token: "li-access", expires_in: 5184000 });
+    }
+    if (input.includes("api.linkedin.com/v2/userinfo")) {
+      return jsonResponse(200, { sub: "abc123", name: "Alice LinkedIn" });
     }
     // --- Threads ---
     if (input.includes("graph.threads.com/access_token?grant_type=th_exchange_token")) {
@@ -522,6 +533,33 @@ describe("handlePlatformOAuthCallback", () => {
     // not a token leak — and nothing was exchanged.
     expect(JSON.stringify(res.body)).not.toContain("blog-refresh");
     expect(requests.some((r) => r.url.includes("oauth2.googleapis.com/token"))).toBe(false);
+  });
+
+  it("linkedin: exchanges the code, verifies the member and stores the author URN (no refresh token needed)", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const res = await handlePlatformOAuthCallback(ENV, "linkedin", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(200);
+    expect(res.body.accountName).toBe("Alice LinkedIn");
+    expect(JSON.stringify(res.body)).not.toContain("li-access");
+    const stored = JSON.parse(tokenPost(requests)?.body ?? "{}") as Record<string, unknown>;
+    expect(stored.provider).toBe("linkedin");
+    expect(stored.account_id).toBe("urn:li:person:abc123");
+    expect(stored.refresh_token).toBeNull();
+    const exchange = requests.find((r) => r.url.includes("linkedin.com/oauth/v2/accessToken"));
+    const form = new URLSearchParams(exchange?.body ?? "");
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("client_id")).toBe("li-id");
+    expect(form.get("redirect_uri")).toBe(
+      "https://social-hub-murex-psi.vercel.app/auth/linkedin/callback",
+    );
+  });
+
+  it("linkedin: refuses when the client secret is missing", async () => {
+    const { fetchImpl, requests } = stubFetch();
+    const noSecrets: PlatformOAuthEnv = { ...ENV, LINKEDIN_CLIENT_SECRET: undefined };
+    const res = await handlePlatformOAuthCallback(noSecrets, "linkedin", CALLBACK_INPUT, fetchImpl);
+    expect(res.status).toBe(500);
+    expect(requests.some((r) => r.url.includes("linkedin.com/oauth"))).toBe(false);
   });
 
   it("threads: exchanges the code, trades up to the long-lived token and stores only that", async () => {
@@ -1296,7 +1334,7 @@ describe("connectPlatformProvider", () => {
   });
 
   it("covers every platform in CONNECT_PLATFORMS (no reddit)", async () => {
-    expect(CONNECT_PLATFORMS).toHaveLength(13);
+    expect(CONNECT_PLATFORMS).toHaveLength(14);
     expect(CONNECT_PLATFORMS).not.toContain("reddit");
     const { fetchImpl } = stubFetch();
     vi.stubGlobal("fetch", fetchImpl);
@@ -1345,6 +1383,15 @@ describe("connectPlatformProvider", () => {
           accessToken: "tt-access",
           refreshToken: "tt-refresh",
           expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        }),
+      },
+      {
+        platform: "linkedin",
+        token: storedToken("linkedin", {
+          accessToken: "li-access",
+          refreshToken: null,
+          accountExternalId: "urn:li:person:abc123",
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
         }),
       },
       {

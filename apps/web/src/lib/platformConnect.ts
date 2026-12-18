@@ -1,11 +1,11 @@
 // Web-side connect helpers for the 11 Phase 10 platforms + X +
-// TikTok + Blogger (Telegram, Bluesky, Tumblr, Pinterest, Mastodon,
-// VK, Vimeo, Google Business, Threads, WooCommerce, X, TikTok,
-// Blogger). Mirrors lib/youtubeConnect.ts.
+// TikTok + Blogger + LinkedIn (Telegram, Bluesky, Tumblr, Pinterest,
+// Mastodon, VK, Vimeo, Google Business, Threads, WooCommerce, X,
+// TikTok, Blogger, LinkedIn). Mirrors lib/youtubeConnect.ts.
 //
 // Two connect shapes exist, exactly like the adapters:
 // - OAuth platforms (tumblr, pinterest, vk, vimeo, google_business,
-//   threads, x, tiktok, blogger): the client ID is PUBLIC — it appears
+//   threads, x, tiktok, blogger, linkedin): the client ID is PUBLIC — it appears
 //   in the authorize URL — so it ships as a VITE_ env var. The client
 //   SECRET never leaves the scheduler Worker; the authorization
 //   code is exchanged there and the token is stored server-side only.
@@ -30,6 +30,7 @@
 import {
   BloggerSocialProvider,
   GoogleBusinessProvider,
+  LinkedInProvider,
   PinterestProvider,
   ThreadsProvider,
   TikTokProvider,
@@ -57,6 +58,7 @@ export const OAUTH_PLATFORMS = [
   "x",
   "tiktok",
   "blogger",
+  "linkedin",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -87,6 +89,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "x",
   "tiktok",
   "blogger",
+  "linkedin",
 ];
 
 /** Public client-id env var per OAuth platform (VITE_ = public, safe
@@ -104,6 +107,7 @@ export const OAUTH_CLIENT_ID_ENV: Record<OAuthPlatformId, string> = {
   x: "VITE_X_CLIENT_ID",
   tiktok: "VITE_TIKTOK_CLIENT_KEY",
   blogger: "VITE_YOUTUBE_CLIENT_ID",
+  linkedin: "VITE_LINKEDIN_CLIENT_ID",
 };
 
 /** Redirect URI the platform sends the user back to after consent. */
@@ -155,6 +159,8 @@ function oauthProviderFor(
       return new XProvider({ credentials: { clientId }, demoMode: false });
     case "tiktok":
       return new TikTokProvider({ credentials: { clientId }, demoMode: false });
+    case "linkedin":
+      return new LinkedInProvider({ credentials: { clientId }, demoMode: false });
     case "blogger":
       // Blogger reuses the shared Google OAuth client — the client id
       // here is the YouTube client id (VITE_YOUTUBE_CLIENT_ID).

@@ -1342,9 +1342,9 @@ export const en: Strings = {
         "Put the Client ID in Vercel (VITE_X_CLIENT_ID) and the Client Secret in a Worker secret (X_CLIENT_SECRET), then connect with the button below — posts are 280 characters on free/Basic accounts.",
       ],
       linkedin: [
-        "Create an app in the LinkedIn Developer Portal.",
-        "Add the 'Share on LinkedIn' product to get w_member_social.",
-        "Put the Client ID/Secret in a Worker secret.",
+        "Create your own app in the LinkedIn Developer Portal (developer.linkedin.com) — it must be linked to a LinkedIn Page.",
+        "Add the 'Share on LinkedIn' + 'Sign In with LinkedIn using OpenID Connect' products (openid, profile, w_member_social scopes) and set the Redirect URL: https://social-hub-murex-psi.vercel.app/auth/linkedin/callback",
+        "Put the Client ID in Vercel (VITE_LINKEDIN_CLIENT_ID) and the Client Secret in a Worker secret (LINKEDIN_CLIENT_SECRET), then connect below — posts go to your own profile; the token lasts ~60 days, then reconnect.",
       ],
       tiktok: [
         "Create your own app at developers.tiktok.com — request Login Kit + the Content Posting API.",

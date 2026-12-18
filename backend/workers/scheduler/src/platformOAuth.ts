@@ -8,7 +8,7 @@
 // built for it.
 //
 // Flow (OAuth platforms — tumblr, pinterest, vk, vimeo,
-// google_business, threads, x, tiktok, blogger):
+// google_business, threads, x, tiktok, blogger, linkedin):
 //  1. The web app opens the platform's authorize URL (provider
 //     beginOAuth) with redirect_uri =
 //     https://social-hub-murex-psi.vercel.app/auth/<platform>/callback
@@ -104,6 +104,14 @@
 //             scheduler ALWAYS refreshes before connect, see below)
 //   Mastodon  profile GET https://{instance}/api/v1/accounts/verify_credentials
 //             (docs.joinmastodon.org; tokens never expire, no refresh)
+//   LinkedIn  token POST https://www.linkedin.com/oauth/v2/accessToken
+//             (form: grant_type, code, redirect_uri, client_id,
+//             client_secret — LinkedIn OAuth 2.0 docs; access tokens
+//             last ~60 days and a refresh token is issued only to
+//             approved partners, so it is stored when present but
+//             never required — reconnect after expiry)
+//             profile GET https://api.linkedin.com/v2/userinfo
+//             (OpenID Connect; sub -> author urn:li:person:{sub})
 //   WooCommerce check GET {store}/wp-json/wc/v3/system_status
 //             (Basic base64(consumer_key:consumer_secret))
 //             (developer.woocommerce.com/docs/apis/rest-api)
@@ -118,6 +126,7 @@ import {
   BlueskyProvider,
   BloggerSocialProvider,
   GoogleBusinessProvider,
+  LinkedInProvider,
   MastodonProvider,
   PinterestProvider,
   TelegramProvider,
@@ -153,6 +162,7 @@ export const OAUTH_PLATFORMS = [
   "x",
   "tiktok",
   "blogger",
+  "linkedin",
 ] as const;
 export type OAuthPlatformId = (typeof OAUTH_PLATFORMS)[number];
 
@@ -183,6 +193,7 @@ export const CONNECT_PLATFORMS: PlatformId[] = [
   "x",
   "tiktok",
   "blogger",
+  "linkedin",
 ];
 export type ConnectPlatformId = (typeof CONNECT_PLATFORMS)[number];
 
@@ -219,6 +230,8 @@ export interface PlatformOAuthEnv {
   X_CLIENT_SECRET?: string;
   TIKTOK_CLIENT_KEY?: string;
   TIKTOK_CLIENT_SECRET?: string;
+  LINKEDIN_CLIENT_ID?: string;
+  LINKEDIN_CLIENT_SECRET?: string;
 }
 
 /** One stored connection, as loadPlatformTokens reads it back. */
@@ -538,6 +551,16 @@ function requireOAuthSecrets(
       if (!clientId) throw missing("TIKTOK_CLIENT_KEY");
       if (!env.TIKTOK_CLIENT_SECRET) throw missing("TIKTOK_CLIENT_SECRET");
       return { clientId, clientSecret: env.TIKTOK_CLIENT_SECRET };
+    }
+    case "linkedin": {
+      // The LinkedIn client id is public (VITE_LINKEDIN_CLIENT_ID in
+      // the web app), so a `clientId` from the callback body is
+      // accepted when the Worker secret is not set; the secret itself
+      // is Worker-only.
+      const clientId = env.LINKEDIN_CLIENT_ID ?? bodyClientId;
+      if (!clientId) throw missing("LINKEDIN_CLIENT_ID");
+      if (!env.LINKEDIN_CLIENT_SECRET) throw missing("LINKEDIN_CLIENT_SECRET");
+      return { clientId, clientSecret: env.LINKEDIN_CLIENT_SECRET };
     }
     case "blogger":
       // Blogger reuses the shared Google OAuth client (the same one
@@ -1078,7 +1101,63 @@ async function exchangeOAuthCode(
       return exchangeTikTok(clientId, clientSecret, code, redirectUri, codeVerifier, fetchImpl);
     case "blogger":
       return exchangeBlogger(clientId, clientSecret, code, redirectUri, fetchImpl);
+    case "linkedin":
+      return exchangeLinkedIn(clientId, clientSecret, code, redirectUri, fetchImpl);
   }
+}
+
+const LINKEDIN_TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken";
+const LINKEDIN_USERINFO_URL = "https://api.linkedin.com/v2/userinfo";
+
+async function exchangeLinkedIn(
+  clientId: string,
+  clientSecret: string,
+  code: string,
+  redirectUri: string,
+  fetchImpl: FetchFn,
+): Promise<StoredConnection> {
+  const form = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: clientId,
+    client_secret: clientSecret,
+  });
+  const res = await fetchImpl(LINKEDIN_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+  const tokens = await readTokenResponse(res, "linkedin", "the authorization code was refused");
+  if (!tokens.access_token) {
+    throw new CallbackError(502, "linkedin: the token exchange returned no access token");
+  }
+  // No refresh-token requirement: LinkedIn issues refresh tokens only
+  // to approved partners. The ~60-day access token is stored with its
+  // expiry; after that the account shows reconnect-needed instead of
+  // failing posts. A refresh token IS stored when one is granted.
+  const meRes = await fetchImpl(LINKEDIN_USERINFO_URL, {
+    headers: { Authorization: `Bearer ${tokens.access_token}` },
+  });
+  if (!meRes.ok) {
+    throw new CallbackError(
+      502,
+      `could not verify the LinkedIn account (LinkedIn API returned ${meRes.status})`,
+      "account_verify_failed",
+    );
+  }
+  const me = (await meRes.json()) as { sub?: string; name?: string };
+  if (!me.sub) {
+    throw new CallbackError(502, "could not verify the LinkedIn account (GET /v2/userinfo)", "account_verify_failed");
+  }
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token ?? null,
+    expiresAt: expiresAtFrom(tokens.expires_in),
+    accountExternalId: `urn:li:person:${me.sub}`,
+    accountName: me.name ?? me.sub,
+    extra: {},
+  };
 }
 
 const TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
@@ -1874,6 +1953,18 @@ function buildProvider(
           refreshToken: token.refreshToken ?? undefined,
           clientId: env.TIKTOK_CLIENT_KEY,
           clientSecret: env.TIKTOK_CLIENT_SECRET,
+          expiresAt: token.expiresAt ?? undefined,
+        },
+      });
+    case "linkedin":
+      return new LinkedInProvider({
+        ...live,
+        credentials: {
+          accessToken: token.accessToken ?? undefined,
+          refreshToken: token.refreshToken ?? undefined,
+          clientId: env.LINKEDIN_CLIENT_ID,
+          clientSecret: env.LINKEDIN_CLIENT_SECRET,
+          accountId: token.accountExternalId ?? undefined,
           expiresAt: token.expiresAt ?? undefined,
         },
       });

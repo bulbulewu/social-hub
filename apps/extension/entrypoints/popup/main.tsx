@@ -9,7 +9,8 @@ import { deleteDraft, loadDrafts, loadSettings, saveDraft, type SharedDraft } fr
 import { appMode } from "../../src/lib/auth";
 import "../../src/styles.css";
 
-// Phase 11: all 17 platforms. The original 6 keep their exact
+// All 18 platforms (Blogger added in the 2026-12-18 audit — it was
+// missing, so popup drafts could never target a connected blog). The original 6 keep their exact
 // behaviour (toggle into the draft's platform list). Reddit is shown
 // but DISABLED — Reddit closed new public Data API requests on
 // 2026-10-31, so the Reddit adapter stays demo-only and a popup
@@ -33,6 +34,7 @@ const PLATFORMS = [
   "mastodon",
   "vimeo",
   "woocommerce",
+  "blogger",
 ] as const;
 
 /** Shown, but never selectable. */

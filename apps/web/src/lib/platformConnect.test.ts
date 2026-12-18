@@ -34,6 +34,7 @@ const FAKE_ENV: Record<string, string> = {
   VITE_TIKTOK_CLIENT_KEY: "tiktok-test-id",
   // Blogger reuses the shared Google OAuth client (the YouTube one).
   VITE_YOUTUBE_CLIENT_ID: "youtube-test-id",
+  VITE_LINKEDIN_CLIENT_ID: "linkedin-test-id",
 };
 
 const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
@@ -46,6 +47,7 @@ const AUTHORIZE_HOSTS: Record<OAuthPlatformId, string> = {
   x: "https://x.com/i/oauth2/authorize",
   tiktok: "https://www.tiktok.com/v2/auth/authorize/",
   blogger: "https://accounts.google.com/o/oauth2/v2/auth",
+  linkedin: "https://www.linkedin.com/oauth/v2/authorization",
 };
 
 /** sessionStorage is absent in the node test env — stub a Map-backed one. */

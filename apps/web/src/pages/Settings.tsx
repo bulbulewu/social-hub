@@ -1604,7 +1604,9 @@ export function SettingsPage() {
                     title={strings.providers.connectDisabled}
                     className="mt-2 cursor-not-allowed rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                   >
-                    {strings.providers.connect} — {strings.providers.needsKey}
+                    {id === "reddit"
+                      ? strings.providers.redditUnavailable
+                      : `${strings.providers.connect} — ${strings.providers.needsKey}`}
                   </button>
                 )}
                 {id !== "facebook" && id !== "instagram" && connectedDetails[id] && (
