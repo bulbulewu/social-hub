@@ -3695,3 +3695,89 @@ User target: Social Hub 100% workable, commercial grade. Audit of origin/main (4
 - `aef392e` LinkedIn: adapter existed but no connect flow (disabled "needs key" button, scheduler never registered it). Now full OAuth wiring like other platforms (VITE_LINKEDIN_CLIENT_ID + Worker LINKEDIN_CLIENT_SECRET, redirect /auth/linkedin/callback, author urn:li:person:{sub}); refresh token stored when granted, never required (LinkedIn grants it only to approved partners). Reddit disabled button now honestly says unavailable. Extension popup gains Blogger.
 - `619b5d2` needs_reconnect: permanent auth/refresh failure flips social_accounts.status (allowed since 0001, never set) and Settings shows a bn/en reconnect warning instead of a false Live badge; LinkedIn refresh fails honestly instead of base-class fake +60d expiry.
 Full suite **1,431 passed, 12 skipped, 0 failed, exit 0**; typecheck 17/17; web build passes. NOT fixed (documented): metrics worker registers no live providers in prod (nightly metrics/listening beyond YouTube/Bluesky mentions unwired — needs shared token loader); inbox worker META_APP_SECRET presence unverified (code returns 500 without it); deployed workers may lag code (api 0.2.2 proven) — redeploy all workers + set LINKEDIN_* secrets + VITE_LINKEDIN_CLIENT_ID to activate LinkedIn; buyer onboarding still depends on Supabase invite-only toggle + custom SMTP (seller tasks); platform-review blocks unchanged (Meta/TikTok/Google/Pinterest/Reddit).
+
+## 2026-12-18 — Phase C competitor-gap features + Release v0.5.0 (versionCode 13)
+
+User target: 100% workable, commercial grade (Phase B gap report
+`~/workspace/social-hub-competitor-gaps-2026-12-18.md`). Five features,
+one commit each on `phase-c/v0.5.0`, merged to main, bump `a552a04`,
+tag `v0.5.0`. Migration `0025_phase_c.sql` added (NOT applied — apply
+after 0023/0024; all code fail-soft before it).
+
+- **1 Composer power pack (`9e6ea04`):** first-comment scheduling —
+  `postFirstComment` on Facebook (`/{post}/comments`,
+  pages_manage_engagement), Instagram (`/{media}/comments`,
+  instagram_manage_comments), YouTube (`commentThreads.insert`,
+  youtube.force-ssl scope added to OAuth), LinkedIn
+  (`/rest/socialActions/{urn}/comments`); other platforms honestly
+  "unsupported" in UI + recorded as such. Scheduler posts it right
+  after publish with an exactly-once claim
+  (`post_targets.first_comment_*`), failure never fails the publish,
+  retry pass for pending/stale claims. Hashtag groups + saved
+  captions/signatures (`hashtag_groups`/`saved_captions` tables,
+  labelled browser fallback pre-migration), one-click insert.
+- **2 UTM + campaign (`9996866`):** core `buildUtmUrl`
+  (source/medium/campaign slugified incl. Bangla, replaces old utm_*,
+  rejects non-http), Composer UTM fieldset with preview/insert,
+  `posts.campaign` tag + post-list filter/chip.
+- **3 Health + onboarding (`23850c9`):** Settings connection health
+  center (every connection: status, token expiry, last verified —
+  non-secret metadata columns stamped by Worker on connect/publish;
+  status-only honest fallback, demo labelled), Dashboard
+  getting-started checklist (connect platform / free Gemini key /
+  first post, progress, per-workspace dismiss).
+- **4 Reliability (`0ec2595`):** failed-post alert center on
+  Dashboard+Composer (failed targets + failed first comments),
+  Bangla/English reason + next step from core `explainPlatformError`
+  (original error kept), one-click Retry through the normal
+  approval rule; first-comment retry resets to pending.
+- **5 Backup + autosave (`41fcd56`):** Settings workspace
+  export/import JSON (posts/groups/captions/settings, whitelist
+  fields only — tokens/keys never included, secret-like keys refused
+  on import, restored posts are drafts only); composer per-workspace
+  autosave draft recovery with restore notice + discard.
+- **Deferred honestly (not faked):** real bio hosting + click
+  analytics, client approval link v2, AI repurposing.
+- **Verification:** full suite **1,475 passed, 12 skipped, 0 failed,
+  exit 0**; typecheck 17/17; web production build passes; CI on main
+  green. No live publishing/test posts; provider/scheduler tests are
+  mocked-HTTP only — first comment is NOT yet live-verified on any
+  platform (needs token comment permission; YouTube reconnect once
+  for the new scope).
+- **Workers redeployed** 2026-12-18 from the phase-c worktree via
+  `deploy_workers.py` (scheduler/rss/inbox/metrics/api, all uploaded
+  + verified, crons set). **API worker now reports version 0.5.0**
+  live (was stale 0.2.2). Web live at social-hub.bulbulhub.com,
+  `/release/version.json` latest 0.5.0.
+- **⚠️ Inbox `META_APP_SECRET` MISSING** (verified by Cloudflare API
+  secret-name listing, presence only): scheduler has it, inbox does
+  not, and it is not in `.env`, so it could not be copied (secret
+  values are write-only). Inbox webhook signature verification will
+  fail until the Meta app secret is re-collected and set on
+  `social-hub-inbox`. Also still absent on scheduler:
+  LINKEDIN/PINTEREST/VK/VIMEO/GOOGLE_BUSINESS/THREADS client secrets
+  (LinkedIn connect stays inactive until LINKEDIN_CLIENT_SECRET +
+  VITE_LINKEDIN_CLIENT_ID are set).
+- **GitHub Release:** https://github.com/bulbulewu/social-hub/releases/tag/v0.5.0
+  — 14 assets (signed `app-release.apk`, desktop msi/exe/dmg/deb/
+  AppImage/app.tar.gz + signatures + `latest.json`,
+  `social-hub-extension-v0.5.0.zip` built locally and uploaded).
+  Bangla+English notes with the migration setup warning. APK
+  verified: `com.socialhub.app`, versionName 0.5.0 (versionCode 13),
+  8,780,475 bytes, MD5 `a26febb11fae5073694869a3691a5a29`.
+- **Drive** (folder "Viral SM Dashboard automation"
+  15XLuI0eh4y17DqFJnbrNDDrl0OpoarEQ): `social-hub-v0.5.0-release.apk`
+  https://drive.google.com/file/d/18ejpC9U06Thh0gR-z1zt_aJushbMn9Jx/view?usp=drivesdk
+  and source `social-hub-v0.5.0.zip` (git archive of the tag, no
+  `.env`/node_modules, 2,138,966 bytes, MD5
+  `4d3c0408dce13060d7a5275694a3ecd4`)
+  https://drive.google.com/file/d/1ZWD3Yl_AmgFK5L8ShU-D7bt_TwWA6Wb4/view?usp=drivesdk
+  — both verified by folder listing, MD5s match local files.
+- **Buyer guide** `~/workspace/social-hub-buyer-guide-draft.md`
+  updated to v0.5.0 (download links, new-feature steps, seller tasks:
+  inbox META_APP_SECRET, migration 0025).
+- **Still owed:** apply migrations 0023 → 0024 → 0025; set inbox
+  META_APP_SECRET; LinkedIn secrets; user phone APK v0.5.0 install +
+  web eye test; live first-comment test per platform (with his
+  approval); Supabase invite-only + custom SMTP (seller tasks);
+  platform reviews unchanged (Meta/TikTok/Google/Pinterest/Reddit).
