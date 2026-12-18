@@ -349,3 +349,6 @@ export type {
   PlatformAnalyticsSummary,
   StoredPostMetric,
 } from "./postAnalytics";
+// Phase C (v0.5.0): UTM link builder + campaign tags.
+export { buildUtmUrl, campaignTags, slugifyUtmValue } from "./utm";
+export type { UtmParams } from "./utm";

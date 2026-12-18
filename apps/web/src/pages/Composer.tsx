@@ -25,6 +25,8 @@ import { AiStudioSection } from "../components/AiStudio";
 import { BanglaCaptionHelper } from "../components/BanglaCaptionHelper";
 import { ComposerLibrarySection } from "../components/ComposerLibrary";
 import {
+  buildUtmUrl,
+  campaignTags,
   findIdenticalDuplicates,
   rateLimitWarnings,
 } from "@social-hub/core";
@@ -117,6 +119,12 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   // Phase C: first comment posted right after publish (supported
   // platforms only — see supportsFirstComment).
   const [firstComment, setFirstComment] = useState("");
+  // Phase C: UTM builder + campaign tag (posts.campaign).
+  const [utmLink, setUtmLink] = useState("");
+  const [utmSource, setUtmSource] = useState("");
+  const [utmMedium, setUtmMedium] = useState("social");
+  const [campaign, setCampaign] = useState("");
+  const [campaignFilter, setCampaignFilter] = useState("");
   const [recycleIntervalDays, setRecycleIntervalDays] = useState(30);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -167,6 +175,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setYoutubePrivacy(editingPost.youtubePrivacy ?? "private");
     setIsEvergreen(editingPost.isEvergreen ?? false);
     setFirstComment(editingPost.firstComment ?? "");
+    setCampaign(editingPost.campaign ?? "");
     setRecycleIntervalDays(editingPost.recycleIntervalDays ?? 30);
     if (editingPost.scheduledAt) {
       const parts = utcToZonedParts(editingPost.scheduledAt, timezone);
@@ -187,6 +196,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setYoutubePrivacy("private");
     setIsEvergreen(false);
     setFirstComment("");
+    setCampaign("");
+    setCampaign("");
     setRecycleIntervalDays(30);
     setDate("");
     setTime("");
@@ -204,6 +215,26 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
       return null;
     }
   }, [date, time, timezone]);
+
+  const utmPreview = useMemo(
+    () =>
+      utmLink.trim()
+        ? buildUtmUrl(utmLink, {
+            source: utmSource,
+            medium: utmMedium,
+            campaign,
+          })
+        : null,
+    [utmLink, utmSource, utmMedium, campaign],
+  );
+  const allCampaigns = useMemo(() => campaignTags(posts), [posts]);
+  const visiblePosts = useMemo(
+    () =>
+      campaignFilter
+        ? posts.filter((post) => (post.campaign ?? "") === campaignFilter)
+        : posts,
+    [posts, campaignFilter],
+  );
 
   // B5: what the confirmation dialog shows — post text (truncated),
   // platforms, and the scheduled time in the chosen timezone (or the
@@ -300,17 +331,19 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     const err = valid();
     if (err) return setNotice(err);
     if (editingPost) {
-      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null }, selected);
+      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null, campaign: campaign.trim() || null }, selected);
       setNotice(strings.composer.postUpdated);
       cancelEdit();
       return;
     }
-    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null }, false);
+    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null, campaign: campaign.trim() || null }, false);
     setBody("");
     setMedia([]);
     setYoutubePrivacy("private");
     setIsEvergreen(false);
     setFirstComment("");
+    setCampaign("");
+    setCampaign("");
     setRecycleIntervalDays(30);
     setNotice(strings.composer.draftSaved);
   };
@@ -372,6 +405,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           isEvergreen,
           recycleIntervalDays,
           firstComment: firstComment.trim() || null,
+          campaign: campaign.trim() || null,
         },
         selected,
       );
@@ -390,6 +424,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
         isEvergreen,
         recycleIntervalDays,
         firstComment: firstComment.trim() || null,
+        campaign: campaign.trim() || null,
         duplicateOverride,
         rateOverride: rateConfirmed && safetyChecks.rateWarnings.length > 0,
       },
@@ -400,6 +435,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setYoutubePrivacy("private");
     setIsEvergreen(false);
     setFirstComment("");
+    setCampaign("");
+    setCampaign("");
     setRecycleIntervalDays(30);
     setDate("");
     setTime("");
@@ -792,6 +829,62 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           )}
         </div>
 
+        {/* Phase C: UTM builder + campaign tag. */}
+        <fieldset className="mt-4 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <legend className="px-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.phaseC.utmTitle}
+          </legend>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {strings.phaseC.utmHint}
+          </p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <input
+              aria-label={strings.phaseC.utmLink}
+              placeholder={strings.phaseC.utmLink}
+              value={utmLink}
+              onChange={(e) => setUtmLink(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <input
+              aria-label={strings.phaseC.campaignTag}
+              placeholder={strings.phaseC.utmCampaign}
+              value={campaign}
+              onChange={(e) => setCampaign(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <input
+              aria-label={strings.phaseC.utmSource}
+              placeholder={strings.phaseC.utmSource}
+              value={utmSource}
+              onChange={(e) => setUtmSource(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <input
+              aria-label={strings.phaseC.utmMedium}
+              placeholder={strings.phaseC.utmMedium}
+              value={utmMedium}
+              onChange={(e) => setUtmMedium(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </div>
+          {utmLink.trim() && (
+            <p className="mt-2 break-all text-xs text-slate-500 dark:text-slate-400">
+              {strings.phaseC.utmPreview}: {utmPreview ?? strings.phaseC.utmInvalidLink}
+            </p>
+          )}
+          <button
+            type="button"
+            className="mt-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+            onClick={() => {
+              if (!utmPreview) return setNotice(strings.phaseC.utmInvalidLink);
+              setBody((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${utmPreview}` : utmPreview));
+              setNotice(strings.phaseC.utmInserted);
+            }}
+          >
+            {strings.phaseC.utmInsertLink}
+          </button>
+        </fieldset>
+
         {canApprove && (
           <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
             <input
@@ -966,6 +1059,26 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
             </button>
           )}
         </div>
+        {allCampaigns.length > 0 && (
+          <div className="mb-3 flex items-center gap-2">
+            <label htmlFor="campaign-filter" className="text-sm text-slate-600 dark:text-slate-300">
+              {strings.phaseC.campaignFilterLabel}
+            </label>
+            <select
+              id="campaign-filter"
+              value={campaignFilter}
+              onChange={(e) => setCampaignFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <option value="">{strings.phaseC.campaignFilterAll}</option>
+              {allCampaigns.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="mb-3">
           <BulkBar selected={selectedPosts} onClear={() => setSelectedIds([])} />
         </div>
@@ -973,7 +1086,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           <EmptyState title={strings.empty.title} description={strings.composer.noPosts} icon="✍️" />
         ) : (
           <ul className="space-y-3">
-            {posts.map((post) => (
+            {visiblePosts.map((post) => (
               <PostRow
                 key={post.id}
                 post={post}
@@ -1046,6 +1159,7 @@ function PostRow({
         {post.targets.map((t) => DEMO_PLATFORM_LABELS[t.platform]).join(", ")}
         {post.scheduledAt ? ` · ${strings.composer.scheduledAt}: ${formatInZone(post.scheduledAt, timezone, lang)} (${timezone})` : ""}
         {post.media.length > 0 ? ` · 📎 ${post.media.length}` : ""}
+        {post.campaign ? ` · 🏷 ${post.campaign}` : ""}
         {" · "}
         {new Date(post.createdAt).toLocaleString(lang === "bn" ? "bn-BD" : "en-US")}
       </p>
