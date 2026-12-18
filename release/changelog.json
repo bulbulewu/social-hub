@@ -1,6 +1,26 @@
 {
-  "latest": "0.4.0",
+  "latest": "0.5.0",
   "releases": [
+    {
+      "date": "2026-12-18",
+      "download": {
+        "windows": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/Social.Hub_0.5.0_x64_en-US.msi",
+        "macos": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/Social.Hub_0.5.0_aarch64.dmg",
+        "linux": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/Social.Hub_0.5.0_amd64.deb",
+        "appImage": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/Social.Hub_0.5.0_amd64.AppImage",
+        "android": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/app-release.apk",
+        "extension": "https://github.com/bulbulewu/social-hub/releases/download/v0.5.0/social-hub-extension-v0.5.0.zip"
+      },
+      "severity": "optional",
+      "title_bn": "Social Hub v0.5.0 — প্রথম কমেন্ট, হ্যাশট্যাগ গ্রুপ, UTM, কানেকশন হেলথ, ব্যর্থ পোস্টের সতর্কতা ও ব্যাকআপ",
+      "title_en": "Social Hub v0.5.0 — first comment, hashtag groups, UTM, connection health, failed-post alerts & backup",
+      "type": "app",
+      "version": "0.5.0",
+      "what_changed_bn": "কম্পোজার পাওয়ার প্যাক: প্রথম কমেন্ট শিডিউলিং (Facebook/Instagram/YouTube/LinkedIn — যেখানে অফিসিয়াল API অনুমতি দেয়; বাকি প্ল্যাটফর্মে সৎভাবে 'সমর্থিত নয়'), হ্যাশট্যাগ গ্রুপ, সংরক্ষিত ক্যাপশন/সিগনেচার এক ক্লিকে বসানো। UTM লিংক বিল্ডার (source/medium/campaign) ও ক্যাম্পেইন ট্যাগ + ছাঁকনি। কানেকশন হেলথ সেন্টার (প্রতিটি অ্যাকাউন্টের অবস্থা, টোকেনের মেয়াদ, শেষ যাচাই) ও নতুন ওয়ার্কস্পেসের শুরু-করার চেকলিস্ট। ব্যর্থ পোস্টের সতর্কতা কেন্দ্র: বাংলায় কারণ ও করণীয়সহ এক ক্লিকে Retry। ওয়ার্কস্পেস ব্যাকআপ export/import (টোকেন/key কখনো ফাইলে নয়; ফেরত আনা পোস্ট খসড়া হিসেবে আসে) ও কম্পোজার অটোসেভ।",
+      "what_changed_en": "Composer power pack: first-comment scheduling (Facebook/Instagram/YouTube/LinkedIn where the official API allows; honestly 'not supported' elsewhere), hashtag groups, saved captions/signatures inserted in one click. UTM link builder (source/medium/campaign) plus campaign tag + filter. Connection health center (every account's status, token expiry, last verified) and a getting-started checklist for new workspaces. Failed-post alert center with plain-language reason, next step and one-click Retry. Workspace backup export/import (tokens/keys never in the file; restored posts arrive as drafts) and composer autosave.",
+      "what_to_do_bn": "ওয়েব অ্যাপ নিজে থেকে আপডেট হবে। Android ব্যবহারকারীরা নতুন APK ইনস্টল করুন (আগেরটার উপরেই বসবে)। ডেটাবেসে migration 0025 চালালে হ্যাশট্যাগ গ্রুপ/ক্যাপশন ডেটাবেসে সংরক্ষিত হবে, টোকেনের মেয়াদ দেখাবে এবং প্রথম কমেন্টের অবস্থা সংরক্ষিত থাকবে; না চালালেও অ্যাপ চলবে (ব্রাউজারে সংরক্ষণ/অবস্থা-শুধু দেখাবে)। Facebook/Instagram/YouTube-এ প্রথম কমেন্টের জন্য টোকেনে কমেন্ট-অনুমতি লাগতে পারে — YouTube চ্যানেল একবার আবার কানেক্ট করুন।",
+      "what_to_do_en": "The web app updates itself. Android users: install the new APK over the old one. Applying database migration 0025 stores hashtag groups/captions in the database, shows token expiry and records first-comment status; without it the app still works (browser storage / status-only). First comment on Facebook/Instagram/YouTube may need a comment permission on the token — reconnect the YouTube channel once."
+    },
     {
       "date": "2026-12-15",
       "download": {

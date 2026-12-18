@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "dependencies": {
     "@social-hub/update-client": "workspace:*"
   }
