@@ -42,6 +42,7 @@ import {
 } from "../lib/metaStatus";
 import { MetaPlatformCard, type MetaTestResult } from "../components/MetaPlatformCard";
 import { ConnectionHealthPanel } from "../components/ConnectionHealth";
+import { WorkspaceBackupSection } from "../components/WorkspaceBackup";
 import {
   OAUTH_PLATFORMS,
   TOKEN_PLATFORMS,
@@ -780,6 +781,8 @@ export function SettingsPage() {
       </Card>
 
       <ConnectionHealthPanel />
+
+      <WorkspaceBackupSection />
 
       <Card title={strings.settings.sectionWorkspace}>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">

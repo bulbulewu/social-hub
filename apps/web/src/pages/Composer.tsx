@@ -26,6 +26,11 @@ import { BanglaCaptionHelper } from "../components/BanglaCaptionHelper";
 import { ComposerLibrarySection } from "../components/ComposerLibrary";
 import { FailedPostsAlert } from "../components/FailedPostsAlert";
 import {
+  clearComposerAutosave,
+  loadComposerAutosave,
+  saveComposerAutosave,
+} from "../lib/composerAutosave";
+import {
   buildUtmUrl,
   campaignTags,
   findIdenticalDuplicates,
@@ -126,6 +131,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const [utmMedium, setUtmMedium] = useState("social");
   const [campaign, setCampaign] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
+  const [autosaveRestored, setAutosaveRestored] = useState(false);
+  const autosaveReadyRef = useRef(false);
   const [recycleIntervalDays, setRecycleIntervalDays] = useState(30);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -151,6 +158,46 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     () => posts.find((p) => p.id === editingPostId) ?? null,
     [posts, editingPostId],
   );
+
+  // Phase C autosave: restore unfinished text for this workspace
+  // once, then keep saving (debounced) while typing. Editing an
+  // existing post never autosaves over the draft recovery copy.
+  useEffect(() => {
+    autosaveReadyRef.current = false;
+    const wsId = currentWorkspace?.id;
+    if (!wsId) return;
+    const saved = loadComposerAutosave(wsId);
+    if (saved && !editingPostId) {
+      setBody(saved.body);
+      setSelected(saved.selected.length > 0 ? saved.selected : ["facebook"]);
+      setFirstComment(saved.firstComment);
+      setCampaign(saved.campaign);
+      setDate(saved.date);
+      setTime(saved.time);
+      setAutosaveRestored(true);
+    }
+    const timer = setTimeout(() => {
+      autosaveReadyRef.current = true;
+    }, 600);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentWorkspace?.id]);
+
+  useEffect(() => {
+    const wsId = currentWorkspace?.id;
+    if (!wsId || !autosaveReadyRef.current || editingPostId) return;
+    const timer = setTimeout(() => {
+      saveComposerAutosave(wsId, {
+        body,
+        selected,
+        firstComment,
+        campaign,
+        date,
+        time,
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [body, selected, firstComment, campaign, date, time, currentWorkspace?.id, editingPostId]);
 
   // Pick up an export from the Creative Studio (Phase 6): an image the
   // user designed and attached. Taken once, then cleared — it can
@@ -441,6 +488,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setRecycleIntervalDays(30);
     setDate("");
     setTime("");
+    if (currentWorkspace?.id) clearComposerAutosave(currentWorkspace.id);
+    setAutosaveRestored(false);
     setNotice(
       needsApproval
         ? strings.composer.submitted
@@ -472,6 +521,27 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           </span>
           <button type="button" onClick={cancelEdit} className="font-medium underline">
             {strings.composer.cancelEdit}
+          </button>
+        </div>
+      )}
+
+      {autosaveRestored && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <span>{strings.phaseC.autosaveRestored}</span>
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => {
+              if (currentWorkspace?.id) clearComposerAutosave(currentWorkspace.id);
+              setBody("");
+              setFirstComment("");
+              setCampaign("");
+              setDate("");
+              setTime("");
+              setAutosaveRestored(false);
+            }}
+          >
+            {strings.phaseC.autosaveDiscard}
           </button>
         </div>
       )}
