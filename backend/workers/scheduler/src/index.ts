@@ -68,6 +68,7 @@ import {
   type MetaCredentialsInput,
 } from "./meta";
 import { handleAccountDisconnect } from "./accountDisconnect";
+import { handleLicence } from "./licence";
 import {
   CONNECT_PLATFORMS,
   connectPlatformProvider,
@@ -147,6 +148,10 @@ const ALLOWED_ORIGINS = new Set([
   "https://social-hub.bulbulhub.com",
   "http://localhost:3000",
   "http://localhost:5173",
+  // Capacitor Android WebView origin (the installed APK) — without it
+  // every Worker call from the phone app fails its CORS preflight.
+  "https://localhost",
+  "capacitor://localhost",
 ]);
 
 function corsHeaders(request: Request): Record<string, string> {
@@ -416,6 +421,22 @@ export default {
         workspaceId,
         authHeader: request.headers.get("Authorization"),
       });
+      return json(result.body, result.status, cors);
+    }
+    // Licence proxy (v0.5.1, licence.ts). POST /licence —
+    // {action: "start_trial"|"validate_key", name?, username,
+    // licence_key?, device_id} -> the licence server's verdict.
+    // No Supabase JWT: the gate runs before/without workspace access
+    // and the licence server itself enforces trial/key rules;
+    // app_id is forced to "social-hub" inside handleLicence.
+    if (request.method === "POST" && url.pathname === "/licence") {
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid JSON body" }, 400, cors);
+      }
+      const result = await handleLicence(body);
       return json(result.body, result.status, cors);
     }
     // YouTube Growth preview (v0.2.7, growthPreview.ts). POST

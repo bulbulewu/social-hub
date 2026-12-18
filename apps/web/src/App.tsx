@@ -11,6 +11,11 @@ import { isPageId } from "./lib/pages";
 import { Sidebar } from "./components/Sidebar";
 import { CreateWorkspaceModal, TopBar } from "./components/TopBar";
 import { DemoBanner } from "./components/ui";
+import {
+  LicenceGateScreen,
+  TrialBanner,
+  useEntitlement,
+} from "./components/LicenceGate";
 import { AuthPage } from "./pages/Auth";
 import { DashboardPage } from "./pages/Dashboard";
 import { ComposerPage } from "./pages/Composer";
@@ -50,6 +55,7 @@ function Shell() {
   const { strings } = useSettings();
   const { user, mode } = useAuth();
   const { result } = useUpdates();
+  const entitlement = useEntitlement();
   const [page, setPage] = useState<PageId>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [wsModalOpen, setWsModalOpen] = useState(false);
@@ -188,6 +194,22 @@ function Shell() {
   // Below minSupported: the Update screen replaces normal use (Phase 4.1).
   if (result?.blocked) return <UpdateScreen />;
 
+  // Trial / activation gate (v0.5.1): live-mode non-owner users need
+  // an active trial or lifetime key before the main app. The owner
+  // always passes; demo mode is ungated. Workspaces/data untouched.
+  if (entitlement.checking) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          {strings.licence.checking}
+        </p>
+      </div>
+    );
+  }
+  if (!entitlement.decision.allowed) {
+    return <LicenceGateScreen state={entitlement} />;
+  }
+
   // h-dvh (not h-full): the app always spans the phone's visible viewport,
   // even when the WebView's initial containing block resolves shorter than
   // the screen — a short h-full chain left a blank band below the last card
@@ -201,6 +223,7 @@ function Shell() {
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-5xl space-y-4">
             {mode === "demo" && <DemoBanner />}
+            <TrialBanner state={entitlement} />
             {page === "dashboard" && <DashboardPage onNavigate={navigate} />}
             {page === "composer" && <ComposerPage onNavigate={navigate} />}
             {page === "calendar" && <CalendarPage onNavigate={navigate} />}
