@@ -11,6 +11,8 @@ import { useMetaStatus } from "../lib/metaStatus";
 import { PLATFORM_NAMES } from "@social-hub/providers";
 import { usePosts } from "../lib/posts";
 import { PausedBanner } from "../components/PausedBanner";
+import { OnboardingChecklist } from "../components/ConnectionHealth";
+import { useAi } from "../lib/ai";
 import { YouTubeGrowth } from "../components/YouTubeGrowth";
 import { Card, EmptyState } from "../components/ui";
 import type { PageId } from "../lib/pages";
@@ -20,6 +22,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
   const { mode, currentWorkspace } = useAuth();
   const { workspaceVersion } = useBranding();
   const { posts, loading: postsLoading } = usePosts();
+  const { hasKey: hasGeminiKey } = useAi();
   // Per-workspace client branding: the dashboard shows this
   // workspace's own display name + logo when set, else nothing
   // extra (the workspace switcher already shows the workspace name).
@@ -97,6 +100,14 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
             </button>
           </div>
         )
+      )}
+      {!loading && (
+        <OnboardingChecklist
+          connectedCount={connectedCount}
+          hasGeminiKey={hasGeminiKey}
+          postCount={posts.length}
+          onNavigate={onNavigate}
+        />
       )}
       {showWsBrand && (
         <div className="flex items-center gap-3">

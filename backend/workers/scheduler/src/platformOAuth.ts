@@ -453,6 +453,20 @@ async function storeConnection(
     method: "PATCH",
     body: JSON.stringify({ encrypted_token_ref: `platform_oauth_tokens:${tokenRowId}` }),
   });
+  // Phase C connection-health metadata (migration 0025): non-secret
+  // expiry + verified stamp the browser may read. Fail soft
+  // pre-migration — connecting must never fail over health metadata.
+  try {
+    await sbRest(supabaseUrl, serviceKey, fetchImpl, `social_accounts?id=eq.${accountId}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        token_expires_at: data.expiresAt ?? null,
+        last_verified_at: new Date().toISOString(),
+      }),
+    });
+  } catch {
+    // Pre-migration 0025.
+  }
   return { accountId, tokenRowId };
 }
 

@@ -41,6 +41,7 @@ import {
   type MetaPlatform,
 } from "../lib/metaStatus";
 import { MetaPlatformCard, type MetaTestResult } from "../components/MetaPlatformCard";
+import { ConnectionHealthPanel } from "../components/ConnectionHealth";
 import {
   OAUTH_PLATFORMS,
   TOKEN_PLATFORMS,
@@ -777,6 +778,8 @@ export function SettingsPage() {
           {isSupabaseConfigured ? strings.settings.supabaseLive : strings.settings.supabaseDemo}
         </p>
       </Card>
+
+      <ConnectionHealthPanel />
 
       <Card title={strings.settings.sectionWorkspace}>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">
