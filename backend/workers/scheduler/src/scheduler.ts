@@ -78,7 +78,32 @@ export interface DueTarget {
   /** Per-post YouTube privacy choice (posts.youtube_privacy); absent
    *  means no choice — the provider falls back to its legacy rule. */
   youtubePrivacy?: YouTubePrivacy;
+  /** First-comment text (posts.first_comment, migration 0025).
+   *  Null/absent = no first comment for this post. */
+  firstComment?: string | null;
 }
+
+/** A published target whose first comment still needs posting
+ *  (manual retry reset it to pending, or a crashed run left a stale
+ *  'publishing' claim). Resolved with the SAME account-scoped
+ *  provider lookup as publishing — never another workspace's. */
+export interface DueFirstComment {
+  targetId: string;
+  postId: string;
+  workspaceId: string;
+  platform: PlatformId;
+  accountId: string;
+  /** Platform-side id of the published post. */
+  externalId: string;
+  firstComment: string;
+}
+
+export type FirstCommentStatus =
+  | "pending"
+  | "publishing"
+  | "published"
+  | "failed"
+  | "unsupported";
 
 export interface TargetStatus {
   targetId: string;
@@ -132,6 +157,28 @@ export interface PostStore {
   /** Append one audit-log row (actor null = system). Fail soft:
    *  an audit failure must never fail a publish. */
   insertAuditLog?(entry: AuditLogEntry): Promise<void>;
+  /**
+   * Phase C first comment (migration 0025) — optional so older
+   * stores/test doubles keep working; without them the scheduler
+   * simply does not post first comments.
+   * claimFirstComment: atomically move the target's
+   * first_comment_status to 'publishing' (from null/pending, or a
+   * stale 'publishing' claim) — false = another run owns it.
+   * markFirstComment: record the terminal outcome.
+   * listDueFirstComments: published targets with a pending (or
+   * stale-publishing) first comment, for the retry pass.
+   * markAccountVerified: stamp connection-health metadata
+   * (social_accounts.last_verified_at) after a successful publish.
+   * All fail soft pre-migration.
+   */
+  claimFirstComment?(targetId: string, nowIso: string): Promise<boolean>;
+  markFirstComment?(
+    targetId: string,
+    status: FirstCommentStatus,
+    opts?: { commentId?: string | null; error?: string | null },
+  ): Promise<void>;
+  listDueFirstComments?(nowIso: string): Promise<DueFirstComment[]>;
+  markAccountVerified?(accountId: string, nowIso: string): Promise<void>;
 }
 
 export interface AuditLogEntry {
@@ -188,6 +235,10 @@ export interface TargetReport {
   outcome: "published" | "failed" | "skipped" | "dry-run";
   attempts: number;
   error?: string;
+  /** Phase C: first-comment outcome for this target, when the post
+   *  had first-comment text. Never changes `outcome`. */
+  firstComment?: "published" | "failed" | "unsupported" | "skipped";
+  firstCommentError?: string;
 }
 
 export interface SchedulerReport {
@@ -280,6 +331,60 @@ function newAttemptId(): string {
 
 function isRetryable(kind: ProviderErrorKind): boolean {
   return kind === "transient" || kind === "rate_limited";
+}
+
+/**
+ * Post one first comment with exactly-once claim (Phase C). The
+ * publish itself already succeeded — every failure here is recorded
+ * on the target row and reported, never thrown into the publish
+ * flow. Unsupported platform (no postFirstComment on the provider)
+ * is recorded as 'unsupported', honestly, not as success.
+ */
+async function attemptFirstComment(
+  store: PostStore,
+  provider: SocialProvider | undefined,
+  input: {
+    targetId: string;
+    platform: PlatformId;
+    externalId: string;
+    text: string;
+  },
+  nowIso: string,
+): Promise<{ outcome: "published" | "failed" | "unsupported" | "skipped"; error?: string }> {
+  if (!store.claimFirstComment || !store.markFirstComment) {
+    return { outcome: "skipped", error: "store has no first-comment support" };
+  }
+  if (!input.externalId) {
+    await store.markFirstComment(input.targetId, "failed", {
+      error: "published post id missing — cannot comment",
+    }).catch(() => undefined);
+    return { outcome: "failed", error: "published post id missing" };
+  }
+  const claimed = await store.claimFirstComment(input.targetId, nowIso).catch(() => false);
+  if (!claimed) return { outcome: "skipped", error: "already claimed by another run" };
+  if (!provider || !provider.postFirstComment) {
+    await store.markFirstComment(input.targetId, "unsupported", {
+      error: `${input.platform}: first comment is not supported by the platform API`,
+    }).catch(() => undefined);
+    return { outcome: "unsupported" };
+  }
+  const result = await provider.postFirstComment({
+    id: input.targetId,
+    externalId: input.externalId,
+    text: input.text,
+  });
+  if (result.ok) {
+    await store.markFirstComment(input.targetId, "published", {
+      commentId: result.externalId ?? null,
+      error: null,
+    }).catch(() => undefined);
+    return { outcome: "published" };
+  }
+  const error = result.error
+    ? `${result.error.kind}: ${result.error.message}`
+    : "unknown first-comment error";
+  await store.markFirstComment(input.targetId, "failed", { error }).catch(() => undefined);
+  return { outcome: "failed", error };
 }
 
 export async function runScheduler(
@@ -582,6 +687,7 @@ export async function runScheduler(
 
     let lastError = "";
     let published = false;
+    let publishedExternalId = "";
     // Meta-only rate-limit rule (Workstream B): a rate-limited
     // Facebook/Instagram target is NOT retried in this run and is
     // NOT failed — it stays pending for a later run. (The claim lock
@@ -602,6 +708,7 @@ export async function runScheduler(
         entry.outcome = "published";
         report.published += 1;
         published = true;
+        publishedExternalId = result.externalId ?? "";
         break;
       }
       const err = result.error;
@@ -660,6 +767,67 @@ export async function runScheduler(
       } catch {
         // Audit must never fail the publish flow.
       }
+    }
+    // Phase C: connection-health stamp + first comment, only after
+    // a real publish. Both fail soft — the publish already happened.
+    if (published) {
+      if (store.markAccountVerified) {
+        await store.markAccountVerified(target.accountId, nowIso).catch(() => undefined);
+      }
+      const firstCommentText = target.firstComment?.trim();
+      if (firstCommentText) {
+        const fc = await attemptFirstComment(
+          store,
+          provider,
+          {
+            targetId: target.targetId,
+            platform: target.platform,
+            externalId: publishedExternalId,
+            text: firstCommentText,
+          },
+          nowIso,
+        );
+        entry.firstComment = fc.outcome;
+        if (fc.error) entry.firstCommentError = fc.error;
+      }
+    }
+  }
+
+  // Phase C first-comment retry pass: published targets whose first
+  // comment is pending again (manual retry from the app) or whose
+  // 'publishing' claim went stale (crashed run). Same claim +
+  // account-scoped provider rules as the immediate path. Paused
+  // workspaces are skipped (kill switch covers comments too).
+  if (!dryRun && store.listDueFirstComments) {
+    let dueComments: DueFirstComment[] = [];
+    try {
+      dueComments = await store.listDueFirstComments(nowIso);
+    } catch {
+      dueComments = [];
+    }
+    for (const dc of dueComments) {
+      if (paused.has(dc.workspaceId)) continue;
+      const provider = providers.get(dc.platform, dc);
+      const fc = await attemptFirstComment(
+        store,
+        provider,
+        {
+          targetId: dc.targetId,
+          platform: dc.platform,
+          externalId: dc.externalId,
+          text: dc.firstComment,
+        },
+        nowIso,
+      );
+      report.targets.push({
+        targetId: dc.targetId,
+        postId: dc.postId,
+        platform: dc.platform,
+        outcome: "published",
+        attempts: 0,
+        firstComment: fc.outcome,
+        ...(fc.error ? { firstCommentError: fc.error } : {}),
+      });
     }
   }
 

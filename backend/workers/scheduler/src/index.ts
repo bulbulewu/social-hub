@@ -233,6 +233,20 @@ export async function buildRegistry(
   let due: { platform: string; workspaceId: string; accountId: string }[] = [];
   try {
     due = await store.listDue(new Date().toISOString());
+    // Phase C: first-comment retries also need their account's
+    // provider registered, even when no post is due this minute.
+    try {
+      const dueComments = await store.listDueFirstComments(new Date().toISOString());
+      for (const dc of dueComments) {
+        due.push({
+          platform: dc.platform,
+          workspaceId: dc.workspaceId,
+          accountId: dc.accountId,
+        });
+      }
+    } catch {
+      // Pre-migration 0025: no first-comment retries exist yet.
+    }
     // Kill switch (Phase 11): never connect a provider for a paused
     // workspace. Optimisation only: runScheduler re-checks the flag.
     try {

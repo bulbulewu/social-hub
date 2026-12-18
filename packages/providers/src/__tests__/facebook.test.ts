@@ -160,7 +160,7 @@ describe("FacebookProvider", () => {
     const parsed = new URL(url as string);
     expect(parsed.host).toBe("www.facebook.com");
     expect(parsed.searchParams.get("scope")).toBe(
-      "pages_show_list,pages_read_engagement,pages_manage_posts",
+      "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement",
     );
     expect(parsed.searchParams.get("client_id")).toBe("app-id");
   });

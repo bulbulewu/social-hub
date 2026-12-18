@@ -13,7 +13,7 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     id: "facebook",
     accessLevel: "free",
     requiresPaidOrAudit: false,
-    scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts"],
+    scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"],
     setupPortal: "Meta for Developers — your own Meta app (developers.facebook.com)",
     gateNote:
       "Needs Meta App Review (pages_manage_posts) for public users; in Development mode it works on Pages your own developer account owns.",
@@ -25,6 +25,7 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     scopes: [
       "instagram_basic",
       "instagram_content_publish",
+      "instagram_manage_comments",
       "pages_show_list",
       "pages_read_engagement",
     ],
@@ -39,6 +40,7 @@ export const PROVIDER_ACCESS: Record<PlatformId, ProviderAccess> = {
     scopes: [
       "https://www.googleapis.com/auth/youtube.upload",
       "https://www.googleapis.com/auth/youtube.readonly",
+      "https://www.googleapis.com/auth/youtube.force-ssl",
     ],
     setupPortal: "Google Cloud Console — your own project (console.cloud.google.com)",
     gateNote:

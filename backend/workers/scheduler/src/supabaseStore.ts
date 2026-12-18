@@ -14,7 +14,9 @@
 import {
   STALE_LOCK_MS,
   type AuditLogEntry,
+  type DueFirstComment,
   type DueTarget,
+  type FirstCommentStatus,
   type PostStore,
   type TargetStatus,
 } from "./scheduler";
@@ -76,6 +78,7 @@ interface PostRow {
     | null;
   scheduled_at: string;
   youtube_privacy: string | null;
+  first_comment?: string | null;
 }
 
 interface TargetRow {
@@ -262,16 +265,24 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
   async listDue(now: string): Promise<DueTarget[]> {
     let posts: PostRow[];
     try {
-      // Phase 3 (migration 0024): approval stamp + duplicate
-      // override ride along so runScheduler can fail closed.
+      // Phase C (migration 0025): first_comment rides along so the
+      // scheduler can post it right after publishing.
       posts = await this.rest<PostRow[]>(
-        `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy,status,approved_at,duplicate_override&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+        `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy,status,approved_at,duplicate_override,first_comment&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
       );
     } catch {
-      // Pre-migration 0024: columns do not exist yet — legacy select.
-      posts = await this.rest<PostRow[]>(
-        `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
-      );
+      try {
+        // Phase 3 (migration 0024): approval stamp + duplicate
+        // override ride along so runScheduler can fail closed.
+        posts = await this.rest<PostRow[]>(
+          `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy,status,approved_at,duplicate_override&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+        );
+      } catch {
+        // Pre-migration 0024: columns do not exist yet — legacy select.
+        posts = await this.rest<PostRow[]>(
+          `posts?select=id,workspace_id,body,media,scheduled_at,youtube_privacy&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(now)}`,
+        );
+      }
     }
     if (posts.length === 0) return [];
     const ids = posts.map((p) => p.id).join(",");
@@ -305,6 +316,7 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
           approvedAt: post.approved_at ?? null,
           duplicateOverride: post.duplicate_override ?? false,
           youtubePrivacy,
+          firstComment: post.first_comment ?? null,
         };
       });
   }
@@ -367,6 +379,121 @@ export class SupabaseStore implements PostStore, QueueStore, WebhookStore {
         error,
       }),
     });
+  }
+
+  // Phase C first comment (migration 0025). Claim = conditional
+  // PATCH to 'publishing' only from null/pending or a stale
+  // 'publishing' claim (attempted > STALE_LOCK_MS ago): exactly one
+  // run wins, mirroring claimTarget. Pre-migration the columns do
+  // not exist and the PATCH throws — claim returns false so the
+  // scheduler records 'skipped' instead of crashing.
+  async claimFirstComment(targetId: string, nowIso: string): Promise<boolean> {
+    const staleCutoff = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+    try {
+      const rows = await this.rest<{ id: string }[]>(
+        `post_targets?id=eq.${targetId}&status=eq.published` +
+          `&or=(first_comment_status.is.null,first_comment_status.eq.pending,` +
+          `and(first_comment_status.eq.publishing,first_comment_attempted_at.lt.${encodeURIComponent(staleCutoff)}))`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            first_comment_status: "publishing",
+            first_comment_attempted_at: nowIso,
+          }),
+        },
+      );
+      return rows.length === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  async markFirstComment(
+    targetId: string,
+    status: FirstCommentStatus,
+    opts?: { commentId?: string | null; error?: string | null },
+  ): Promise<void> {
+    try {
+      await this.rest(`post_targets?id=eq.${targetId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          first_comment_status: status,
+          first_comment_id: opts?.commentId ?? null,
+          first_comment_error: opts?.error ?? null,
+          first_comment_attempted_at: new Date().toISOString(),
+        }),
+      });
+    } catch {
+      // Pre-migration 0025: nothing to record into yet.
+    }
+  }
+
+  // Published targets whose first comment is pending (manual retry)
+  // or stale-publishing (crashed run), joined with the post's
+  // first_comment text + workspace. Fail soft to [] pre-migration.
+  async listDueFirstComments(_nowIso: string): Promise<DueFirstComment[]> {
+    try {
+      const staleCutoff = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+      const targets = await this.rest<
+        {
+          id: string;
+          post_id: string;
+          social_account_id: string;
+          external_id: string | null;
+          social_accounts: { provider: string } | null;
+        }[]
+      >(
+        `post_targets?select=id,post_id,social_account_id,external_id,social_accounts(provider)` +
+          `&status=eq.published` +
+          `&or=(first_comment_status.eq.pending,` +
+          `and(first_comment_status.eq.publishing,first_comment_attempted_at.lt.${encodeURIComponent(staleCutoff)}))`,
+      );
+      if (targets.length === 0) return [];
+      const postIds = [...new Set(targets.map((t) => t.post_id))].join(",");
+      const posts = await this.rest<
+        { id: string; workspace_id: string; first_comment: string | null }[]
+      >(`posts?select=id,workspace_id,first_comment&id=in.(${postIds})`);
+      const byId = new Map(posts.map((p) => [p.id, p]));
+      return targets
+        .filter((t) => {
+          const post = byId.get(t.post_id);
+          return (
+            t.social_accounts?.provider &&
+            t.external_id &&
+            post?.first_comment?.trim()
+          );
+        })
+        .map((t) => {
+          const post = byId.get(t.post_id) as {
+            workspace_id: string;
+            first_comment: string;
+          };
+          return {
+            targetId: t.id,
+            postId: t.post_id,
+            workspaceId: post.workspace_id,
+            platform: t.social_accounts?.provider as PlatformId,
+            accountId: t.social_account_id,
+            externalId: t.external_id as string,
+            firstComment: post.first_comment,
+          };
+        });
+    } catch {
+      return [];
+    }
+  }
+
+  // Connection-health stamp (migration 0025): non-secret metadata
+  // only. Fail soft pre-migration.
+  async markAccountVerified(accountId: string, nowIso: string): Promise<void> {
+    try {
+      await this.rest(`social_accounts?id=eq.${accountId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ last_verified_at: nowIso }),
+      });
+    } catch {
+      // Pre-migration 0025: health panel shows status only.
+    }
   }
 
   async listTargetsForPost(postId: string): Promise<TargetStatus[]> {

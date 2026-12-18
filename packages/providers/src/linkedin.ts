@@ -28,7 +28,13 @@
 // Demo mode: fixtures answer every call; labelled "ডেমো মোড" in UI.
 
 import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
-import type { PostInput, ProviderMetrics, PublishResult } from "./types";
+import type {
+  FirstCommentInput,
+  FirstCommentResult,
+  PostInput,
+  ProviderMetrics,
+  PublishResult,
+} from "./types";
 
 const API_BASE = "https://api.linkedin.com";
 const LINKEDIN_VERSION = "202611";
@@ -103,6 +109,29 @@ export class LinkedInProvider extends BaseProvider {
     if (status !== 201) throw new Error(`LinkedIn returned HTTP ${status}`);
     const urn = headers.get("x-restli-id");
     return { ok: true, externalId: urn ?? undefined, publishedAt: new Date().toISOString() };
+  }
+
+  /**
+   * First comment (Phase C): POST
+   * /rest/socialActions/{postUrn}/comments as the member
+   * (w_member_social). The post URN is the x-restli-id captured at
+   * publish time (urn:li:share:… / urn:li:ugcPost:…), URL-encoded
+   * in the path. Comment id comes back in x-restli-id / body id.
+   */
+  async postFirstComment(input: FirstCommentInput): Promise<FirstCommentResult> {
+    return this.doPostFirstComment(input, async (externalId, text) => {
+      const actor = this.accountId ?? this.credentials.accountId;
+      if (!actor) throw new Error("no LinkedIn member connected (actor URN missing)");
+      const { body, headers } = await this.requestJson(
+        `${API_BASE}/rest/socialActions/${encodeURIComponent(externalId)}/comments`,
+        {
+          method: "POST",
+          headers: this.versionHeaders(),
+          body: { actor, message: { text } },
+        },
+      );
+      return headers.get("x-restli-id") ?? (body as { id?: string }).id ?? undefined;
+    });
   }
 
   /** Register an image upload, PUT the bytes, return the image URN. */

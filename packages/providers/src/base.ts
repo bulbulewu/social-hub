@@ -29,6 +29,8 @@ import type {
   ConnectResult,
   DirectMessageInput,
   DirectMessageResult,
+  FirstCommentInput,
+  FirstCommentResult,
   PlatformId,
   PostInput,
   ProviderCapabilities,
@@ -140,6 +142,7 @@ export abstract class BaseProvider implements SocialProvider {
   protected needsReconnectFlag = false;
   private readonly publishedByKey = new Map<string, PublishResult>();
   private readonly dmByKey = new Map<string, DirectMessageResult>();
+  private readonly firstCommentByKey = new Map<string, FirstCommentResult>();
 
   constructor(
     id: PlatformId,
@@ -360,6 +363,50 @@ export abstract class BaseProvider implements SocialProvider {
         sentAt: new Date().toISOString(),
       };
       this.dmByKey.set(dm.id, result);
+      return result;
+    } catch (err) {
+      return { ok: false, error: this.toProviderError(err) };
+    }
+  }
+
+  /**
+   * Shared first-comment runner (Phase C): idempotent on input.id,
+   * refuses while not connected / without a published post id / with
+   * empty text, maps failures through toProviderError. Subclasses
+   * supply only the platform call (`post`), which returns the
+   * platform comment id. A first-comment failure NEVER fails the
+   * publish itself — the scheduler records it on the target row.
+   */
+  protected async doPostFirstComment(
+    input: FirstCommentInput,
+    post: (externalId: string, text: string) => Promise<string | undefined>,
+  ): Promise<FirstCommentResult> {
+    const cached = this.firstCommentByKey.get(input.id);
+    if (cached) return { ...cached };
+    if (!this.connected) {
+      return {
+        ok: false,
+        error: { kind: "auth", message: `${this.id}: not connected`, permanent: true },
+      };
+    }
+    if (!input.externalId || !input.text.trim()) {
+      return {
+        ok: false,
+        error: {
+          kind: "validation",
+          message: `${this.id}: first comment needs a published post id and non-empty text`,
+          permanent: true,
+        },
+      };
+    }
+    try {
+      const externalId = await post(input.externalId, input.text.trim());
+      const result: FirstCommentResult = {
+        ok: true,
+        externalId,
+        postedAt: new Date().toISOString(),
+      };
+      this.firstCommentByKey.set(input.id, result);
       return result;
     } catch (err) {
       return { ok: false, error: this.toProviderError(err) };

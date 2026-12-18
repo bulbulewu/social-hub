@@ -40,6 +40,8 @@
 
 import { BaseProvider, HttpFailure, type BaseProviderOptions } from "./base";
 import type {
+  FirstCommentInput,
+  FirstCommentResult,
   MediaInput,
   PostInput,
   ProviderMetrics,
@@ -147,6 +149,12 @@ const READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
  *  was added lack it — re-connect (prompt=consent) grants it. */
 export const YT_ANALYTICS_SCOPE =
   "https://www.googleapis.com/auth/yt-analytics.readonly";
+/** First-comment scope (Phase C): commentThreads.insert needs
+ *  youtube.force-ssl. Tokens granted before v0.5.0 lack it — the
+ *  first comment then fails with an honest permission error until
+ *  the channel reconnects (prompt=consent re-asks for all scopes). */
+export const YT_FORCE_SSL_SCOPE =
+  "https://www.googleapis.com/auth/youtube.force-ssl";
 
 export class YouTubeProvider extends BaseProvider {
   readonly quota: YouTubeQuotaTracker;
@@ -174,7 +182,7 @@ export class YouTubeProvider extends BaseProvider {
       // channel can be verified (channels.list?mine=true) at connect
       // time, analytics for watch hours + per-video subscribers
       // gained (Growth section, v0.2.7).
-      scope: `${UPLOAD_SCOPE} ${READONLY_SCOPE} ${YT_ANALYTICS_SCOPE}`,
+      scope: `${UPLOAD_SCOPE} ${READONLY_SCOPE} ${YT_ANALYTICS_SCOPE} ${YT_FORCE_SSL_SCOPE}`,
       response_type: "code",
       access_type: "offline",
       prompt: "consent",
@@ -382,6 +390,34 @@ export class YouTubeProvider extends BaseProvider {
     } catch {
       // A failed thumbnail must not fail the upload.
     }
+  }
+
+  /**
+   * First comment (Phase C): commentThreads.insert on the published
+   * video (50 quota units). Needs the youtube.force-ssl scope —
+   * tokens granted before v0.5.0 lack it and fail honestly with a
+   * permission error until the channel reconnects. Note: YouTube
+   * may hold the comment for review depending on channel settings;
+   * the API still returns the thread id, which is what we record.
+   */
+  async postFirstComment(input: FirstCommentInput): Promise<FirstCommentResult> {
+    return this.doPostFirstComment(input, async (externalId, text) => {
+      const { body } = await this.requestJson(
+        `${API_BASE}/commentThreads?part=snippet`,
+        {
+          method: "POST",
+          headers: this.authHeaders(),
+          body: {
+            snippet: {
+              videoId: externalId,
+              topLevelComment: { snippet: { textOriginal: text } },
+            },
+          },
+        },
+      );
+      this.quota.recordCall(50);
+      return (body as { id?: string }).id;
+    });
   }
 
   protected async doGetMetrics(externalId: string): Promise<ProviderMetrics> {

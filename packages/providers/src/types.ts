@@ -222,6 +222,49 @@ export interface DirectMessageResult {
   error?: ProviderError;
 }
 
+/**
+ * One first comment (Phase C, v0.5.0): posted by the scheduler right
+ * after a successful publish, on platforms whose official API allows
+ * commenting on your own post. `id` is the idempotency key — the
+ * post_targets row id — so a retry never posts the comment twice
+ * from the same provider instance; the scheduler additionally claims
+ * the target row before calling (exactly-once across runs).
+ */
+export interface FirstCommentInput {
+  id: string;
+  /** Platform-side id of the published post (PublishResult.externalId). */
+  externalId: string;
+  text: string;
+}
+
+export interface FirstCommentResult {
+  ok: boolean;
+  /** Platform-side comment id, when posted. */
+  externalId?: string;
+  postedAt?: string;
+  error?: ProviderError;
+}
+
+/**
+ * Platforms whose official API supports posting a first comment on
+ * your own published post with the permissions this app requests:
+ * Facebook (pages_manage_engagement), Instagram
+ * (instagram_manage_comments), YouTube (youtube.force-ssl) and
+ * LinkedIn (w_member_social). Every other platform is honestly
+ * "unsupported" in the UI — the comment text is kept on the post but
+ * never silently dropped or faked.
+ */
+export const FIRST_COMMENT_PLATFORMS: readonly PlatformId[] = [
+  "facebook",
+  "instagram",
+  "youtube",
+  "linkedin",
+];
+
+export function supportsFirstComment(platform: string): boolean {
+  return (FIRST_COMMENT_PLATFORMS as readonly string[]).includes(platform);
+}
+
 export interface RefreshResult {
   ok: boolean;
   /** ISO timestamp the (mock) token is valid until. */
@@ -267,6 +310,13 @@ export interface SocialProvider {
    * `dm.id` — a retry returns the original result, never a second DM.
    */
   sendDirectMessage?(dm: DirectMessageInput): Promise<DirectMessageResult>;
+
+  /**
+   * Post the first comment on a just-published post (Phase C).
+   * Optional: only platforms in FIRST_COMMENT_PLATFORMS implement
+   * it. Must be idempotent on `input.id`.
+   */
+  postFirstComment?(input: FirstCommentInput): Promise<FirstCommentResult>;
 }
 
 /** How much access a platform gives a free / unaudited app. */

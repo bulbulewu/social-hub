@@ -15,6 +15,8 @@ export {
   PLATFORM_LIMITS,
   YOUTUBE_PRIVACY_VALUES,
   isYouTubePrivacy,
+  FIRST_COMMENT_PLATFORMS,
+  supportsFirstComment,
 } from "./types";
 export type {
   PlatformId,
@@ -30,6 +32,8 @@ export type {
   ProviderMetrics,
   DirectMessageInput,
   DirectMessageResult,
+  FirstCommentInput,
+  FirstCommentResult,
   ProviderAccess,
   ProviderAccessLevel,
   SocialProvider,
@@ -62,6 +66,7 @@ export {
   YOUTUBE_THUMBNAIL_COST_UNITS,
   YOUTUBE_QUOTA_BLOCK_AT,
   YT_ANALYTICS_SCOPE,
+  YT_FORCE_SSL_SCOPE,
   todayKey,
 } from "./youtube";
 export type { YouTubeQuotaState, YouTubeProviderOptions } from "./youtube";

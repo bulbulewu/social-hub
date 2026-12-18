@@ -13,7 +13,7 @@ import { appMode, supabase } from "../lib/supabase";
 import { DEMO_PLATFORMS, DEMO_PLATFORM_LABELS, newId, type DemoPlatform, type Post, type PostMediaItem, type PostStatus } from "../lib/demo";
 import { COMMON_TIMEZONES, formatInZone, timezoneLabel, utcToZonedParts, zonedWallToUtc } from "../lib/timezone";
 import { EVERGREEN_INTERVAL_OPTIONS, nextRecycleAtForPost } from "../lib/evergreen";
-import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, type YouTubePrivacy } from "@social-hub/providers";
+import { DEFAULT_CAPABILITIES, PLATFORM_LIMITS, supportsFirstComment, type YouTubePrivacy } from "@social-hub/providers";
 import { buildScheduleConfirmSummary, resolveScheduleAction } from "../lib/scheduleConfirm";
 import { metaEffectiveLive, useMetaStatus, type MetaPlatform } from "../lib/metaStatus";
 import { publishedUrlForTarget } from "../lib/publishedUrl";
@@ -23,6 +23,7 @@ import { BulkBar } from "../components/BulkBar";
 import { PausedBanner } from "../components/PausedBanner";
 import { AiStudioSection } from "../components/AiStudio";
 import { BanglaCaptionHelper } from "../components/BanglaCaptionHelper";
+import { ComposerLibrarySection } from "../components/ComposerLibrary";
 import {
   findIdenticalDuplicates,
   rateLimitWarnings,
@@ -113,6 +114,9 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
   const [youtubePrivacy, setYoutubePrivacy] = useState<YouTubePrivacy>("private");
   // Phase 11 evergreen: re-post every N days after publishing.
   const [isEvergreen, setIsEvergreen] = useState(false);
+  // Phase C: first comment posted right after publish (supported
+  // platforms only — see supportsFirstComment).
+  const [firstComment, setFirstComment] = useState("");
   const [recycleIntervalDays, setRecycleIntervalDays] = useState(30);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -162,6 +166,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setMedia(editingPost.media);
     setYoutubePrivacy(editingPost.youtubePrivacy ?? "private");
     setIsEvergreen(editingPost.isEvergreen ?? false);
+    setFirstComment(editingPost.firstComment ?? "");
     setRecycleIntervalDays(editingPost.recycleIntervalDays ?? 30);
     if (editingPost.scheduledAt) {
       const parts = utcToZonedParts(editingPost.scheduledAt, timezone);
@@ -181,6 +186,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setMedia([]);
     setYoutubePrivacy("private");
     setIsEvergreen(false);
+    setFirstComment("");
     setRecycleIntervalDays(30);
     setDate("");
     setTime("");
@@ -294,16 +300,17 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     const err = valid();
     if (err) return setNotice(err);
     if (editingPost) {
-      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy, isEvergreen, recycleIntervalDays }, selected);
+      await updatePost(editingPost.id, { body: body.trim(), media, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null }, selected);
       setNotice(strings.composer.postUpdated);
       cancelEdit();
       return;
     }
-    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy, isEvergreen, recycleIntervalDays }, false);
+    await createPost({ body: body.trim(), platforms: selected, media, scheduledAt: null, youtubePrivacy, isEvergreen, recycleIntervalDays, firstComment: firstComment.trim() || null }, false);
     setBody("");
     setMedia([]);
     setYoutubePrivacy("private");
     setIsEvergreen(false);
+    setFirstComment("");
     setRecycleIntervalDays(30);
     setNotice(strings.composer.draftSaved);
   };
@@ -364,6 +371,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           youtubePrivacy,
           isEvergreen,
           recycleIntervalDays,
+          firstComment: firstComment.trim() || null,
         },
         selected,
       );
@@ -381,6 +389,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
         youtubePrivacy,
         isEvergreen,
         recycleIntervalDays,
+        firstComment: firstComment.trim() || null,
         duplicateOverride,
         rateOverride: rateConfirmed && safetyChecks.rateWarnings.length > 0,
       },
@@ -390,6 +399,7 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
     setMedia([]);
     setYoutubePrivacy("private");
     setIsEvergreen(false);
+    setFirstComment("");
     setRecycleIntervalDays(30);
     setDate("");
     setTime("");
@@ -742,6 +752,46 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
           )}
         </fieldset>
 
+        {/* Phase C: first comment. Supported/unsupported platforms
+            are named honestly from the selected set. */}
+        <div className="mt-4">
+          <label htmlFor="first-comment" className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            {strings.phaseC.firstCommentTitle}
+          </label>
+          <textarea
+            id="first-comment"
+            value={firstComment}
+            onChange={(e) => setFirstComment(e.target.value)}
+            placeholder={strings.phaseC.firstCommentPlaceholder}
+            rows={2}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          />
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            {strings.phaseC.firstCommentHint}
+          </p>
+          {firstComment.trim() && selected.some((pl) => supportsFirstComment(pl)) && (
+            <p className="mt-1 text-xs font-medium text-green-700 dark:text-green-300">
+              {strings.phaseC.firstCommentSupported.replace(
+                "{platforms}",
+                selected.filter((pl) => supportsFirstComment(pl)).map((pl) => DEMO_PLATFORM_LABELS[pl]).join(", "),
+              )}
+            </p>
+          )}
+          {firstComment.trim() && selected.some((pl) => !supportsFirstComment(pl)) && (
+            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+              {strings.phaseC.firstCommentUnsupported.replace(
+                "{platforms}",
+                selected.filter((pl) => !supportsFirstComment(pl)).map((pl) => DEMO_PLATFORM_LABELS[pl]).join(", "),
+              )}
+            </p>
+          )}
+          {firstComment.trim() && (
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {strings.phaseC.firstCommentPermissionNote}
+            </p>
+          )}
+        </div>
+
         {canApprove && (
           <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
             <input
@@ -886,6 +936,8 @@ export function ComposerPage({ onNavigate }: { onNavigate?: (p: PageId) => void 
         }}
       />
 
+      <ComposerLibrarySection body={body} onInsert={setBody} />
+
       <AiStudioSection
         body={body}
         onUseText={(text) => {
@@ -1001,6 +1053,26 @@ function PostRow({
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {post.targets
             .map((t) => `${DEMO_PLATFORM_LABELS[t.platform]}: ${strings.targetStatus[t.status]}`)
+            .join(" · ")}
+        </p>
+      )}
+      {post.firstComment && post.targets.some((t) => t.firstCommentStatus) && (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {post.targets
+            .filter((t) => t.firstCommentStatus)
+            .map((t) => {
+              const label =
+                t.firstCommentStatus === "published"
+                  ? strings.phaseC.firstCommentStatusPublished
+                  : t.firstCommentStatus === "failed"
+                    ? strings.phaseC.firstCommentStatusFailed
+                    : t.firstCommentStatus === "unsupported"
+                      ? strings.phaseC.firstCommentStatusUnsupported
+                      : t.firstCommentStatus === "publishing"
+                        ? strings.phaseC.firstCommentStatusPublishing
+                        : strings.phaseC.firstCommentStatusPending;
+              return `${DEMO_PLATFORM_LABELS[t.platform]}: ${label}${t.firstCommentError ? ` (${t.firstCommentError})` : ""}`;
+            })
             .join(" · ")}
         </p>
       )}

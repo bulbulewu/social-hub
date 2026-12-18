@@ -47,6 +47,8 @@ import type {
   ConnectResult,
   DirectMessageInput,
   DirectMessageResult,
+  FirstCommentInput,
+  FirstCommentResult,
   PostInput,
   ProviderError,
   ProviderMetrics,
@@ -195,7 +197,7 @@ export class FacebookProvider extends BaseProvider {
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: "pages_show_list,pages_read_engagement,pages_manage_posts",
+      scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement",
       response_type: "code",
       ...(state ? { state } : {}),
     });
@@ -258,6 +260,24 @@ export class FacebookProvider extends BaseProvider {
    */
   async sendDirectMessage(dm: DirectMessageInput): Promise<DirectMessageResult> {
     return this.doSendDirectMessage(dm, GRAPH_HOST);
+  }
+
+  /**
+   * First comment (Phase C): POST /{post-id}/comments with the Page
+   * token. Needs the pages_manage_engagement permission on the token
+   * (App Review for public users; Development mode works on the
+   * developer's own Pages). A token without it fails here with a
+   * permission error — recorded on the target, never faked.
+   */
+  async postFirstComment(input: FirstCommentInput): Promise<FirstCommentResult> {
+    return this.doPostFirstComment(input, async (externalId, text) => {
+      const { body } = await this.requestJson(`${GRAPH_HOST}/${externalId}/comments`, {
+        method: "POST",
+        headers: this.authHeaders(),
+        body: { message: text },
+      });
+      return (body as { id?: string }).id;
+    });
   }
 
   protected async doPublish(post: PostInput): Promise<PublishResult> {

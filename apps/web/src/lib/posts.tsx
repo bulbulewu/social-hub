@@ -153,6 +153,9 @@ export function buildPostInsertRow(input: {
   approvedBy?: string | null;
   approvedAt?: string | null;
   duplicateOverride?: boolean;
+  /** Phase C (migration 0025). */
+  firstComment?: string | null;
+  campaign?: string | null;
 }): Record<string, unknown> {
   return {
     id: input.id,
@@ -172,6 +175,10 @@ export function buildPostInsertRow(input: {
     ...(input.duplicateOverride !== undefined
       ? { duplicate_override: input.duplicateOverride }
       : {}),
+    ...(input.firstComment !== undefined
+      ? { first_comment: input.firstComment }
+      : {}),
+    ...(input.campaign !== undefined ? { campaign: input.campaign } : {}),
   };
 }
 
@@ -205,6 +212,8 @@ const OPTIONAL_POST_COLUMNS = [
   "approved_by",
   "approved_at",
   "duplicate_override",
+  "first_comment",
+  "campaign",
 ] as const;
 
 export async function insertPostRowWithLabelsFallback(
@@ -298,6 +307,9 @@ export interface CreatePostInput {
   duplicateOverride?: boolean;
   /** User confirmed the >5/day rate warning. */
   rateOverride?: boolean;
+  /** Phase C (migration 0025): first-comment text + campaign tag. */
+  firstComment?: string | null;
+  campaign?: string | null;
 }
 
 export interface CreatePostResult {
@@ -336,7 +348,7 @@ export interface PostsState {
     submitForApproval: boolean,
     opts?: { requireTargets?: boolean; skipRefresh?: boolean },
   ) => Promise<CreatePostResult>;
-  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride">>, platforms?: DemoPlatform[]) => Promise<void>;
+  updatePost: (id: string, patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride" | "firstComment" | "campaign">>, platforms?: DemoPlatform[]) => Promise<void>;
   deletePost: (id: string) => Promise<void>;
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
@@ -379,6 +391,8 @@ interface SupabasePostRow {
   approved_by?: string | null;
   approved_at?: string | null;
   duplicate_override?: boolean | null;
+  first_comment?: string | null;
+  campaign?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -399,6 +413,9 @@ interface SupabaseTargetRow {
   external_url: string | null;
   /** Scheduler claim (migration 0002); set while publishing. */
   locked_at: string | null;
+  first_comment_status?: string | null;
+  first_comment_id?: string | null;
+  first_comment_error?: string | null;
   social_accounts?: { provider: string } | null;
 }
 
@@ -569,6 +586,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       approvedBy: r.approved_by ?? null,
       approvedAt: r.approved_at ?? null,
       duplicateOverride: r.duplicate_override ?? false,
+      firstComment: r.first_comment ?? null,
+      campaign: r.campaign ?? null,
       createdBy: r.created_by,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -585,6 +604,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
           externalId: t.external_id ?? null,
           externalUrl: t.external_url ?? null,
           lockedAt: t.locked_at,
+          firstCommentStatus:
+            (t.first_comment_status as PostTarget["firstCommentStatus"]) ?? null,
+          firstCommentId: t.first_comment_id ?? null,
+          firstCommentError: t.first_comment_error ?? null,
         })),
     }));
   }, []);
@@ -769,6 +792,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         approvedBy,
         approvedAt,
         duplicateOverride: input.duplicateOverride ?? false,
+        firstComment: input.firstComment?.trim() ? input.firstComment.trim() : null,
+        campaign: input.campaign?.trim() ? input.campaign.trim() : null,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -796,6 +821,10 @@ export function PostsProvider({ children }: { children: ReactNode }) {
             approvedBy,
             approvedAt,
             duplicateOverride: input.duplicateOverride ?? false,
+            firstComment: input.firstComment?.trim()
+              ? input.firstComment.trim()
+              : null,
+            campaign: input.campaign?.trim() ? input.campaign.trim() : null,
           }),
         );
         if (error) {
@@ -915,7 +944,7 @@ export function PostsProvider({ children }: { children: ReactNode }) {
   const updatePost = useCallback(
     async (
       id: string,
-      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride">>,
+      patch: Partial<Pick<Post, "body" | "media" | "scheduledAt" | "status" | "labels" | "youtubePrivacy" | "isEvergreen" | "recycleIntervalDays" | "evergreenPaused" | "approvedBy" | "approvedAt" | "duplicateOverride" | "firstComment" | "campaign">>,
       platforms?: DemoPlatform[],
     ): Promise<void> => {
       if (appMode === "live" && supabase) {
@@ -935,6 +964,14 @@ export function PostsProvider({ children }: { children: ReactNode }) {
         if (patch.approvedAt !== undefined) row.approved_at = patch.approvedAt;
         if (patch.duplicateOverride !== undefined) {
           row.duplicate_override = patch.duplicateOverride;
+        }
+        if (patch.firstComment !== undefined) {
+          row.first_comment = patch.firstComment?.trim()
+            ? patch.firstComment.trim()
+            : null;
+        }
+        if (patch.campaign !== undefined) {
+          row.campaign = patch.campaign?.trim() ? patch.campaign.trim() : null;
         }
         const db = supabase;
         const runUpdate = (r: Record<string, unknown>) =>

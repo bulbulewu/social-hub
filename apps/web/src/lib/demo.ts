@@ -93,6 +93,17 @@ export interface PostTarget {
    * refuse to touch a post with a fresh lock. Null = not locked.
    */
   lockedAt?: string | null;
+  /** Phase C first-comment outcome (post_targets.first_comment_*,
+   *  migration 0025). Null/absent = no first comment attempted. */
+  firstCommentStatus?:
+    | "pending"
+    | "publishing"
+    | "published"
+    | "failed"
+    | "unsupported"
+    | null;
+  firstCommentId?: string | null;
+  firstCommentError?: string | null;
 }
 
 /**
@@ -137,6 +148,11 @@ export interface Post {
   approvedAt?: string | null;
   /** User explicitly overrode the duplicate guard (0024). */
   duplicateOverride?: boolean;
+  /** Phase C (migration 0025): first-comment text posted right after
+   *  publish where the platform API allows; null = none. */
+  firstComment?: string | null;
+  /** Phase C (migration 0025): campaign tag for grouping/filtering. */
+  campaign?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

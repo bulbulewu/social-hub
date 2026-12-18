@@ -53,7 +53,7 @@
 
 import { BaseProvider, type BaseProviderOptions } from "./base";
 import { GRAPH_HOST, mapMetaError, metaRequestJson } from "./facebook";
-import type { DirectMessageInput, DirectMessageResult, PostInput, ProviderError, ProviderMetrics, PublishResult } from "./types";
+import type { DirectMessageInput, DirectMessageResult, FirstCommentInput, FirstCommentResult, PostInput, ProviderError, ProviderMetrics, PublishResult } from "./types";
 import type { HttpResponse } from "./http";
 
 /**
@@ -207,6 +207,26 @@ export class InstagramProvider extends BaseProvider {
    */
   async sendDirectMessage(dm: DirectMessageInput): Promise<DirectMessageResult> {
     return this.doSendDirectMessage(dm, GRAPH_HOST);
+  }
+
+  /**
+   * First comment (Phase C): POST /{media-id}/comments on the
+   * published media. Needs the instagram_manage_comments permission
+   * on the token; without it Meta returns a permission error, which
+   * the scheduler records on the target instead of faking success.
+   */
+  async postFirstComment(input: FirstCommentInput): Promise<FirstCommentResult> {
+    return this.doPostFirstComment(input, async (externalId, text) => {
+      const { body } = await this.requestJson(
+        `${INSTAGRAM_GRAPH_HOST}/${externalId}/comments`,
+        {
+          method: "POST",
+          headers: this.authHeaders(),
+          body: { message: text },
+        },
+      );
+      return (body as { id?: string }).id;
+    });
   }
 
   protected async doPublish(post: PostInput): Promise<PublishResult> {
