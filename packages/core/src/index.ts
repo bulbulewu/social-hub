@@ -352,3 +352,6 @@ export type {
 // Phase C (v0.5.0): UTM link builder + campaign tags.
 export { buildUtmUrl, campaignTags, slugifyUtmValue } from "./utm";
 export type { UtmParams } from "./utm";
+// Phase C (v0.5.0): Bangla platform-error explanations.
+export { classifyPlatformError, explainPlatformError } from "./errorMessages";
+export type { ExplainedError, PlatformErrorCategory } from "./errorMessages";

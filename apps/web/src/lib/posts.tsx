@@ -353,6 +353,13 @@ export interface PostsState {
   submitForApproval: (id: string) => Promise<void>;
   approvePost: (id: string) => Promise<void>;
   rejectPost: (id: string) => Promise<void>;
+  /** Phase C reliability: re-queue one failed target for the next
+   *  scheduler run (post back to scheduled/pending_approval per the
+   *  approval rule). Returns false when the target is not failed. */
+  retryFailedTarget: (postId: string, targetId: string) => Promise<boolean>;
+  /** Phase C: reset a failed first comment to pending so the
+   *  scheduler retry pass posts it. */
+  retryFirstComment: (postId: string, targetId: string) => Promise<boolean>;
   /** Guarded reschedule (calendar drag / time edit) with rollback. */
   reschedulePost: (id: string, scheduledAt: string) => Promise<MoveCheck>;
   /** Cancel a schedule: back to draft + "cancelled" label, history kept. */
@@ -1129,6 +1136,116 @@ export function PostsProvider({ children }: { children: ReactNode }) {
     [canApprove, updatePost, audit],
   );
 
+
+  // Phase C reliability pack: one-click retry of a failed target.
+  // The target goes back to pending (error/lock cleared) and the
+  // post to scheduled for "now" — or pending_approval when this
+  // user cannot approve in an approval-required workspace, so the
+  // approval rule is never bypassed by a retry. Published targets
+  // of the same post are untouched.
+  const retryFailedTarget = useCallback(
+    async (postId: string, targetId: string): Promise<boolean> => {
+      const post = posts.find((p) => p.id === postId);
+      const target = post?.targets.find((t) => t.id === targetId);
+      if (!post || !target || target.status !== "failed") return false;
+      if (!workspaceId || post.workspaceId !== workspaceId) return false;
+      const nowIso = new Date().toISOString();
+      const needsApproval = approvalRequired && !canApprove;
+      const nextStatus: PostStatus = needsApproval
+        ? "pending_approval"
+        : "scheduled";
+      applyLocal((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                status: nextStatus,
+                scheduledAt: nowIso,
+                ...(needsApproval
+                  ? { approvedBy: null, approvedAt: null }
+                  : user
+                    ? { approvedBy: user.id, approvedAt: nowIso }
+                    : {}),
+                updatedAt: nowIso,
+                targets: p.targets.map((t) =>
+                  t.id === targetId
+                    ? { ...t, status: "pending" as const, error: null, lockedAt: null }
+                    : t,
+                ),
+              }
+            : p,
+        ),
+      );
+      if (appMode === "live" && supabase) {
+        const { error: targetError } = await supabase
+          .from("post_targets")
+          .update({ status: "pending", error: null, locked_at: null, attempt_id: null })
+          .eq("id", targetId)
+          .eq("post_id", postId)
+          .eq("status", "failed");
+        if (targetError) {
+          await refresh();
+          return false;
+        }
+        await updatePost(postId, {
+          status: nextStatus,
+          scheduledAt: nowIso,
+          ...(needsApproval
+            ? { approvedBy: null, approvedAt: null }
+            : user
+              ? { approvedBy: user.id, approvedAt: nowIso }
+              : {}),
+        });
+        await refresh();
+      }
+      audit("post.scheduled", {
+        entityType: "post",
+        entityId: postId,
+        metadata: { retryTargetId: targetId, platform: target.platform },
+      });
+      return true;
+    },
+    [posts, workspaceId, approvalRequired, canApprove, user, applyLocal, refresh, updatePost, audit],
+  );
+
+  const retryFirstComment = useCallback(
+    async (postId: string, targetId: string): Promise<boolean> => {
+      const post = posts.find((p) => p.id === postId);
+      const target = post?.targets.find((t) => t.id === targetId);
+      if (!post || !target || target.firstCommentStatus !== "failed") return false;
+      if (!workspaceId || post.workspaceId !== workspaceId) return false;
+      applyLocal((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                targets: p.targets.map((t) =>
+                  t.id === targetId
+                    ? { ...t, firstCommentStatus: "pending" as const, firstCommentError: null }
+                    : t,
+                ),
+              }
+            : p,
+        ),
+      );
+      if (appMode === "live" && supabase) {
+        const { error } = await supabase
+          .from("post_targets")
+          .update({ first_comment_status: "pending", first_comment_error: null })
+          .eq("id", targetId)
+          .eq("post_id", postId)
+          .eq("first_comment_status", "failed");
+        if (error) {
+          await refresh();
+          return false;
+        }
+        await refresh();
+      }
+      return true;
+    },
+    [posts, workspaceId, applyLocal, refresh],
+  );
+
   // Calendar drag / time-edit (v0.4.0 Phase 2): guarded in the data
   // layer as well as the UI — published / publishing / cancelled
   // posts and past times are refused, only the current workspace's
@@ -1453,6 +1570,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       submitForApproval,
       approvePost,
       rejectPost,
+      retryFailedTarget,
+      retryFirstComment,
       reschedulePost,
       cancelScheduledPost,
       bulkReschedule,
@@ -1482,6 +1601,8 @@ export function PostsProvider({ children }: { children: ReactNode }) {
       submitForApproval,
       approvePost,
       rejectPost,
+      retryFailedTarget,
+      retryFirstComment,
       reschedulePost,
       cancelScheduledPost,
       bulkReschedule,

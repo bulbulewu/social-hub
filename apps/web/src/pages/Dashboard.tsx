@@ -12,6 +12,7 @@ import { PLATFORM_NAMES } from "@social-hub/providers";
 import { usePosts } from "../lib/posts";
 import { PausedBanner } from "../components/PausedBanner";
 import { OnboardingChecklist } from "../components/ConnectionHealth";
+import { FailedPostsAlert } from "../components/FailedPostsAlert";
 import { useAi } from "../lib/ai";
 import { YouTubeGrowth } from "../components/YouTubeGrowth";
 import { Card, EmptyState } from "../components/ui";
@@ -101,6 +102,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageId) => void 
           </div>
         )
       )}
+      {!loading && <FailedPostsAlert onNavigate={onNavigate} />}
       {!loading && (
         <OnboardingChecklist
           connectedCount={connectedCount}
