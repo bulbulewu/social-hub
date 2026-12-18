@@ -14,3 +14,12 @@ allowBuilds:
   # install script is not needed at runtime); deny its build the same
   # way so `pnpm install` does not fail on ERR_PNPM_IGNORED_BUILDS.
   core-js: false
+
+# jsdom/linkedom treat node-canvas as OPTIONAL, but when the package is
+# present without its native binding (build denied above) jsdom tries
+# to load it and the whole vitest worker dies (nativeAuth.test.ts never
+# ran, suite exit 1). Removing the optional dep entirely makes jsdom
+# skip canvas cleanly — no test or app code uses it.
+overrides:
+  "jsdom>canvas": "-"
+  "linkedom>canvas": "-"
