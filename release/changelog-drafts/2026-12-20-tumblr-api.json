@@ -1,0 +1,26 @@
+{
+  "version": "platform-tumblr-api-2026-12-20",
+  "date": "2026-12-20",
+  "type": "platform-change",
+  "severity": "optional",
+  "platform": "tumblr",
+  "title_bn": "Tumblr API v2 docs পরিবর্তন হয়েছে",
+  "title_en": "Tumblr API v2 docs changed",
+  "what_changed_bn": "অফিসিয়াল চেঞ্জলগ পেজে নতুন লেখা এসেছে: Tumblr (প্রভাবিত ফিচার: Tumblr পোস্ট, Tumblr মেট্রিক্স)",
+  "what_changed_en": "The official changelog page has new text: Tumblr (Affected features: Tumblr posting, Tumblr metrics)",
+  "what_to_do_bn": [
+    "চেঞ্জলগের পুরো লেখাটি পড়ুন (নিচের source_url দেখুন)।",
+    "প্রভাবিত ফিচারটি পরীক্ষা করুন; সমস্যা হলে অ্যাপ আপডেটের জন্য অপেক্ষা করুন।"
+  ],
+  "what_to_do_en": [
+    "Read the full changelog entry (see source_url below).",
+    "Check the affected feature; wait for an app update if it is broken."
+  ],
+  "affects": [
+    "tumblr"
+  ],
+  "source_url": "https://www.tumblr.com/docs/en/api/v2",
+  "diff_excerpt": "Tumblr",
+  "severity_heuristic": true,
+  "version_note": "Replace version with the next app release version (e.g. 0.1.1) before merging — the Update Center only shows semver releases."
+}
