@@ -2,87 +2,87 @@
   "sources": {},
   "meta-graph": {
     "hash": "a6f2dd9f865dc89a3d9e96107b29dda6739a45ad0e605af6553ebedfef8afcac",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Changelog | Meta for Developers Development Changelog Updated : Oct 29, 2026 Copy for LLM View as Markdown The latest Graph API version is: v27.0 The Graph API and Marketing API changelogs document versioned and out-of-cycle changes, respective to the API. Related Changelogs Instagram Platform Changelog Marketing API Changelog Messenger Platform Changelog (includes Instagram Messaging) WhatsApp Business Platform Changelog Versioned Changes Versioned changes are changes introduced with the releas"
   },
   "youtube-data": {
     "hash": "7ec804ec6ba496d2aba1c289a224daefd3f2429a2aa9bdd3f818ae847eb368ac",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Revision History | YouTube Data API | Google for Developers Skip to main content YouTube / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 YouTube Studio Sign in Data API Home Products YouTube Data API Reference Revision History Stay organized with collections Save and categorize content based on your preferences. This page lists YouTube Data API cha"
   },
   "tiktok-dev": {
     "hash": "575c34f336c1c1a885d27317e2b340d1dcbe3c96b900c4d8b97165ed3c2990c1",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Changelog | TikTok for Developers Developer Docs Introduction / Changelog EN Search ⌘ K Last updated December 16, 2026 November 19, 2026 August 25, 2026 August 19, 2026 June 4, 2026 May 21, 2026 February 26, 2026 January 20, 2026 December 23, 2025 October 18, 2025 May 16, 2025 April 26, 2025 April 17, 2025 February 28, 2025 December 9, 2024 November 4, 2024 October 22, 2024 October 8, 2024 September 9, 2024 July 23, 2024 July 09, 2024 June 24, 2024 February 07, 2024 January 17, 2024 November 28,"
   },
   "x-api": {
-    "hash": "679309a66c05593a49b48e984a09326f3a6b7a7ba2ce498c5b0bbc255b910df1",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "hash": "53ea5c9d91a0dd87333ef1de7db278d8f79d674dd8c47c87b12425392d3611f5",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "X API changelog and release notes - X Documentation Index Fetch the complete documentation index at: /llms.txt Use this file to discover all available pages before exploring further. Skip to main content X home page X API Search... ⌘ K Support Developer Console X home page Search or ask... Navigation Changelog X API changelog and release notes Changelog X API changelog and release notes Copy page Copy page Release notes and version history for the X API v2, Enterprise APIs, Ads API, SDKs, stream"
   },
   "linkedin-marketing": {
     "hash": "2f87be276ca59f5a8f066f6b0e8e7d3c0aed8d145077362bc95622b9355c6db6",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Recent Marketing API Changes - LinkedIn | Microsoft Learn Skip to main content Skip to Ask Learn chat experience This browser is no longer supported. Upgrade to Microsoft Edge to take advantage of the latest features, security updates, and technical support. Download Microsoft Edge More info about Internet Explorer and Microsoft Edge Documentation index: https://learn.microsoft.com/llms.txt Table of contents Exit editor mode Ask Learn Ask Learn Reading mode Table of contents Read in English Add "
   },
   "pinterest-api": {
     "hash": "8cef56aeb1473f26638b9814777934ed9a269ef61fe5b35b323a32392cc6ef67",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Releases · pinterest/api-description · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · pinterest/api-description v5.32.0 v5.32.0 Latest La"
   },
   "threads-changelog": {
     "hash": "af12b3115ee5150f684233fa4b068b0eb4dfe7f629b5442b5e49b2ecab410a45",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Threads Changelog | Meta for Developers Threads Changelog Updated: Dec 22, 2026 Get notified Changelog (73) Search Changelog Dec 22, 2026 Threads API Starting March 22, 2027, only public 18+ profiles will be able to use the Threads API. On that date, existing access tokens and app installs for profiles that don’t meet this requirement will be revoked, and those profiles won’t be able to authorize apps. Public 18+ profiles are unaffected and no code changes are required. See Other limitations for"
   },
   "bluesky-atproto": {
     "hash": "632793611691a6af549724da91be7faf8c435e4659ff3830046069542bb34194",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Releases · bluesky-social/atproto · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · bluesky-social/atproto @atproto/xrpc-server@0.13.25 @a"
   },
   "reddit-api-docs": {
-    "hash": "da7bde4e922e8ca08dd6c4d8fa8347ba04be4ce785556405d12fa95921273217",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "hash": "eef23b8afa48ad7a82aeda28e5e2e292aa9e253bdd3945beabf753e349cf1e15",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "reddit.com: api documentation jump to content my subreddits edit subscriptions popular - all - users | AskReddit - pics - funny - movies - gaming - worldnews - news - todayilearned - nottheonion - explainlikeimfive - mildlyinteresting - DIY - videos - OldSchoolCool - TwoXChromosomes - tifu - Music - books - LifeProTips - dataisbeautiful - aww - science - space - Showerthoughts - askscience - Jokes - Art - IAmA - Futurology - sports - UpliftingNews - food - nosleep - creepy - history - gifs - Int"
   },
   "google-business-changelog": {
-    "hash": "ce6195444dce751b5dca1c7aa61716fde7baa74ee35c1cd3f2ea7634350a8cf7",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
-    "excerpt": "Historia zmian | Google Business Profile APIs | Google for Developers Przejdź do głównej treści Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 Zaloguj się Najnowsze aktualizacje interfejsu Business Profile API Wymagane działanie przed 31 stycznia 2027 r. (termin przedłużony z 15 grudnia 2026 r.): aktualizacja zabezpiec"
+    "hash": "845df209d10dfa028852ca0f9ae584497b6bb777fc50f0262091f5ee1cdb6ef4",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
+    "excerpt": "Değişiklik Günlüğü | Google Business Profile APIs | Google for Developers Ana içeriğe atla Google Business Profile APIs / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 Oturum aç En son Business Profile API güncellemeleri 31 Ocak 2027'den önce işlem yapılması gerekiyor (15 Aralık 2026'dan uzatıldı): Notifications API güvenlik güncellemesi nedeniyle,"
   },
   "telegram-bot-api": {
     "hash": "968c60fb762378cb7b049393395ab5e324d5c4926819215b6fdfea4d9e27bb56",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Bot API changelog Follow on X Home FAQ Apps API Protocol Schema Machine-readable version of this page: /bots/api-changelog.md. Bot API changelog The Bot API is an HTTP-based interface created for developers keen on building bots for Telegram. To learn how to create and set up a bot, please consult our Introduction to Bots » You will find all changes to our Bot API on this page. Recent changes Subscribe to @BotNews to be the first to know about the latest updates and join the discussion in @BotTa"
   },
   "tumblr-api": {
     "hash": "99a69fffee55208024de68059907606bb6e939ea95a0fd5c6709ebd3ce46dc70",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "API | Tumblr Log in Sign up Tumblr API Welcome to the Tumblr API! There isn't anything we enjoy more than seeing talented designers and engineers using Tumblr to invent whole new forms of creative expression. We've put a tremendous amount of care into making this API functional and flexible enough for any projects you throw at it. Drop a line in the GitHub Issues if you have ideas for what could be better, or want to discuss all the amazing things you're going to build with it. Follow our Engine"
   },
   "vk-api": {
     "hash": "8b15570472207bf7235dbfa8d3491b368d2487c549cbcf37cbdc97a47a425da7",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "VK для разработчиков You need to enable JavaScript to run this app. EN Мощная платформа для ваших проектов Разрабатывайте приложения и используйте все возможности ВКонтакте в вашем бизнесе Создать приложение Разработчику Разработка Бизнес Контент Реклама Автоматически запускайте объявления и целые рекламные кампании, обновляйте аудитории ретаргетинга и получайте статистику Рекламный API Товары Импортируйте фотографии и описания товаров из вашего интернет‑магазина или создайте витрину прямо в соо"
   },
   "mastodon-releases": {
     "hash": "63ee38728582606baca843be9fa4d1102bf8569517d9f2fa26be0e4dbaf85a40",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Releases · mastodon/mastodon · GitHub Skip to content Navigation Menu Sign in Search / Sign in Sign up Appearance settings You signed in with another tab or window. Reload to refresh your session. You signed out in another tab or window. Reload to refresh your session. You switched accounts on another tab or window. Reload to refresh your session. Dismiss alert {{ message }} Repository navigation Collapse sidebar Releases --> Releases · mastodon/mastodon v5.0.4 v5.0.4 Latest Latest Compare Choos"
   },
   "vimeo-changelog": {
     "hash": "a7a93fd1930a610f099b5919c711898d9fc5cd84b70a6312fc5bc62c411b78c9",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "Vimeo"
   },
   "woocommerce-rest-api": {
     "hash": "42fcd9ba987f67a84a65c03935511956357d3292c57638a35f309aac2a4ec1b4",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
     "excerpt": "WooCommerce REST API | WooCommerce developer docs Skip to main content On this page Copy markdown Copies the current page content as markdown format to your clipboard WooCommerce REST API WooCommerce (WC) 2.6+ is fully integrated with the WordPress REST API. This allows WC data to be created, read, updated, and deleted using requests in JSON format and using WordPress REST API Authentication methods and standard HTTP verbs which are understood by most HTTP clients. The current WP REST API integr"
   },
   "blogger-api": {
-    "hash": "c8581adf1eca630771ed4cbdc76e26d72c76510cee78abcfcb47c0c34c1648c2",
-    "checkedAt": "2026-12-25T13:01:45.801Z",
-    "excerpt": "Referencia de la API | Blogger | Google for Developers Ir al contenido principal Blogger / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 Acceder Google utiliza tecnología de IA para traducir contenido a tu idioma preferido. Las traducciones realizadas con IA pueden contener errores. Página principal Productos Blogger Referencia Referencia de la API"
+    "hash": "078bd8160f5882527bb34cda2bcb96c10d8136ab5f81d5934277f8434f9b803a",
+    "checkedAt": "2026-12-26T12:25:15.579Z",
+    "excerpt": "مرجع API | Blogger | Google for Developers رد شدن و رفتن به محتوای اصلی Blogger / English Deutsch Español Español – América Latina Français Indonesia Italiano Polski Português – Brasil Tiếng Việt Türkçe Русский עברית العربيّة فارسی हिंदी বাংলা ภาษาไทย 中文 – 简体 中文 – 繁體 日本語 한국어 ورود به برنامه این صفحه به‌وسیله ‏Cloud Translation API‏ ترجمه شده است. صفحه اصلی محصولات Blogger ارجاع مرجع API با مجموعه‌ها، منظم بمانید ذخیره و طبقه‌بندی محتوا براساس اولویت‌های شما. این مرجع API بر اساس نوع منبع سازمان"
   }
 }
